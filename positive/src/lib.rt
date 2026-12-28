@@ -1,0 +1,112 @@
+//! Witness a typed decimal zero in a selected original-file field.
+#![total]
+#![targets("x86_64-linux")]
+
+use parser::Row;
+
+fn name(bytes: &[u8], start: usize, wrapper: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (h : ℕ) → result ≡ Some h → (start < h) × (h ≤ length bytes.now) }
+    ensures sound { (h : ℕ) → result ≡ Some h → specs.Name bytes.now start wrapper.now h }
+    ensures complete { (h : ℕ) → specs.Name bytes.now start wrapper.now h → result ≡ Some h }
+{
+    let h = scanner::keyword(bytes, start)?;
+    if !kinds::same(bytes.split_at(h).0.split_at(start).1, wrapper) {
+        return None;
+    }
+    Some(h)
+}
+
+fn mark(bytes: &[u8], start: usize, b: u8) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Mark bytes.now start b j }
+    ensures complete { (j : ℕ) → specs.Mark bytes.now start b j → result ≡ Some j }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn zero(bytes: &[u8], start: usize) -> Option<(usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures sound { (at end : ℕ) → result ≡ Some (at, end) → specs.Zero bytes.now start at end }
+    ensures complete { (at end : ℕ) → specs.Zero bytes.now start at end → result ≡ Some (at, end) }
+{
+    let at = scanner::trivia(bytes, start);
+    let end = values::decimal(bytes, at)?;
+    let mut spans = Vec::new();
+    spans.push((at, end));
+    if magnitude::nonzero(bytes, &spans) {
+        return None;
+    }
+    Some((at, end))
+}
+
+fn wrapped(bytes: &[u8], start: usize, end: usize, wrapper: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures sound { (at : ℕ) → result ≡ Some at → specs.Wrapped bytes.now start end wrapper.now at }
+    ensures complete { (at : ℕ) → specs.Wrapped bytes.now start end wrapper.now at → result ≡ Some at }
+{
+    let h = name(bytes, start, wrapper)?;
+    let inner = mark(bytes, h, b'(')?;
+    let (at, stop) = zero(bytes, inner)?;
+    let close = mark(bytes, stop, b')')?;
+    if close != end {
+        return None;
+    }
+    Some(at)
+}
+
+fn inspect(bytes: &[u8], row: Row, field: usize, keyword: &[u8], wrapper: &[u8]) -> Option<usize>
+    ensures sound {
+        (at : ℕ) → result ≡ Some at → specs.Selected bytes.now row field keyword.now wrapper.now at
+    }
+    ensures complete {
+        (at : ℕ) → specs.Selected bytes.now row field keyword.now wrapper.now at → result ≡ Some at
+    }
+{
+    let (_, k, h, _, end) = row;
+    if k >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    let key = bytes.split_at(h).0.split_at(k).1;
+    if !kinds::same(key, keyword) {
+        return None;
+    }
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let spans = fields::split(args)?;
+    if field >= spans.len() {
+        return None;
+    }
+    let (a, b) = spans[field];
+    if a >= b || b > end - 1 - h {
+        return None;
+    }
+    let at = wrapped(bytes, h + a, h + b, wrapper)?;
+    Some(at)
+}
+
+/// Require a complete successful file parse. Both indices are zero-based.
+/// The returned byte offset and rows refer to the same immutable input.
+pub fn locate(bytes: &[u8], row_index: usize, field: usize, keyword: &[u8], wrapper: &[u8])
+    -> Option<(Vec<Row>, usize)>
+    ensures sound {
+        (rows : List specs.Row) (at : ℕ) → result ≡ Some (rows, at) →
+            specs.Witness bytes.now row_index field keyword.now wrapper.now rows at
+    }
+    ensures complete {
+        (rows : List specs.Row) (at : ℕ) →
+            specs.Witness bytes.now row_index field keyword.now wrapper.now rows at →
+            result ≡ Some (rows, at)
+    }
+{
+    let (rows, status) = parser::parse(bytes);
+    if status.is_some() || row_index >= rows.len() {
+        return None;
+    }
+    let at = inspect(bytes, rows[row_index], field, keyword, wrapper)?;
+    Some((rows, at))
+}

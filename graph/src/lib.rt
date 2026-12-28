@@ -1,0 +1,55 @@
+//! Optional DATA identity and reference checks. Forward references are legal.
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn links(bytes: &[u8], rows: &[parser::Row], declared: &[u32]) -> bool
+    requires { specs.Sorted declared.now × specs.ValidRows bytes.now rows.now }
+    ensures { result ≡ true → specs.Linked bytes.now rows.now declared.now (length rows.now) }
+    ensures missing { result ≡ false → specs.Dangling bytes.now rows.now declared.now }
+    ensures refused { result ≡ false → ¬ specs.Linked bytes.now rows.now declared.now (length rows.now) }
+{
+    let mut i = 0;
+    while i < rows.len() {
+        let (_, _, h, _, end) = rows[i];
+        prove! { (h < end) × (end ≤ length bytes.now) × specs.Args bytes.now h end };
+        let args = bytes.split_at(end - 1).0.split_at(h).1;
+        match refs::collect(args) {
+            None => return false,
+            Some(found) => {
+                if !ids::resolved(declared, &found) {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+/// 0 = accepted, 1 = syntax, 2 = duplicate ID, 3 = missing DATA target.
+pub fn check(bytes: &[u8]) -> u8
+    ensures { result ≡ 0 → specs.Checked bytes.now }
+    ensures syntax { result ≡ 1 → specs.SyntaxError bytes.now }
+    ensures duplicate { result ≡ 2 → specs.Duplicate bytes.now }
+    ensures pair { result ≡ 2 → specs.RepeatedID bytes.now }
+    ensures broken { result ≡ 3 → specs.BrokenLinks bytes.now }
+    ensures witness { result ≡ 3 → specs.MissingTarget bytes.now }
+    ensures status { result ≤ 3 }
+    ensures complete { specs.Checked bytes.now → result ≡ 0 }
+    ensures invalid { specs.SyntaxError bytes.now → result ≡ 1 }
+    ensures repeated { specs.Duplicate bytes.now → result ≡ 2 }
+    ensures unlinked { specs.BrokenLinks bytes.now → result ≡ 3 }
+{
+    let (rows, error) = parser::parse(bytes);
+    if error.is_some() {
+        return 1;
+    }
+    let declared = ids::index(&rows);
+    if !ids::unique(&declared) {
+        return 2;
+    }
+    if !links(bytes, &rows, &declared) {
+        return 3;
+    }
+    0
+}

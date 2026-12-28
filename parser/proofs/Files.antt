@@ -1,0 +1,307 @@
+-- An outcome is deterministic even for a rejected file. Convert the
+-- append-oriented table to a forward walk, retaining its exact row vector.
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, Option, None, Some, length, ◌≡◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌++◌, ◌∷◌, [], ◌⊎◌, inl, inr, refl, drop, take
+from native.List use get_elem?
+from Rattle.parser.specs use
+    Table, Row, Outcome, File, Fault, Args, Stop,
+    SubRecords, ComplexArgs, BadComplexArgs, AnyArgs, BadAnyArgs,
+    TableAny, FaultAny, StopAny, OutcomeAny, SectionsDone, MultiOutcome
+from Rattle.parser.specs.Table use empty, add
+from Rattle.parser.specs.SubRecords use sub_empty, sub_add
+from Rattle.parser.specs.TableAny use empty_any, add_any
+from Rattle.parser.specs.SectionsDone use done_zero, done_step
+from Rattle.scanner.specs use Ended, Record, AnyRecord, Trivia, At, Away, Key, Group, Stopped
+from Rattle.scanner.specs.Spacing use trivia_unique, trivia_before, trivia_done
+from Rattle.scanner.specs.Records use
+    record_start, record_not_eof, excludes_record, record_unique,
+    any_record_start, any_record_not_eof, excludes_any_record, any_record_unique,
+    ended_at, clash, walk_break, break_at
+from Rattle.scanner.specs.Numbers use key_first, key_unique, class_clash
+from Rattle.scanner.specs.Groups use group_opens, group_unique, group_clash
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.values.specs use Arguments, Refusal
+
+abbrev SoundArgs : Type 0
+SoundArgs = (bs : List ℕ) → Arguments bs (length bs) → Refusal bs → ⊥
+
+fault_start : {bs : List ℕ} {i : ℕ} → Fault bs i → Ended bs i
+fault_start (inl bad) = inr bad.0
+fault_start (inr bad) = record_start bad.4
+
+terminal_unique : {bs : List ℕ} {base p : ℕ} {s t : Option ℕ}
+    → Stop bs base p s → Stop bs base p t → s ≡ t
+terminal_unique {s = None} {t = None} a b = refl
+terminal_unique {s = None} {t = Some y} a b =
+    absurd (omega (trivia_unique a (inl refl) b.1 (fault_start b.5)))
+terminal_unique {s = Some x} {t = None} a b =
+    absurd (omega (trivia_unique b (inl refl) a.1 (fault_start a.5)))
+terminal_unique {s = Some x} {t = Some y} a b =
+    grind (trivia_unique a.1 (fault_start a.5) b.1 (fault_start b.5))
+
+fault_clash : SoundArgs → {bs : List ℕ} {i v k h z : ℕ}
+    → Fault bs i → Record bs i v k h z → Args bs h z → ⊥
+fault_clash check (inl bad) r good = excludes_record bad.1 r
+fault_clash check {bs} {h = h} {z = z} (inr bad) r good =
+    let same = record_unique bad.4 r in
+    check (drop h (take (z - 1) bs)) good (grind same)
+
+terminal_clash : SoundArgs → {bs : List ℕ} {base p i v k h z : ℕ} {s : Option ℕ}
+    → Stop bs base p s → Trivia bs p i → Record bs i v k h z → Args bs h z → ⊥
+terminal_clash check {s = None} rest gap r a =
+    omega (trivia_unique rest (inl refl) gap (record_start r), record_not_eof r)
+terminal_clash check {s = Some at} bad gap r a =
+    let same = trivia_unique bad.1 (fault_start bad.5) gap (record_start r) in
+    fault_clash check (grind same) r a
+
+data Walk (bs : List ℕ) (base : ℕ) (out : List Row) (status : Option ℕ) : ℕ → List Row → Type 0 where
+  stop : (p : ℕ) → Stop bs base p status → Walk bs base out status p out
+  next : (p i v k h z : ℕ) (rows : List Row) → Trivia bs p i → Record bs i v k h z → Args bs h z
+      → Walk bs base out status z (rows ++ [ (v, base + k, base + h, base + i, base + z) ])
+      → Walk bs base out status p rows
+
+before : {bs : List ℕ} {base p : ℕ} {out rows : List Row} {s : Option ℕ}
+    → Table bs base p rows → Walk bs base out s p rows → Walk bs base out s 0 []
+before empty tail = tail
+before (add p i v k h z rows path _ _ _ _ _ gap rec args) tail =
+    before path (next p i v k h z rows gap rec args tail)
+
+forward : {bs : List ℕ} {base : ℕ} {out : List Row} {s : Option ℕ}
+    → Outcome bs base out s → Walk bs base out s 0 []
+forward result = before result.1 (stop result.0 result.2)
+
+walk_unique : SoundArgs → {bs : List ℕ} {base : ℕ} {x y : List Row} {s t : Option ℕ} {p : ℕ} {rows : List Row}
+    → Walk bs base x s p rows → Walk bs base y t p rows → (x ≡ y) × (s ≡ t)
+walk_unique check (stop p a) (stop _ b) = (refl, terminal_unique a b)
+walk_unique check (stop p a) (next _ i v k h z _ gap r args tail) =
+    absurd (terminal_clash check a gap r args)
+walk_unique check (next p i v k h z rows gap r args tail) (stop _ b) =
+    absurd (terminal_clash check b gap r args)
+walk_unique check (next p i v k h z rows gap r args tail) (next _ j w l g e _ sp q vals rest) =
+    let same = trivia_unique gap (record_start r) sp (record_start q) in
+    let key = record_unique {w = w} {l = l} {m = g} {f = e} r (grind only (same, q)) in
+    walk_unique check tail (grind only (same, key, rest))
+
+pub outcome_unique : SoundArgs → {bs : List ℕ} {base : ℕ} {x y : List Row} {s t : Option ℕ}
+    → Outcome bs base x s → Outcome bs base y t → (x ≡ y) × (s ≡ t)
+outcome_unique check a b = walk_unique check (forward a) (forward b)
+
+-- Determinism / exclusion for ComplexArgs vs BadComplexArgs.
+data SubWalk (bs : List ℕ) (end : ℕ) (end_seen : Bool) : ℕ → Bool → Type 0 where
+  sub_done : SubWalk bs end end_seen end end_seen
+  sub_cons : (pos k h o z : ℕ) (seen : Bool)
+      → Trivia bs pos k → Key bs k h → Trivia bs h o → Group bs o z
+      → Arguments (drop o (take z bs)) (length (drop o (take z bs)))
+      → SubWalk bs end end_seen z true
+      → SubWalk bs end end_seen pos seen
+
+sub_before : {bs : List ℕ} {start pos end : ℕ} {seen end_seen : Bool}
+    → SubRecords bs start pos seen
+    → SubWalk bs end end_seen pos seen
+    → SubWalk bs end end_seen start false
+sub_before sub_empty tail = tail
+sub_before (sub_add pos k h o z seen prev sp1 kw sp2 gr ar) tail =
+    sub_before prev (sub_cons pos k h o z seen sp1 kw sp2 gr ar tail)
+
+sub_step_edges : {bs : List ℕ} {pos k h o z : ℕ}
+    → Trivia bs pos k → Key bs k h → Trivia bs h o → Group bs o z
+    → Ended bs k × Rattle.scanner.specs.NotClass Rattle.scanner.specs.key_rest bs h × Ended bs o
+sub_step_edges sp1 kw sp2 gr =
+    let kf = key_first kw in
+    let go = group_opens gr in
+    let stop = walk_break (trivia_before sp2 trivia_done) (break_at go (grind) (grind)) in
+    (ended_at kf.1 (grind) (λ p. grind), stop.1, ended_at go (grind) (λ p. grind))
+
+sub_step_unique : {bs : List ℕ} {pos k1 h1 o1 z1 k2 h2 o2 z2 : ℕ}
+    → Trivia bs pos k1 → Key bs k1 h1 → Trivia bs h1 o1 → Group bs o1 z1
+    → Trivia bs pos k2 → Key bs k2 h2 → Trivia bs h2 o2 → Group bs o2 z2
+    → z1 ≡ z2
+sub_step_unique {h2 = h2} {z2 = z2} sp1 kw1 sp2 gr1 sp3 kw2 sp4 gr2 =
+    let e1 = sub_step_edges sp1 kw1 sp2 gr1 in
+    let e2 = sub_step_edges sp3 kw2 sp4 gr2 in
+    let k = trivia_unique sp1 e1.0 sp3 e2.0 in
+    let h = key_unique {j = h2} kw1 (grind k) e1.1 e2.1 in
+    let o = trivia_unique sp2 e1.2 (grind h) e2.2 in
+    group_unique {j = z2} gr1 (grind o)
+
+abbrev SubFail : List ℕ → ℕ → Bool → Type 0
+SubFail bs pos seen =
+    (j : ℕ) × Trivia bs pos j × Ended bs j
+    × ((At bs j 41 × ((seen ≡ false) ⊎ ((at : ℕ) × Trivia bs (j + 1) at × Stopped bs at)))
+       ⊎ (Away bs j 41 ×
+          (Rattle.scanner.specs.NotClass Rattle.scanner.specs.letter bs j
+           ⊎ ((h : ℕ) × Key bs j h × Rattle.scanner.specs.NotClass Rattle.scanner.specs.key_rest bs h
+              × (o : ℕ) × Trivia bs h o × Ended bs o
+              × (Rattle.scanner.specs.NoGroup bs o
+                 ⊎ ((z : ℕ) × Group bs o z × Refusal (drop o (take z bs))))))))
+
+sub_walk_clash : SoundArgs → {bs : List ℕ} {end1 end2 j1 : ℕ} {s2 : Bool} {pos : ℕ} {seen : Bool}
+    → SubWalk bs end1 true pos seen → SubWalk bs end2 s2 pos seen
+    → Trivia bs end1 j1 → At bs j1 41 → Trivia bs (j1 + 1) (length bs)
+    → SubFail bs end2 s2 → ⊥
+sub_walk_clash check {bs} sub_done sub_done sp1 rp tr1 fail =
+    let same = trivia_unique sp1 (ended_at rp (grind) (λ p. grind)) fail.1 fail.2 in
+    elim fail.3 [
+      | inl at_rp ↦ elim at_rp.1 [
+          | inl is_false ↦ grind is_false
+          | inr bad_trail ↦
+              let eq = trivia_unique tr1 (inl refl) (grind same) (inr bad_trail.2) in
+              omega (at_bound bs bad_trail.0 bad_trail.2.1)
+        ]
+      | inr not_rp ↦ clash not_rp.0 (grind same)
+    ]
+sub_walk_clash check sub_done (sub_cons _ _ _ _ _ _ sp2 kw _ _ _ _) sp1 rp _ _ =
+    let kf = key_first kw in
+    let same = trivia_unique sp1 (ended_at rp (grind) (λ p. grind)) sp2 (ended_at kf.1 (grind) (λ p. grind)) in
+    grind (same, rp, kf)
+sub_walk_clash check (sub_cons _ _ _ _ z1 _ sp1 kw1 sp2 gr1 ar1 _) sub_done _ _ _ fail =
+    let e1 = sub_step_edges sp1 kw1 sp2 gr1 in
+    let same = trivia_unique sp1 e1.0 fail.1 fail.2 in
+    let kf = key_first kw1 in
+    elim fail.3 [
+      | inl at_rp ↦ grind (same, at_rp.0, kf)
+      | inr not_rp ↦ elim not_rp.1 [
+          | inl bad_let ↦ class_clash {b = kf.0} bad_let (grind same) kf.2
+          | inr w ↦
+              let h = key_unique {j = w.0} kw1 (grind same) e1.1 w.2 in
+              let o = trivia_unique sp2 e1.2 (grind h) w.5 in
+              elim w.6 [
+                | inl bad_g ↦ group_clash {i = z1} bad_g (grind o)
+                | inr g ↦
+                    let z = group_unique {j = g.0} gr1 (grind o) in
+                    check _ ar1 (grind (o, z))
+              ]
+        ]
+    ]
+sub_walk_clash check (sub_cons _ _ _ _ _ _ sp1 kw1 sp2 gr1 _ r1) (sub_cons _ _ _ _ _ _ sp3 kw2 sp4 gr2 _ r2) sp rp tr fail =
+    let z = sub_step_unique sp1 kw1 sp2 gr1 sp3 kw2 sp4 gr2 in
+    sub_walk_clash check r1 (grind only (z, r2)) sp rp tr fail
+
+pub complex_args_clash : SoundArgs → {bs : List ℕ}
+    → ComplexArgs bs → BadComplexArgs bs → ⊥
+complex_args_clash check good (inl bad_open) =
+    let same = trivia_unique good.2 (ended_at good.3 (grind) (λ p. grind)) bad_open.1 bad_open.2 in
+    clash bad_open.3 (grind same)
+complex_args_clash check good (inr bad_body) =
+    let same = trivia_unique good.2 (ended_at good.3 (grind) (λ p. grind)) bad_body.4 (ended_at bad_body.5 (grind) (λ p. grind)) in
+    let w1 = sub_before good.4 sub_done in
+    let w2 = sub_before (grind only (same, bad_body.6)) sub_done in
+    sub_walk_clash check w1 w2 good.6 good.7 good.8 (bad_body.2, bad_body.7, bad_body.8, bad_body.9)
+
+any_args_clash : SoundArgs → {bs : List ℕ} {k h end : ℕ}
+    → AnyArgs bs k h end → BadAnyArgs bs k h end → ⊥
+any_args_clash check (inl a) (inl b) = complex_args_clash check a.1 b.1
+any_args_clash check (inl a) (inr b) = omega
+any_args_clash check (inr a) (inl b) = omega
+any_args_clash check (inr a) (inr b) = check _ a.1 b.1
+
+fault_any_start : {bs : List ℕ} {i : ℕ} → FaultAny bs i → Ended bs i
+fault_any_start (inl bad) = inr bad.0
+fault_any_start (inr bad) = any_record_start bad.4
+
+terminal_any_unique : {bs : List ℕ} {base p : ℕ} {s t : Option ℕ}
+    → StopAny bs base p s → StopAny bs base p t → s ≡ t
+terminal_any_unique {s = None} {t = None} a b = refl
+terminal_any_unique {s = None} {t = Some y} a b =
+    absurd (omega (trivia_unique a (inl refl) b.1 (fault_any_start b.5)))
+terminal_any_unique {s = Some x} {t = None} a b =
+    absurd (omega (trivia_unique b (inl refl) a.1 (fault_any_start a.5)))
+terminal_any_unique {s = Some x} {t = Some y} a b =
+    grind (trivia_unique a.1 (fault_any_start a.5) b.1 (fault_any_start b.5))
+
+fault_any_clash : SoundArgs → {bs : List ℕ} {i v k h z : ℕ}
+    → FaultAny bs i → AnyRecord bs i v k h z → AnyArgs bs k h z → ⊥
+fault_any_clash check (inl bad) r good = excludes_any_record bad.1 r
+fault_any_clash check (inr bad) r good =
+    let same = any_record_unique bad.4 r in
+    any_args_clash check good (grind same)
+
+terminal_any_clash : SoundArgs → {bs : List ℕ} {base p i v k h z : ℕ} {s : Option ℕ}
+    → StopAny bs base p s → Trivia bs p i → AnyRecord bs i v k h z → AnyArgs bs k h z → ⊥
+terminal_any_clash check {s = None} rest gap r a =
+    omega (trivia_unique rest (inl refl) gap (any_record_start r), any_record_not_eof r)
+terminal_any_clash check {s = Some at} bad gap r a =
+    let same = trivia_unique bad.1 (fault_any_start bad.5) gap (any_record_start r) in
+    fault_any_clash check (grind same) r a
+
+data WalkAny (bs : List ℕ) (base : ℕ) (out : List Row) (status : Option ℕ) : ℕ → List Row → Type 0 where
+  stop_any : (p : ℕ) → StopAny bs base p status → WalkAny bs base out status p out
+  next_any : (p i v k h z : ℕ) (rows : List Row) → Trivia bs p i → AnyRecord bs i v k h z → AnyArgs bs k h z
+      → WalkAny bs base out status z (rows ++ [ (v, base + k, base + h, base + i, base + z) ])
+      → WalkAny bs base out status p rows
+
+before_any : {bs : List ℕ} {base p : ℕ} {out rows : List Row} {s : Option ℕ}
+    → TableAny bs base p rows → WalkAny bs base out s p rows → WalkAny bs base out s 0 []
+before_any empty_any tail = tail
+before_any (add_any p i v k h z rows path _ _ _ _ _ gap rec args) tail =
+    before_any path (next_any p i v k h z rows gap rec args tail)
+
+walk_any_unique : SoundArgs → {bs : List ℕ} {base : ℕ} {x y : List Row} {s t : Option ℕ} {p : ℕ} {rows : List Row}
+    → WalkAny bs base x s p rows → WalkAny bs base y t p rows → (x ≡ y) × (s ≡ t)
+walk_any_unique check (stop_any p a) (stop_any _ b) = (refl, terminal_any_unique a b)
+walk_any_unique check (stop_any p a) (next_any _ i v k h z _ gap r args tail) =
+    absurd (terminal_any_clash check a gap r args)
+walk_any_unique check (next_any p i v k h z rows gap r args tail) (stop_any _ b) =
+    absurd (terminal_any_clash check b gap r args)
+walk_any_unique check (next_any p i v k h z rows gap r args tail) (next_any _ j w l g e _ sp q vals rest) =
+    let same = trivia_unique gap (any_record_start r) sp (any_record_start q) in
+    let key = any_record_unique {w = w} {l = l} {m = g} {f = e} r (grind only (same, q)) in
+    walk_any_unique check tail (grind only (same, key, rest))
+
+pub outcome_any_unique : SoundArgs → {bs : List ℕ} {base : ℕ} {x y : List Row} {s t : Option ℕ}
+    → OutcomeAny bs base x s → OutcomeAny bs base y t → (x ≡ y) × (s ≡ t)
+outcome_any_unique check a b =
+    walk_any_unique check (before_any a.1 (stop_any a.0 a.2)) (before_any b.1 (stop_any b.0 b.2))
+
+-- Forward walk over sections to prove MultiOutcome uniqueness.
+data SecOutWalk (bs : List ℕ) (secs : List (ℕ × ℕ)) (out : List Row) : Option ℕ → ℕ → List Row → Type 0 where
+  sec_out_ok : (idx : ℕ) → idx ≡ length secs → SecOutWalk bs secs out None idx out
+  sec_out_err : (idx base hi at : ℕ) (acc added : List Row)
+      → (idx < length secs) → (get_elem? secs idx ≡ Some (base, hi))
+      → OutcomeAny (drop base (take hi bs)) base added (Some at)
+      → (out ≡ acc ++ added)
+      → SecOutWalk bs secs out (Some at) idx acc
+  sec_out_step : (idx base hi : ℕ) (acc added : List Row) (status : Option ℕ)
+      → (get_elem? secs idx ≡ Some (base, hi))
+      → OutcomeAny (drop base (take hi bs)) base added None
+      → SecOutWalk bs secs out status (idx + 1) (acc ++ added)
+      → SecOutWalk bs secs out status idx acc
+
+sec_out_before : {bs : List ℕ} {secs : List (ℕ × ℕ)} {idx : ℕ} {out acc : List Row} {s : Option ℕ}
+    → SectionsDone bs secs idx acc
+    → SecOutWalk bs secs out s idx acc
+    → SecOutWalk bs secs out s 0 []
+sec_out_before done_zero tail = tail
+sec_out_before {s = s} (done_step idx base hi acc added prev at _ _ o) tail =
+    sec_out_before prev (sec_out_step idx base hi acc added s at o tail)
+
+multi_forward : {bs : List ℕ} {secs : List (ℕ × ℕ)} {out : List Row} {s : Option ℕ}
+    → MultiOutcome bs secs out s → SecOutWalk bs secs out s 0 []
+multi_forward {secs = secs} {s = None} m = sec_out_before m (sec_out_ok (length secs) refl)
+multi_forward {s = Some at} m =
+    sec_out_before m.5 (sec_out_err m.0 m.1 m.2 at m.3 m.4 m.6 m.7 m.10 m.11)
+
+sec_out_unique : SoundArgs → {bs : List ℕ} {secs : List (ℕ × ℕ)} {x y : List Row} {s t : Option ℕ} {idx : ℕ} {acc : List Row}
+    → SecOutWalk bs secs x s idx acc → SecOutWalk bs secs y t idx acc → (x ≡ y) × (s ≡ t)
+sec_out_unique check (sec_out_ok _ _) (sec_out_ok _ _) = (refl, refl)
+sec_out_unique check (sec_out_ok _ eq) (sec_out_err _ _ _ _ _ _ lt _ _ _) = absurd (omega)
+sec_out_unique check {secs = secs} (sec_out_ok _ eq) (sec_out_step idx _ _ _ _ _ at _ _) =
+    absurd (omega (at_bound secs idx at))
+sec_out_unique check (sec_out_err _ _ _ _ _ _ lt _ _ _) (sec_out_ok _ eq) = absurd (omega)
+sec_out_unique check (sec_out_err idx b1 s1 a1 acc ad1 _ at1 o1 eq1) (sec_out_err _ b2 s2 a2 _ ad2 _ at2 o2 eq2) =
+    let same = outcome_any_unique check {y = ad2} {s = Some a1} {t = Some a2} o1 (grind only (at1, at2, o2)) in
+    grind only (eq1, eq2, same)
+sec_out_unique check (sec_out_err idx b1 s1 a1 acc ad1 _ at1 o1 eq1) (sec_out_step _ b2 s2 _ ad2 _ at2 o2 _) =
+    let same = outcome_any_unique check {y = ad2} {s = Some a1} {t = None} o1 (grind only (at1, at2, o2)) in
+    absurd (grind only (same))
+sec_out_unique check {secs = secs} (sec_out_step idx _ _ _ _ _ at _ _) (sec_out_ok _ eq) =
+    absurd (omega (at_bound secs idx at))
+sec_out_unique check (sec_out_step idx b1 s1 acc ad1 _ at1 o1 _) (sec_out_err _ b2 s2 a2 _ ad2 _ at2 o2 _) =
+    let same = outcome_any_unique check {y = ad2} {s = None} {t = Some a2} o1 (grind only (at1, at2, o2)) in
+    absurd (grind only (same))
+sec_out_unique check (sec_out_step idx b1 s1 acc ad1 _ at1 o1 r1) (sec_out_step _ b2 s2 _ ad2 _ at2 o2 r2) =
+    let same = outcome_any_unique check {y = ad2} {s = None} {t = None} o1 (grind only (at1, at2, o2)) in
+    sec_out_unique check r1 (grind only (same, r2))
+
+pub multi_outcome_unique : SoundArgs → {bs : List ℕ} {secs : List (ℕ × ℕ)} {x y : List Row} {s t : Option ℕ}
+    → MultiOutcome bs secs x s → MultiOutcome bs secs y t → (x ≡ y) × (s ≡ t)
+multi_outcome_unique check a b = sec_out_unique check (multi_forward a) (multi_forward b)

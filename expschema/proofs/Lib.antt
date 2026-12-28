@@ -1,0 +1,55 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+use Rattle.expschema.crate.needs as needs
+
+pub build-returns-clause-sound {𝓁} : needs.build-returns-clause-sound-goal {𝓁}
+build-returns-clause-sound p t ps eq =
+    (p.in_ok-schema.field-0, grind default_tactic, p.compile.ensures.sound t ps eq)
+
+pub build-returns-clause-complete {𝓁} : needs.build-returns-clause-complete-goal {𝓁}
+build-returns-clause-complete p t ps ok =
+    p.compile.ensures.complete t ps (grind (default_tactic, ok.1, ok.2))
+
+pub compile_and_render-returns-in_err-schema-clause-complete {𝓁} : needs.compile_and_render-returns-in_err-schema-clause-complete-goal {𝓁}
+compile_and_render-returns-in_err-schema-clause-complete p out ok =
+    absurd (grind (default_tactic, p.in_err-schema.is, ok.3))
+
+pub compile_and_render-returns-in_err-schema-clause-refused {𝓁} : needs.compile_and_render-returns-in_err-schema-clause-refused-goal {𝓁}
+compile_and_render-returns-in_err-schema-clause-refused p _ out ok =
+    grind (default_tactic, p.in_err-schema.is, ok.3)
+
+pub compile_and_render-returns-then-not-matches-clause-complete {𝓁} : needs.compile_and_render-returns-then-not-matches-clause-complete-goal {𝓁}
+compile_and_render-returns-then-not-matches-clause-complete p out ok =
+    absurd (p.matches.ensures.refused p.if-not-matches.is (grind (default_tactic, p.in_ok-schema.is, ok.3, ok.5)))
+
+pub compile_and_render-returns-then-not-matches-clause-refused {𝓁} : needs.compile_and_render-returns-then-not-matches-clause-refused-goal {𝓁}
+compile_and_render-returns-then-not-matches-clause-refused p _ out ok =
+    p.matches.ensures.refused p.if-not-matches.is (grind (default_tactic, p.in_ok-schema.is, ok.3, ok.5))
+
+pub compile_and_render-returns-in_err-table-clause-complete {𝓁} : needs.compile_and_render-returns-in_err-table-clause-complete-goal {𝓁}
+compile_and_render-returns-in_err-table-clause-complete p out ok =
+    let eq = p.compile-table.ensures.complete ok.1 ok.2 (grind (default_tactic, p.in_ok-schema.is, ok.3, ok.4)) in
+    absurd (grind (p.in_err-table.is, eq))
+
+pub compile_and_render-returns-in_err-table-clause-refused {𝓁} : needs.compile_and_render-returns-in_err-table-clause-refused-goal {𝓁}
+compile_and_render-returns-in_err-table-clause-refused p _ out ok =
+    let eq = p.compile-table.ensures.complete ok.1 ok.2 (grind (default_tactic, p.in_ok-schema.is, ok.3, ok.4)) in
+    grind (p.in_err-table.is, eq)
+
+pub compile_and_render-returns-clause-sound {𝓁} : needs.compile_and_render-returns-clause-sound-goal {𝓁}
+compile_and_render-returns-clause-sound p out eq =
+    let pair = p.in_ok-table.field-0 in
+    (p.in_ok-schema.field-0, pair.0, pair.1, grind (default_tactic, p.in_ok-schema.is),
+        p.compile-table.ensures.sound pair.0 pair.1 p.in_ok-table.is,
+        grind (default_tactic, p.matches.ensures.sound p.if-not-matches.is),
+        grind (default_tactic, p.render.ensures.sound out eq))
+
+pub compile_and_render-returns-clause-complete {𝓁} : needs.compile_and_render-returns-clause-complete-goal {𝓁}
+compile_and_render-returns-clause-complete p out ok =
+    let compiled = p.compile-table.ensures.complete ok.1 ok.2 (grind (default_tactic, p.in_ok-schema.is, ok.3, ok.4)) in
+    p.render.ensures.complete out (grind (default_tactic, compiled, ok.6))
+
+pub compile_and_render-returns-clause-refused {𝓁} : needs.compile_and_render-returns-clause-refused-goal {𝓁}
+compile_and_render-returns-clause-refused p bad out ok =
+    grind (bad, compile_and_render-returns-clause-complete p out ok)

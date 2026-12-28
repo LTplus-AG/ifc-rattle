@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use ◌∷◌, List, ℕ, Option, Some, None, length, [], ◌++◌, ◌+◌, ◌*◌, ◌≡◌, ◌<◌
+from native.List use get_elem?
+
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- Append the canonical base-ten spelling. Zero has exactly one digit.
+-- Every longer spelling extends a positive prefix by one digit.
+pub data Number (before : List ℕ) : ℕ → List ℕ → Type 0 where
+  one : (d : ℕ) → d < 10 → Number before d (before ++ [ 48 + d ])
+  more : (p d : ℕ) (text : List ℕ) → 0 < p → d < 10 → Number before p text
+      → Number before (p * 10 + d) (text ++ [ 48 + d ])
+
+abbrev pub Field : List ℕ → ℕ → List ℕ → Type 0
+Field before n after = Number (before ++ [ 32 ]) n after
+
+abbrev pub Line : List ℕ → Row → List ℕ → Type 0
+Line before r after =
+    (a b c d e : List ℕ) × Field (before ++ [ 82 ]) r.0 a × Field a r.1 b
+    × Field b r.2 c × Field c r.3 d × Field d r.4 e × (after ≡ e ++ [ 10 ])
+
+-- Exactly one line for each successive input position, starting at zero.
+pub data Rows (rows : List Row) : ℕ → List ℕ → Type 0 where
+  empty : Rows rows 0 []
+  add : (i : ℕ) (r : Row) (a b : List ℕ) → Rows rows i a → get_elem? rows i ≡ Some r
+      → Line a r b → Rows rows (i + 1) b
+
+abbrev pub Wire : List Row → Option ℕ → List ℕ → Type 0
+Wire rows status out =
+    elim status [
+      | None ↦ Rows rows (length rows) out
+      | Some at ↦ (a b : List ℕ) × Rows rows (length rows) a
+          × Field (a ++ [ 69 ]) at b × (out ≡ b ++ [ 10 ])
+    ]

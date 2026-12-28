@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "lookup",
+    visibility = ["//visibility:public"],
+    deps = ["//dimensions", "@rattle//library/std"],
+)

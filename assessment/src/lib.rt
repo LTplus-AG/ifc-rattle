@@ -1,0 +1,81 @@
+//! Policy for one half-open field span in the original STEP bytes.
+#![total]
+#![targets("x86_64-linux")]
+
+fn missing(policy: u8) -> u8
+    ensures { result ≡ specs.missing policy }
+    ensures bound { result ≤ 2 }
+{
+    if policy == b'2' { return 2; }
+    if policy == b'1' || policy == b'4' || policy == b'6' || policy == b'8' { return 0; }
+    1
+}
+
+fn route(policy: u8, width: usize, first: u8) -> u8
+    ensures { result ≡ specs.route policy width first }
+    ensures bound { result ≤ 7 }
+{
+    if width == 1 && first == b'$' {
+        return missing(policy);
+    }
+    if width == 1 && first == b'*' {
+        if policy == b'2' { return 0; }
+        return 2;
+    }
+    if policy == b'2' { return 2; }
+    7
+}
+
+fn dispatch(bytes: &[u8], start: usize, end: usize, policy: u8) -> u8
+    ensures sound { specs.Dispatch bytes.now start end policy result }
+    ensures complete { (step : ℕ) → specs.Dispatch bytes.now start end policy step → result ≡ step }
+    ensures bound { result ≤ 7 }
+{
+    if start >= end || end > bytes.len() || policy < b'0' || policy > b'8' {
+        return 6;
+    }
+    route(policy, end - start, bytes[start])
+}
+
+fn supplied(policy: u8, sign: u8) -> u8
+    ensures { result ≡ specs.supplied policy sign }
+    ensures bound { result ≤ 5 }
+{
+    if policy <= b'1' {
+        if sign == 4 || sign == 5 { return 3; }
+        return 0;
+    }
+    if sign == 0 || sign > 3 { return 5; }
+    if sign == 1 || (sign == 2 && policy <= b'4') { return 4; }
+    0
+}
+
+fn content(bytes: &[u8], start: usize, end: usize, policy: u8) -> u8
+    ensures sound { specs.Content bytes.now start end policy result }
+    ensures complete { (code : ℕ) → specs.Content bytes.now start end policy code → result ≡ code }
+    ensures bound { result ≤ 7 }
+{
+    if policy > b'6' {
+        if globalid::valid(bytes, start, end) { return 0; }
+        return 7;
+    }
+    let sign = signs::classify(bytes, start, end);
+    supplied(policy, sign)
+}
+
+/// Check an already located field. An invalid policy or span fails closed.
+/// Codes 1 and 2 indicate marker violations, 3 a nonpositive wrapped ratio,
+/// 4 a bare sign violation and 5 a missing bare decimal. Code 6 rejects
+/// bad coordinates or policy codes. Code 7 rejects a malformed GlobalId.
+/// Zero means all applicable checks passed.
+pub fn assess(bytes: &[u8], start: usize, end: usize, policy: u8) -> u8
+    ensures sound { specs.Verdict bytes.now start end policy result }
+    ensures complete { (code : ℕ) → specs.Verdict bytes.now start end policy code → result ≡ code }
+    ensures bound { result ≤ 7 }
+{
+    let step = dispatch(bytes, start, end, policy);
+    if step != 7 {
+        return step;
+    }
+    content(bytes, start, end, policy)
+}

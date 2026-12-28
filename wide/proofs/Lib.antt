@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.wide.crate.needs as needs
+from Rattle.wide.specs.Decimal use begin, append
+from Rattle.wide.specs.Padded use initial, add_zero
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub run-loop-i-init {𝓁} : needs.run-loop-i-init-goal {𝓁}
+run-loop-i-init p = (omega, p.requires.0, p.requires.1, begin)
+
+pub run-loop-i-preserved {𝓁} : needs.run-loop-i-preserved-goal {𝓁}
+run-loop-i-preserved p =
+    let a = p.loop-i in
+    let b = p.element-bytes in
+    let step = append a.i a.n b.value a.invariant.3 b.is (grind) in
+    (omega, grind, grind, grind step)
+
+pub pad-loop-i-init {𝓁} : needs.pad-loop-i-init-goal {𝓁}
+pad-loop-i-init p = (omega, p.requires, initial)
+
+pub pad-loop-i-preserved {𝓁} : needs.pad-loop-i-preserved-goal {𝓁}
+pad-loop-i-preserved p =
+    let a = p.loop-i in
+    let step = add_zero a.i a.n a.invariant.2 in
+    (omega, grind, grind step)

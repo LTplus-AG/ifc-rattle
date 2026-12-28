@@ -1,0 +1,32 @@
+//! stdin: mode LF decimal-schema-length LF schema [IFC]
+//! T writes the schema prefix of typecli. C checks the IFC bytes that follow the schema.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    if input.len() < 4 || input[1] != b'\n' || (input[0] != b'T' && input[0] != b'C') { return 2; }
+    let mut i = 2;
+    let mut n = 0usize;
+    while i < input.len() && input[i] != b'\n' {
+        let b = input[i];
+        if b < b'0' || b > b'9' || n > input.len() / 10 { return 2; }
+        n = n * 10 + (b - b'0') as usize;
+        i += 1;
+    }
+    if i == 2 || i == input.len() { return 2; }
+    i += 1;
+    if n > input.len() - i { return 2; }
+    let schema = &input[i..i+n];
+    let report = if input[0] == b'T' {
+        if i + n != input.len() { return 2; }
+        exptype::compile_typebin(schema)
+    } else {
+        exptype::compile_and_check(schema, &input[i+n..])
+    };
+    let Some(bytes) = report else { return 1; };
+    let mut out = io::stdout().lock();
+    if out.write_all(&bytes).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

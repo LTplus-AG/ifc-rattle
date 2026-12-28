@@ -1,0 +1,29 @@
+from Prim.Native.Nat use zero, suc, ◌^◌
+from RattleGenerated.Prelude use ℤ, pos, ◌+ℤ◌, ◌<ℤ◌, ◌⊎◌, List, Bool, true, false, cond, ℕ, [], ◌∷◌, ◌+◌, ◌*◌, ◌≡◌
+pub from Rattle.bignat.specs use Digits, value
+
+-- A coefficient on the common exponent grid.
+abbrev pub scaled : List ℕ → ℕ → ℕ
+scaled ds k = value ds * 10 ^ k
+
+abbrev pub zeros : ℕ → List ℕ
+zeros zero = []
+zeros (suc k) = 0 ∷ zeros k
+
+-- Encode x + y = z by moving every negative term to the opposite side.
+-- This works for either representation of signed zero and never truncates.
+abbrev pub Sum : Bool → ℕ → Bool → ℕ → Bool → ℕ → Type 0
+Sum sx x sy y sz z =
+    (cond sx 0 x + cond sy 0 y + cond sz z 0) ≡
+    (cond sx x 0 + cond sy y 0 + cond sz 0 z)
+
+abbrev pub toggle : Bool → Bool → Bool
+toggle false s = s
+toggle true s = cond s false true
+
+abbrev pub Product : Bool → ℕ → Bool → ℕ → Bool → ℕ → Type 0
+Product sx x sy y sz z = (sz ≡ toggle sx sy) × (z ≡ x * y)
+
+-- State both directions without subtraction, independently of the machine cast.
+abbrev pub Excessive : ℤ → ℤ → Type 0
+Excessive x y = (y +ℤ pos 1000000 <ℤ x) ⊎ (x +ℤ pos 1000000 <ℤ y)

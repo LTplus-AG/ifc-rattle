@@ -1,0 +1,25 @@
+//! Protocol adapter. The scanner has no I/O or allocation.
+#![dialect(Rust)]
+
+use std::io::{self, Read};
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 1;
+    }
+    let mut pos = 0;
+    'scan: loop {
+        match scanner::next(&bytes, pos) {
+            Ok(None) => return 0,
+            Ok(Some((id, k, h, start, end))) => {
+                println!("R {} {} {} {} {}", id, k, h, start, end);
+                pos = end;
+            }
+            Err(start) => {
+                println!("E {}", start);
+                return 0;
+            }
+        }
+    }
+}

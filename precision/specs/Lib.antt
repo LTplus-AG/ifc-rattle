@@ -1,0 +1,67 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌,
+    ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs use At
+pub from Rattle.bignat.specs use Digits, value, place
+pub from Rattle.values.specs use Decimal
+
+abbrev pub Before : List ℕ → ℕ → ℕ → ℕ → Type 0
+Before bs a b j = (k t : ℕ) → k < j → At bs k t → (t ≢ a) × (t ≢ b)
+
+-- First occurrence of either delimiter in [0, limit), or limit itself.
+abbrev pub Cut : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Cut bs limit a b j = (j ≤ limit) × Before bs a b j
+    × ((j ≡ limit) ⊎ At bs j a ⊎ At bs j b)
+
+abbrev pub Negative : List ℕ → ℕ → Bool → Type 0
+Negative bs i neg =
+    ((neg ≡ true) × At bs i 45) ⊎ ((neg ≡ false) × ¬ At bs i 45)
+
+-- Each input digit supplies exactly one little-endian coefficient digit.
+-- The whole-token Decimal premise restricts the skipped bytes to punctuation.
+abbrev pub Write : List ℕ → ℕ → List ℕ → Type 0
+Write ds b out =
+    ((48 ≤ b) × (b ≤ 57) × (out ≡ ds ++ [ b - 48 ]))
+    ⊎ (((b < 48) ⊎ (57 < b)) × (out ≡ ds))
+
+pub data Extract (bs : List ℕ) (end : ℕ) : ℕ → List ℕ → Type 0 where
+  empty : Extract bs end end []
+  more : (i b : ℕ) (ds out : List ℕ) → At bs i b → Write ds b out
+      → Extract bs end (i + 1) ds → Extract bs end i out
+
+-- Mathematical reading in source order. Every digit extends an unbounded
+-- accumulator by v ↦ 10*v + d. There are no width or exponent cutoffs.
+pub data Read (bs : List ℕ) (end : ℕ) : ℕ → ℕ → ℕ → Type 0 where
+  done : (v : ℕ) → Read bs end end v v
+  digit : (i b n v : ℕ) → At bs i b → 48 ≤ b → b ≤ 57 →
+      Read bs end (i + 1) (10 * n + (b - 48)) v → Read bs end i n v
+  skip : (i b n v : ℕ) → At bs i b → (b < 48) ⊎ (57 < b) →
+      Read bs end (i + 1) n v → Read bs end i n v
+
+place_high : (ds : List ℕ) (d n : ℕ) → place (ds ++ [ d ]) n ≡ place ds (10 * n + d)
+place_high [] d n = grind
+place_high (x ∷ ds) d n = grind (place_high ds d n)
+
+pub read_exact : {bs : List ℕ} {end i : ℕ} {ds : List ℕ} → Extract bs end i ds →
+    (n : ℕ) → Read bs end i n (place ds n)
+read_exact Extract.empty n = Read.done n
+read_exact (Extract.more i b ds out at (inl p) prev) n =
+    let tail = read_exact prev (10 * n + (b - 48)) in
+    Read.digit i b n _ at p.0 p.1 (grind (tail, place_high ds (b - 48) n))
+read_exact (Extract.more i b ds out at (inr p) prev) n =
+    Read.skip i b n _ at p.0 (grind (read_exact prev n))
+
+abbrev pub Sequence : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Sequence bs i end ds =
+    Digits ds × Extract bs end i ds × Read bs end i 0 (value ds)
+
+abbrev pub Parts : List ℕ → Bool → List ℕ → ℕ → Bool → List ℕ → Type 0
+Parts bs neg coeff fraction minus exponent =
+    (e dot first : ℕ) × Cut bs (length bs) 69 101 e × Cut bs e 46 46 dot
+    × (((e < length bs) × (first ≡ e + 1)) ⊎ ((e ≡ length bs) × (first ≡ e)))
+    × (fraction ≡ e - (dot + 1))
+    × Negative bs 0 neg × Sequence bs 0 e coeff
+    × Negative bs first minus × Sequence bs first (length bs) exponent
+
+abbrev pub Token : List ℕ → Bool → List ℕ → ℕ → Bool → List ℕ → Type 0
+Token bs neg coeff fraction minus exponent =
+    Decimal bs 0 (length bs) × Parts bs neg coeff fraction minus exponent

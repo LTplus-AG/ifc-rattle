@@ -1,0 +1,6 @@
+tests/models/ara3d/AC20-FZK-Haus.ifc
+tests/models/ara3d/duplex.ifc
+tests/models/buildingsmart/Building-Landscaping.ifc
+tests/models/buildingsmart/Infra-Landscaping.ifc
+tests/models/ara3d/Office_A_20110811.ifc
+tests/models/various/rvt01.ifc

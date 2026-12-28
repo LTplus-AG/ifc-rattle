@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.graph.crate.needs as needs
+from Rattle.refs.specs use all_refs
+from RattleGenerated.Prelude use inl, inr, ◌⊎◌, ◌<◌, ◌≡◌, Some, None
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub links-loop-i-preserved {𝓁} : needs.links-loop-i-preserved-goal {𝓁}
+links-loop-i-preserved p =
+    let ids = p.in-Some.field-0 in
+    let refs = p.collect.ensures.sound ids p.in-Some.is in
+    let all = p.resolved.ensures.value p.requires.0 p.if-not-resolved.is in
+    (grind, λ j lt.
+        let cases : (j < p.loop-i.i) ⊎ (j ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl before ↦ p.loop-i.invariant.1 j before
+          | inr current ↦ (p.element-rows.value, ids, grind, grind, grind, grind refs, grind all)
+        ])
+
+-- Completeness of the parse and the sorted index fixes both witnesses.
+-- Compare the remaining predicates against the branch taken by check.
+
+pub check-returns-then-is_some-clause-repeated {𝓁} : needs.check-returns-then-is_some-clause-repeated-goal {𝓁}
+check-returns-then-is_some-clause-repeated p w =
+    grind (p.parse-rows.ensures.complete w.0 None w.2)
+
+pub check-returns-then-is_some-clause-unlinked {𝓁} : needs.check-returns-then-is_some-clause-unlinked-goal {𝓁}
+check-returns-then-is_some-clause-unlinked p w =
+    grind (p.parse-rows.ensures.complete w.0 None w.2)
+
+pub check-returns-then-is_some-clause-complete {𝓁} : needs.check-returns-then-is_some-clause-complete-goal {𝓁}
+check-returns-then-is_some-clause-complete p w =
+    grind (p.parse-rows.ensures.complete w.0 None w.2)
+
+pub check-returns-then-not-unique-clause-invalid {𝓁} : needs.check-returns-then-not-unique-clause-invalid-goal {𝓁}
+check-returns-then-not-unique-clause-invalid p w =
+    grind (p.parse-rows.ensures.complete w.0 (Some w.1) w.2)
+
+pub check-returns-then-not-unique-clause-unlinked {𝓁} : needs.check-returns-then-not-unique-clause-unlinked-goal {𝓁}
+check-returns-then-not-unique-clause-unlinked p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (p.unique.ensures.refused p.if-not-unique.is (grind ids))
+
+pub check-returns-then-not-unique-clause-complete {𝓁} : needs.check-returns-then-not-unique-clause-complete-goal {𝓁}
+check-returns-then-not-unique-clause-complete p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (p.unique.ensures.refused p.if-not-unique.is (grind ids))
+
+pub check-returns-then-not-links-clause-invalid {𝓁} : needs.check-returns-then-not-links-clause-invalid-goal {𝓁}
+check-returns-then-not-links-clause-invalid p w =
+    grind (p.parse-rows.ensures.complete w.0 (Some w.1) w.2)
+
+pub check-returns-then-not-links-clause-repeated {𝓁} : needs.check-returns-then-not-links-clause-repeated-goal {𝓁}
+check-returns-then-not-links-clause-repeated p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (w.4 (grind (ids, p.unique.ensures.value p.if-not-unique.is)))
+
+pub check-returns-then-not-links-clause-complete {𝓁} : needs.check-returns-then-not-links-clause-complete-goal {𝓁}
+check-returns-then-not-links-clause-complete p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (p.links.ensures.refused p.if-not-links.is (grind (rows, ids)))
+
+pub check-returns-clause-invalid {𝓁} : needs.check-returns-clause-invalid-goal {𝓁}
+check-returns-clause-invalid p w =
+    grind (p.parse-rows.ensures.complete w.0 (Some w.1) w.2)
+
+pub check-returns-clause-repeated {𝓁} : needs.check-returns-clause-repeated-goal {𝓁}
+check-returns-clause-repeated p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (w.4 (grind (ids, p.unique.ensures.value p.if-not-unique.is)))
+
+pub check-returns-clause-unlinked {𝓁} : needs.check-returns-clause-unlinked-goal {𝓁}
+check-returns-clause-unlinked p w =
+    let rows = p.parse-rows.ensures.complete w.0 None w.2 in
+    let ids = p.index-declared.ensures.complete w.1 (grind rows) in
+    absurd (w.5 (grind (rows, ids, p.links.ensures.value p.if-not-links.is)))
+
+-- The syntax derivation supplies a complete reference walk. A failed
+-- collection on these bytes contradicts the collector's completeness.
+pub links-returns-in-None-clause-missing {𝓁} : needs.links-returns-in-None-clause-missing-goal {𝓁}
+links-returns-in-None-clause-missing p _ =
+    let walk = all_refs p.prove.2 in
+    let ok = p.collect.ensures.complete walk.0 (grind walk.1) in
+    absurd (grind only (ok, p.in-None.is))

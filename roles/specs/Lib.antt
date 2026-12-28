@@ -1,0 +1,75 @@
+from RattleGenerated.Prelude use List, Bool, true, false, ℕ, Some, length, ◌+◌, ◌≡◌, ◌<◌, eqb, cond, refl
+from native.List use get_elem?
+
+abbrev pub Event : Type 0
+Event = ℕ × ℕ × List ℕ
+
+abbrev pub Verdict : Type 0
+Verdict = ℕ × ℕ × ℕ × Bool
+
+abbrev pub Member : List ℕ → ℕ → Type 0
+Member ids target = (j : ℕ) × (j < length ids) × (get_elem? ids j ≡ Some target)
+
+abbrev pub Clear : List ℕ → ℕ → ℕ → Type 0
+Clear ids target n = (j : ℕ) → j < n → get_elem? ids j ≡ Some target → ⊥
+
+-- One owner occurrence per matching row, regardless of target multiplicity
+-- in that row. Distinct IDs of owner rows follow from graph integrity.
+abbrev pub Hit : List Event → ℕ → ℕ → ℕ → Type 0
+Hit events target tag i = (e : Event) × (get_elem? events i ≡ Some e)
+    × (e.1 ≡ tag) × Member e.2 target
+
+pub data Count (events : List Event) (target tag : ℕ) : ℕ → ℕ → Type 0 where
+  start : Count events target tag 0 0
+  include : (i n : ℕ) → Count events target tag i n → Hit events target tag i
+      → Count events target tag (i + 1) (n + 1)
+  skip : (i n : ℕ) → Count events target tag i n → (¬ Hit events target tag i)
+      → Count events target tag (i + 1) n
+
+abbrev pub xor : Bool → Bool → Bool
+xor a b = cond a (cond b false true) b
+
+abbrev pub wr11 : ℕ → ℕ → ℕ → Bool
+wr11 p m a = xor (xor (eqb p 1) (eqb m 1)) (eqb a 1)
+
+abbrev pub Evaluated : List Event → ℕ → Verdict → Type 0
+Evaluated events target v =
+    Count events target 1 (length events) v.0
+    × Count events target 2 (length events) v.1
+    × Count events target 3 (length events) v.2
+    × (v.3 ≡ wr11 v.0 v.1 v.2)
+
+-- Singleton and non-singleton for each role. In particular, one owner
+-- in all three roles is a true WR11, independent of inverse upper bounds.
+abbrev aspect_cases : ℕ → ℕ → Bool × Bool × Bool
+aspect_cases p m = (wr11 p m 0, wr11 p m 1, wr11 p m 2)
+
+truth_table : (aspect_cases 0 0 ≡ (false, true, false))
+    × (aspect_cases 0 1 ≡ (true, false, true))
+    × (aspect_cases 1 0 ≡ (true, false, true))
+    × (aspect_cases 1 1 ≡ (false, true, false))
+    × (aspect_cases 2 2 ≡ (false, true, false))
+truth_table = (refl, refl, refl, refl, refl)
+
+pub count_unique : {es : List Event} {t r i j n m : ℕ}
+    → Count es t r i n → Count es t r j m → i ≡ j → n ≡ m
+count_unique start start eq = refl
+count_unique start (include j m other hitLeft) eq = absurd omega
+count_unique start (skip j m other missLeft) eq = absurd omega
+count_unique (include i n prev hitLeft) start eq = absurd omega
+count_unique (skip i n prev missLeft) start eq = absurd omega
+count_unique (include i n prev hitLeft) (include j m other hit) eq = omega (count_unique prev other omega)
+count_unique (skip i n prev missLeft) (skip j m other miss) eq = count_unique prev other omega
+count_unique (include i n prev hitLeft) (skip j m other miss) eq =
+    let same : j ≡ i = omega in absurd (miss (rw same hitLeft))
+count_unique (skip i n prev missLeft) (include j m other hit) eq =
+    let same : i ≡ j = omega in absurd (missLeft (rw same hit))
+
+pub unique : {es : List Event} {t : ℕ} {v w : Verdict}
+    → Evaluated es t v → Evaluated es t w → v ≡ w
+unique {v = v} {w = w} a b =
+    let p = count_unique a.0 b.0 refl in
+    let m = count_unique a.1 b.1 refl in
+    let s = count_unique a.2 b.2 refl in
+    let decision : v.3 ≡ w.3 = grind (a.3, b.3, p, m, s) in
+    λ i. (p i, m i, s i, decision i)

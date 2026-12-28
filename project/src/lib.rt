@@ -1,0 +1,87 @@
+//! IfcSingleProjectInstance.WR1 for a single DATA section.
+#![total]
+#![targets("x86_64-linux")]
+use parser::Row;
+
+fn matches(bytes: &[u8], row: Row) -> bool
+    ensures sound { result ≡ true → specs.Project bytes.now row }
+    ensures refused { result ≡ false → ¬ specs.Project bytes.now row }
+{
+    let (_, k, h, _, _) = row;
+    if k > h || h > bytes.len() {
+        return false;
+    }
+    kinds::same(bytes.split_at(h).0.split_at(k).1, b"IFCPROJECT")
+}
+
+fn first(bytes: &[u8], rows: &[Row], start: usize) -> Option<usize>
+    requires { start ≤ length rows.now }
+    ensures sound {
+        (i : ℕ) → result ≡ Some i → (start ≤ i) × specs.At bytes.now rows.now i
+    }
+    ensures earliest {
+        (i : ℕ) → result ≡ Some i → specs.Clear bytes.now rows.now start i
+    }
+    ensures absent {
+        result ≡ None → specs.Clear bytes.now rows.now start (length rows.now)
+    }
+{
+    let mut i = start;
+    while i < rows.len() {
+        if matches(bytes, rows[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn unique(bytes: &[u8], rows: &[Row]) -> bool
+    ensures sound { result ≡ true → ¬ specs.Pair bytes.now rows.now }
+    ensures refused { result ≡ false → specs.Pair bytes.now rows.now }
+{
+    match first(bytes, rows, 0) {
+        None => true,
+        Some(i) => first(bytes, rows, i + 1).is_none(),
+    }
+}
+
+/// 0 at most one project, 1 malformed file, 2 two distinct project rows.
+pub fn check(bytes: &[u8]) -> u8
+    ensures valid { result ≡ 0 → specs.Valid bytes.now }
+    ensures syntax { result ≡ 1 → specs.Syntax bytes.now }
+    ensures violation { result ≡ 2 → specs.Violation bytes.now }
+    ensures total { result ≤ 2 }
+    ensures complete { specs.Valid bytes.now → result ≡ 0 }
+    ensures invalid { specs.Syntax bytes.now → result ≡ 1 }
+    ensures repeated { specs.Violation bytes.now → result ≡ 2 }
+{
+    let (rows, status) = parser::parse(bytes);
+    if status.is_some() {
+        return 1;
+    }
+    if !unique(bytes, &rows) {
+        return 2;
+    }
+    0
+}
+
+/// A successful public verdict also requires unique IDs and resolved links.
+/// Status 3 is a graph error after successful project counting.
+pub fn certify(bytes: &[u8]) -> u8
+    ensures accepted { result ≡ 0 → specs.Accepted bytes.now }
+    ensures complete { specs.Accepted bytes.now → result ≡ 0 }
+    ensures syntax { result ≡ 1 → specs.Syntax bytes.now }
+    ensures violation { result ≡ 2 → specs.Violation bytes.now }
+    ensures graph_error { result ≡ 3 → specs.Valid bytes.now × ¬ specs.Accepted bytes.now }
+    ensures status { result ≤ 3 }
+{
+    let count = check(bytes);
+    if count != 0 {
+        return count;
+    }
+    if graph::check(bytes) != 0 {
+        return 3;
+    }
+    0
+}

@@ -1,0 +1,32 @@
+-- Transport checked argument bytes from the DATA slice to original file offsets.
+from RattleGenerated.Prelude use List, ℕ, length, drop, take, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌
+from native.List use drop-drop, drop-take, take-take, length-drop, length-take_of_le
+from native.Nat use min-eq_left
+from std.Path use subst
+from Rattle.parser.specs use Args
+from Rattle.values.specs use Arguments
+
+pub end_bound : {bs : List ℕ} {base stop h z : ℕ}
+    → base ≤ stop → stop ≤ length bs → h < z → z ≤ length (drop base (take stop bs))
+    → base + z ≤ length bs
+end_bound {bs} {base} {stop} lo hi span inside =
+    omega (length-drop base (take stop bs), length-take_of_le stop bs hi)
+
+-- The argument view excludes the semicolon at z - 1. Both views reduce
+-- to the same take of the bytes following the original keyword.
+pub slice_equal : {bs : List ℕ} {base stop h z : ℕ}
+    → base ≤ stop → stop ≤ length bs → h < z → z ≤ length (drop base (take stop bs))
+    → drop h (take (z - 1) (drop base (take stop bs)))
+      ≡ drop (base + h) (take (base + z - 1) bs)
+slice_equal {bs} {base} {stop} {h} {z} lo hi span inside =
+    let bound : z - 1 ≤ stop - base =
+          omega (length-drop base (take stop bs), length-take_of_le stop bs hi) in
+    rw (drop-take base stop bs, take-take (z - 1) (stop - base) (drop base bs),
+        min-eq_left bound, drop-take h (z - 1) (drop base bs), drop-drop h base bs,
+        drop-take (base + h) (base + z - 1) bs) grind
+
+pub args_absolute : {bs : List ℕ} {base stop h z : ℕ}
+    → base ≤ stop → stop ≤ length bs → h < z → z ≤ length (drop base (take stop bs))
+    → Args (drop base (take stop bs)) h z → Args bs (base + h) (base + z)
+args_absolute lo hi span inside args =
+    subst (λ xs. Arguments xs (length xs)) (slice_equal lo hi span inside) args

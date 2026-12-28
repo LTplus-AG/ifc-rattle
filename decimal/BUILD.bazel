@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "decimal",
+    visibility = ["//visibility:public"],
+    deps = ["//bignat", "@rattle//library/std"],
+)

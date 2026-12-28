@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.shape.specs use Cursor
+from Rattle.shape.crate.given use decode-given
+
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  items = λ p. (p.pos ≤ length p.bytes.now) × Cursor p.bytes.now p.points p.pos p.xs p.ys;
+  items-measure = λ p. length p.bytes - p.pos;
+}

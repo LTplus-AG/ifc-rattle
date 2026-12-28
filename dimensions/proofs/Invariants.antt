@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.dimensions.specs use Points, All
+from Rattle.dimensions.crate.given use points-given, fits-given
+
+abbrev pub points {𝓁} : points-given {𝓁, _}
+points = record {
+  loop-node = λ p. p.ids ++ Points p.d p.node-iterator ≡ Points p.d p.nodes.now;
+}
+
+abbrev pub fits {𝓁} : fits-given {𝓁, _}
+fits = record {
+  loop-node = λ p.
+    (All p.plane.now p.space.now p.node-iterator → All p.plane.now p.space.now p.nodes.now)
+    × (All p.plane.now p.space.now p.nodes.now → All p.plane.now p.space.now p.node-iterator);
+}

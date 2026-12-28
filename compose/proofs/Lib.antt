@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ℤ, pos, ◌+ℤ◌, ◌*ℤ◌, ◌≡◌
+from Rattle.compose.specs use Vector, Matrix, row, product, apply, dot, image
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use
+    *ℤ_assoc, +ℤ_assoc, +ℤ_comm, +ℤ-*ℤ, *ℤ-+ℤ, zero-*ℤ, zero-+ℤ
+from std.Path use ap, sym, ◌∙◌
+use Rattle.compose.crate.needs as needs
+
+abbrev plus : Vector → Vector → Vector
+plus x y = (x.0 +ℤ y.0, x.1 +ℤ y.1, x.2 +ℤ y.2, x.3 +ℤ y.3)
+
+abbrev scale : ℤ → Vector → Vector
+scale n x = (n *ℤ x.0, n *ℤ x.1, n *ℤ x.2, n *ℤ x.3)
+
+combine : {a b c d : ℤ} → a ≡ b → c ≡ d → a +ℤ c ≡ b +ℤ d
+combine h k i = h i +ℤ k i
+
+shuffle : (a b c d : ℤ) → (a +ℤ b) +ℤ (c +ℤ d) ≡ (a +ℤ c) +ℤ (b +ℤ d)
+shuffle a b c d =
+    +ℤ_assoc a b (c +ℤ d)
+    ∙ ap (a +ℤ◌) (sym (+ℤ_assoc b c d) ∙ ap (◌+ℤ d) (+ℤ_comm b c) ∙ +ℤ_assoc c b d)
+    ∙ sym (+ℤ_assoc a c (b +ℤ d))
+
+add_step : (a b x y p : ℤ) →
+    (a +ℤ b) +ℤ (x +ℤ y) *ℤ p ≡ (a +ℤ x *ℤ p) +ℤ (b +ℤ y *ℤ p)
+add_step a b x y p =
+    ap ((a +ℤ b) +ℤ◌) (+ℤ-*ℤ x y p) ∙ shuffle a b (x *ℤ p) (y *ℤ p)
+
+linear : (x y p : Vector) → dot (plus x y) p ≡ dot x p +ℤ dot y p
+linear x y p =
+    let a = x.0 *ℤ p.0 in
+    let b = y.0 *ℤ p.0 in
+    let c = a +ℤ x.1 *ℤ p.1 in
+    let d = b +ℤ y.1 *ℤ p.1 in
+    let e = c +ℤ x.2 *ℤ p.2 in
+    let f = d +ℤ y.2 *ℤ p.2 in
+    let one = +ℤ-*ℤ x.0 y.0 p.0 in
+    let two = ap (λ z. z +ℤ (x.1 +ℤ y.1) *ℤ p.1) one ∙ add_step a b x.1 y.1 p.1 in
+    let three = ap (λ z. z +ℤ (x.2 +ℤ y.2) *ℤ p.2) two ∙ add_step c d x.2 y.2 p.2 in
+    ap (λ z. z +ℤ (x.3 +ℤ y.3) *ℤ p.3) three ∙ add_step e f x.3 y.3 p.3
+
+scaled : (n : ℤ) (x p : Vector) → dot (scale n x) p ≡ n *ℤ dot x p
+scaled n x p =
+    let a = x.0 *ℤ p.0 in
+    let b = x.1 *ℤ p.1 in
+    let c = x.2 *ℤ p.2 in
+    let d = x.3 *ℤ p.3 in
+    let one = *ℤ_assoc n x.0 p.0 in
+    let two = combine one (*ℤ_assoc n x.1 p.1) ∙ sym (*ℤ-+ℤ n a b) in
+    let three = combine two (*ℤ_assoc n x.2 p.2) ∙ sym (*ℤ-+ℤ n (a +ℤ b) c) in
+    combine three (*ℤ_assoc n x.3 p.3) ∙ sym (*ℤ-+ℤ n ((a +ℤ b) +ℤ c) d)
+
+bottom : (w : ℤ) (p : Vector) → dot (pos 0, pos 0, pos 0, w) p ≡ w *ℤ p.3
+bottom w p =
+    let two = combine (zero-*ℤ p.0) (zero-*ℤ p.1) ∙ zero-+ℤ (pos 0) in
+    let three = combine two (zero-*ℤ p.2) ∙ zero-+ℤ (pos 0) in
+    ap (λ z. z +ℤ w *ℤ p.3) three ∙ zero-+ℤ (w *ℤ p.3)
+
+row_action : (x a b c : Vector) (w : ℤ) (p : Vector) →
+    dot (row x a b c w) p ≡ dot x (image a b c w p)
+row_action x a b c w p =
+    let d : Vector = (pos 0, pos 0, pos 0, w) in
+    let ab = plus (scale x.0 a) (scale x.1 b) in
+    let abc = plus ab (scale x.2 c) in
+    let two = linear (scale x.0 a) (scale x.1 b) p ∙ (λ i. scaled x.0 a p i +ℤ scaled x.1 b p i) in
+    let three = linear ab (scale x.2 c) p ∙ (λ i. two i +ℤ scaled x.2 c p i) in
+    let last = scaled x.3 d p ∙ ap (x.3 *ℤ◌) (bottom w p) in
+    linear abc (scale x.3 d) p ∙ (λ i. three i +ℤ last i)
+
+pub action : (x y z a b c : Vector) (w : ℤ) (p : Vector) →
+    apply (product x y z a b c w) p ≡ apply (x, y, z) (image a b c w p)
+action x y z a b c w p i =
+    (row_action x a b c w p i, row_action y a b c w p i, row_action z a b c w p i)
+
+pub chain-returns-clause-action {𝓁} : needs.chain-returns-clause-action-goal {𝓁}
+chain-returns-clause-action s p =
+    ap (λ m. apply m p) s.columns.ensures.value
+    ∙ action s.args.x s.args.y s.args.z s.args.a s.args.b s.args.c s.args.w p

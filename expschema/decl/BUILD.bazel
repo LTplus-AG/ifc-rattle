@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "expdecl",
+    visibility = ["//visibility:public"],
+    deps = ["//expschema/lex:explex", "//expschema/sign:expsign", "//expschema/grammar:expgrammar", "@rattle//library/std"],
+)

@@ -1,0 +1,287 @@
+//! Table-driven EXPRESS INVERSE cardinalities over one validated IFC file.
+//! Every rule covers every instance of its owner class, in source order.
+#![targets("x86_64-linux")]
+#![total]
+use binding::{Entry, Node};
+
+/// Owner class, referring class, forward slot, lower bound, upper bound and
+/// whether each referring instance counts once (SET) or per occurrence (BAG).
+/// Classes are one-based. An unbounded `?` is usize::MAX, the largest count.
+pub type Rule = (u32, u32, usize, usize, usize, bool);
+pub type Schema = (Vec<Entry>, Vec<u32>, Vec<Rule>);
+
+/// Decide membership once per class. Instances then need just one lookup.
+pub fn mask(parents: &[u32], owner: u32) -> Vec<bool>
+    requires { length parents.now ≤ 4294967295 }
+    ensures { specs.Mask parents.now owner result }
+{
+    let choices = [owner];
+    let mut out = Vec::new();
+    let mut c: usize = 0;
+    while c < parents.len() {
+        out.push(conformance::accepts(parents, c as u32, &choices));
+        c += 1;
+    }
+    out
+}
+
+/// Test the class of a zero-based table index.
+pub fn covers(mask: &[bool], index: usize) -> bool
+    ensures sound { (ps : List ℕ) (owner : ℕ) → specs.Mask ps owner mask.now → result ≡ true → specs.Kind ps index owner }
+    ensures absent { (ps : List ℕ) (owner : ℕ) → specs.Mask ps owner mask.now → result ≡ false → ¬ specs.Kind ps index owner }
+{
+    if index >= mask.len() { return false; }
+    if index + 1 >= mask.len() { return false; }
+    mask[index + 1]
+}
+
+/// The root sentinel and one class per table entry, each with a well-founded
+/// chain of parents.
+pub fn lineage(parents: &[u32], entries: usize) -> bool
+    ensures sound { result ≡ true → specs.Lineage parents.now entries }
+    ensures complete { specs.Lineage parents.now entries → result ≡ true }
+{
+    if parents.len() == 0 || parents.len() > 4294967295 || parents.len() - 1 != entries {
+        return false;
+    }
+    if parents[0] != 0 { return false; }
+    let mut c: usize = 1;
+    while c < parents.len() {
+        let class = c as u32;
+        if !conformance::accepts(parents, class, &[class]) { return false; }
+        c += 1;
+    }
+    true
+}
+
+/// The class exists and declares the zero-based slot, inherited ones included.
+pub fn declares(table: &[Entry], class: u32, slot: usize) -> bool
+    ensures sound { result ≡ true → specs.Declares table.now class slot }
+    ensures complete { specs.Declares table.now class slot → result ≡ true }
+{
+    if class == 0 { return false; }
+    if class as usize > table.len() { return false; }
+    slot < table[class as usize - 1].1.len()
+}
+
+/// Known classes, a declared forward slot and bounds that some count can meet.
+fn named(rules: &[Rule], table: &[Entry]) -> bool
+    ensures sound { result ≡ true → specs.Named rules.now table.now (length rules.now) }
+    ensures complete { specs.Named rules.now table.now (length rules.now) → result ≡ true }
+{
+    let mut i = 0;
+    while i < rules.len() {
+        let r = rules[i];
+        if r.0 == 0 || r.0 as usize > table.len() || r.3 > r.4 { return false; }
+        if !declares(table, r.1, r.2) { return false; }
+        i += 1;
+    }
+    true
+}
+
+/// All references in one forward slot, with nesting removed and repeats kept.
+/// An absent slot and a marker both hold none.
+fn slot(bytes: &[u8], node: &Node, index: usize) -> Option<Vec<u32>>
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Slot bytes.now node.now index ids }
+    ensures complete { (ids : List ℕ) → specs.Slot bytes.now node.now index ids → result ≡ Some ids }
+{
+    if index >= node.3.len() { return Some(Vec::new()); }
+    let (a, b, _, _) = node.3[index];
+    if a > b || b > bytes.len() { return None; }
+    refs::collect(bytes.split_at(b).0.split_at(a).1)
+}
+
+fn cites(bytes: &[u8], parents: &[u32], rule: Rule, mask: &[bool], node: &Node) -> Option<Vec<u32>>
+    requires { specs.Mask parents.now rule.1 mask.now }
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Cites bytes.now parents.now rule node.now ids }
+    ensures complete { (ids : List ℕ) → specs.Cites bytes.now parents.now rule node.now ids → result ≡ Some ids }
+{
+    if !covers(mask, node.1) { return Some(Vec::new()); }
+    slot(bytes, node, rule.2)
+}
+
+fn sources(bytes: &[u8], parents: &[u32], rule: Rule, mask: &[bool], nodes: &[Node]) -> Option<Vec<Vec<u32>>>
+    requires { specs.Mask parents.now rule.1 mask.now }
+    ensures sound { (gs : List (List ℕ)) → result ≡ Some gs → specs.Sources bytes.now parents.now rule nodes.now gs }
+    ensures complete { (gs : List (List ℕ)) → specs.Sources bytes.now parents.now rule nodes.now gs → result ≡ Some gs }
+{
+    let mut groups = Vec::new();
+    for node in nodes {
+        groups.push(cites(bytes, parents, rule, mask, node)?);
+    }
+    Some(groups)
+}
+
+fn sorted(ids: &[u32]) -> Vec<u32>
+    ensures order { specs.Sorted result }
+    ensures { (t : ℕ) → specs.occ t result ≡ specs.occ t ids.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(ids);
+    out.sort_unstable();
+    out
+}
+
+/// Keep one occurrence of each ID.
+fn distinct(ids: &[u32]) -> Vec<u32>
+    ensures { (t : ℕ) → specs.occ t result ≡ min 1 (specs.occ t ids.now) }
+{
+    let all = sorted(ids);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < all.len() {
+        let id = all[i];
+        if i != 0 {
+            if all[i - 1] == id {
+                i += 1;
+                continue;
+            }
+        }
+        out.push(id);
+        i += 1;
+    }
+    out
+}
+
+/// All incoming links of a rule, sorted by target.
+fn gather(groups: &[Vec<u32>], set: bool) -> Vec<u32>
+    ensures order { specs.Sorted result }
+    ensures { (t : ℕ) → specs.occ t result ≡ specs.arrivals set t groups.now }
+{
+    let mut out = Vec::new();
+    for ids in groups {
+        if set {
+            out.extend_from_slice(&distinct(ids));
+        } else {
+            out.extend_from_slice(ids);
+        }
+    }
+    sorted(&out)
+}
+
+/// The first position whose ID is at least the target.
+fn lower(ids: &[u32], target: u32) -> usize
+    requires { specs.Sorted ids.now }
+    ensures { specs.Lower ids.now target result }
+{
+    let mut lo = 0;
+    let mut hi = ids.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if ids[mid] < target { lo = mid + 1; } else { hi = mid; }
+    }
+    lo
+}
+
+fn count(ids: &[u32], target: u32) -> usize
+    requires { specs.Sorted ids.now }
+    ensures { result ≡ specs.occ target ids.now }
+{
+    let start = lower(ids, target);
+    let mut i = start;
+    while i < ids.len() {
+        if ids[i] != target { return i - start; }
+        i += 1;
+    }
+    i - start
+}
+
+fn within(rule: Rule, n: usize) -> bool
+    ensures sound { result ≡ true → specs.Within rule n }
+    ensures complete { specs.Within rule n → result ≡ true }
+{
+    rule.3 <= n && n <= rule.4
+}
+
+fn bit(pass: bool) -> usize
+    ensures { result ≡ specs.bit pass }
+{
+    if pass { 1 } else { 0 }
+}
+
+fn line(mut out: Vec<u8>, k: usize, id: u32, n: usize, pass: bool) -> Vec<u8>
+    ensures { specs.Line out k id n pass result }
+{
+    out.push(b'I');
+    wire::field(&mut out, k);
+    wire::field(&mut out, id as usize);
+    wire::field(&mut out, n);
+    wire::field(&mut out, bit(pass));
+    out.push(b'\n');
+    out
+}
+
+fn step(out: Vec<u8>, parents: &[u32], rule: Rule, k: usize, groups: &[Vec<u32>], hits: &[u32], mask: &[bool], node: &Node) -> Vec<u8>
+    requires { specs.Mask parents.now rule.0 mask.now }
+    requires order { specs.Sorted hits.now }
+    requires counts { (t : ℕ) → specs.occ t hits.now ≡ specs.arrivals rule.5 t groups.now }
+    ensures { specs.Step parents.now rule k groups.now out node.now result }
+{
+    if !covers(mask, node.1) { return out; }
+    let n = count(hits, node.0);
+    line(out, k, node.0, n, within(rule, n))
+}
+
+fn block(mut out: Vec<u8>, parents: &[u32], rule: Rule, k: usize, groups: &[Vec<u32>], nodes: &[Node]) -> Vec<u8>
+    requires { length parents.now ≤ 4294967295 }
+    ensures { specs.Lines parents.now rule k groups.now nodes.now out (length nodes.now) result }
+{
+    let hits = gather(groups, rule.5);
+    let owners = mask(parents, rule.0);
+    let mut i = 0;
+    while i < nodes.len() {
+        out = step(out, parents, rule, k, groups, &hits, &owners, &nodes[i]);
+        i += 1;
+    }
+    out
+}
+
+fn blocks(bytes: &[u8], parents: &[u32], rules: &[Rule], nodes: &[Node]) -> Option<Vec<u8>>
+    requires { length parents.now ≤ 4294967295 }
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Blocks bytes.now parents.now rules.now nodes.now (length rules.now) text }
+    ensures complete { (text : List ℕ) → specs.Blocks bytes.now parents.now rules.now nodes.now (length rules.now) text → result ≡ Some text }
+{
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < rules.len() {
+        let rule = rules[k];
+        let referrers = mask(parents, rule.1);
+        let groups = sources(bytes, parents, rule, &referrers, nodes)?;
+        out = block(out, parents, rule, k, &groups, nodes);
+        k += 1;
+    }
+    Some(out)
+}
+
+/// One line per rule and owner: I RULE ID COUNT PASS. None means that the
+/// file has no binding model or that the tables are malformed.
+pub fn report(bytes: &[u8], schema: &Schema) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Report bytes.now schema.now text }
+    ensures complete { (text : List ℕ) → specs.Report bytes.now schema.now text → result ≡ Some text }
+{
+    let table = &schema.0;
+    let parents = &schema.1;
+    let rules = &schema.2;
+    if !lineage(parents, table.len()) || !named(rules, table) { return None; }
+    let (_rows, nodes) = binding::load(bytes, table)?;
+    blocks(bytes, parents, rules, &nodes)
+}
+
+/// Require a unique matching schema label on the very same file.
+fn checked(bytes: &[u8], x3: bool, schema: &Schema) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Checked bytes.now x3 schema.now out }
+    ensures complete { (out : List ℕ) → specs.Checked bytes.now x3 schema.now out → result ≡ Some out }
+{
+    if !profile::matches(bytes, x3) { return None; }
+    report(bytes, schema)
+}
+
+/// Bind the request byte, header family and corresponding tables together.
+pub fn select(bytes: &[u8], mode: u8, four: &Schema, three: &Schema) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Selected bytes.now mode four.now three.now out }
+    ensures complete { (out : List ℕ) → specs.Selected bytes.now mode four.now three.now out → result ≡ Some out }
+{
+    if mode == b'4' { return checked(bytes, false, four); }
+    if mode == b'3' { return checked(bytes, true, three); }
+    None
+}

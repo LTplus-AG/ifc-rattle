@@ -1,0 +1,26 @@
+//! One LF-terminated prefix expression per row. Validate the whole batch before writing.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let mut out = Vec::new();
+    let mut start = 0;
+    while start < input.len() {
+        let mut end = start;
+        while end < input.len() && input[end] != b'\n' {
+            end += 1;
+        }
+        if end == input.len() { return 1; }
+        let Some(v) = logic::evaluate(input.split_at(end).0.split_at(start).1) else {
+            return 1;
+        };
+        out.push(v);
+        out.push(b'\n');
+        start = end + 1;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

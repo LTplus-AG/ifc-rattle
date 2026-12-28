@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.fields.specs use Cursor
+from Rattle.fields.crate.given use items-given
+
+abbrev pub items {𝓁} : items-given {𝓁, _}
+items = record {
+  scan = λ p. (p.pos ≤ length p.bytes.now) × Cursor p.bytes.now p.start p.pos p.spans;
+  scan-measure = λ p. length p.bytes - p.pos;
+}

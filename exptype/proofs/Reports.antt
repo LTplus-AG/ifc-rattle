@@ -1,0 +1,207 @@
+-- One model has one report, and one report has one spelling.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl, ⊤, Some, None
+from native.List use get_elem?
+from std.List use Perm, Nodup, Mem, Nodup-cons, eq-or-mem_of_mem-cons, mem-cons_self, mem-cons_of_mem, not-mem-nil
+use std.List.Perm
+use std.Logic.Or
+from std.List.Pairwise use nil
+from std.HLevel use ⊥_prop
+from Rattle.core.specs.Traits.Cmp use nat_cmp, IsAtMost
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total, at_most_itself
+from std.Path use subst, sym, ap, ◌∙◌
+from Rattle.core.specs.Lemmas.Lists use moves_to
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.wire.specs use Number, Field
+from Rattle.wire.specs.Number use one, more
+from Rattle.exptype.specs use Item, Items, Line, Lines, Report, CellResult, Table, Entry, Domain, flag
+from Rattle.exptype.specs.Items use begin, append
+from Rattle.exptype.specs.Lines use empty, add
+from Rattle.binding.specs use Row, Node, Cell, Objects, Model
+use Rattle.ids.specs as I
+use Rattle.reftypes.specs as R
+
+number_unique : {before : List ℕ} {n m : ℕ} {a b : List ℕ}
+    → Number before n a → Number before m b → n ≡ m → a ≡ b
+number_unique (one d lo) (one e hi) eq = grind
+number_unique (one d lo) (more p e text pos hi prev) eq = absurd omega
+number_unique (more p d text pos lo prev) (one e hi) eq = absurd omega
+number_unique (more p d x pos lo prev) (more q e y nz hi other) eq =
+    grind (number_unique prev other omega)
+
+field_unique : {a b x y : List ℕ} {n : ℕ} → Field a n x → Field b n y → a ≡ b → x ≡ y
+field_unique p q eq = number_unique p (rw eq q) refl
+
+item_unique : {a b x y : List ℕ} {c : CellResult} → Item a c x → Item b c y → a ≡ b → x ≡ y
+item_unique p q eq =
+    let start = field_unique p.3 q.3 eq in
+    let stop = field_unique p.4 q.4 start in
+    let code = field_unique p.5 q.5 stop in
+    field_unique p.6 q.6 code
+
+items_unique : {before : List ℕ} {cs : List CellResult} {i j : ℕ} {x y : List ℕ}
+    → Items before cs i x → Items before cs j y → i ≡ j → x ≡ y
+items_unique begin begin eq = refl
+items_unique begin (append j c a b prev at item) eq = absurd omega
+items_unique (append i c a b prev at item) begin eq = absurd omega
+items_unique (append i c a b prev at item) (append j t d e other hit next) eq =
+    let same : c ≡ t = grind in
+    item_unique {b = d} item (rw same next) (items_unique prev other omega)
+
+line_unique : {a b x y : List ℕ} {r : Report} → Line a r x → Line b r y → a ≡ b → x ≡ y
+line_unique p q eq =
+    let id = field_unique p.4 q.4 (grind) in
+    let class = field_unique p.5 q.5 id in
+    let status = field_unique p.6 q.6 class in
+    let body = items_unique {y = q.3} p.7 (rw status q.7) refl in
+    grind
+
+pub lines_unique : {rs : List Report} {i j : ℕ} {x y : List ℕ} → Lines rs i x → Lines rs j y → i ≡ j → x ≡ y
+lines_unique empty empty eq = refl
+lines_unique empty (add j r a b prev at line) eq = absurd omega
+lines_unique (add i r a b prev at line) empty eq = absurd omega
+lines_unique (add i r a b prev at line) (add j t c d other hit next) eq =
+    let same : r ≡ t = grind in
+    line_unique {b = c} line (rw same next) (lines_unique prev other omega)
+
+-- ---- The rows of a report are determined by the model
+
+flags : {P : Type 0} {a b : Bool} → (a ≡ true → P) → (P → a ≡ true) → (b ≡ true → P) → (P → b ≡ true) → a ≡ b
+flags {a = true} {b = true} _ _ _ _ = refl
+flags {a = false} {b = false} _ _ _ _ = refl
+flags {a = true} {b = false} up _ _ down = sym (down (up refl))
+flags {a = false} {b = true} _ down up _ = down (up refl)
+
+cells_same : {bs : List ℕ} {index : List R.Target} {parents : List ℕ} {program : List Domain} {layout : List (List ℕ)}
+    {class i : ℕ} (cs : List Cell) (xs ys : List CellResult)
+    → R.ReportCells bs index parents program layout class i cs xs
+    → R.ReportCells bs index parents program layout class i cs ys → xs ≡ ys
+cells_same [] [] [] _ _ = refl
+cells_same [] [] (_ ∷ _) _ bad = absurd bad
+cells_same [] (_ ∷ _) _ bad _ = absurd bad
+cells_same (_ ∷ _) [] _ bad _ = absurd bad
+cells_same (_ ∷ _) (_ ∷ _) [] _ bad = absurd bad
+cells_same {bs} {index} {parents} {program} {layout} {class} {i = at} (c ∷ cs) (x ∷ xs) (y ∷ ys) a b =
+    let bit : x.3 ≡ y.3 = flags a.0.3 a.0.4 b.0.3 b.0.4 in
+    let rest = cells_same {bs = bs} {index = index} {parents = parents} {program = program} {layout = layout} {class = class} {i = at + 1} cs xs ys a.1 b.1 in
+    let head : x ≡ y = grind only (a.0.0, a.0.1, a.0.2, b.0.0, b.0.1, b.0.2, bit) in
+    λ i. head i ∷ rest i
+
+rows_same : {bs : List ℕ} {index : List R.Target} {parents : List ℕ} {program : List Domain} {layout : List (List ℕ)}
+    (ns : List Node) (xs ys : List Report)
+    → R.ReportRows bs index parents program layout ns xs
+    → R.ReportRows bs index parents program layout ns ys → xs ≡ ys
+rows_same [] [] [] _ _ = refl
+rows_same [] [] (_ ∷ _) _ bad = absurd bad
+rows_same [] (_ ∷ _) _ bad _ = absurd bad
+rows_same (_ ∷ _) [] _ bad _ = absurd bad
+rows_same (_ ∷ _) (_ ∷ _) [] _ bad = absurd bad
+rows_same {bs} {index} {parents} {program} {layout} (n ∷ ns) (x ∷ xs) (y ∷ ys) a b =
+    let cells : x.3 ≡ y.3 = cells_same {bs = bs} {index = index} {parents = parents} {program = program} {layout = layout} {class = n.1} {i = 0} n.3 x.3 y.3 a.0.3 b.0.3 in
+    let rest = rows_same {bs = bs} {index = index} {parents = parents} {program = program} {layout = layout} ns xs ys a.1 b.1 in
+    let head : x ≡ y = grind only (a.0.0, a.0.1, a.0.2, b.0.0, b.0.1, b.0.2, cells) in
+    λ i. head i ∷ rest i
+
+-- ---- The index is determined by the model
+
+tail : {x : ℕ} {xs : List ℕ} → I.Unique (x ∷ xs) → I.Unique xs
+tail {x} {xs} inc i a b lt left right =
+    let r : HasAt (x ∷ xs) (suc (i + 1)) b = right in
+    inc (suc i) a b omega left (grind r)
+
+below : (x y : ℕ) (ys : List ℕ) → x < y → I.Unique (y ∷ ys) → ¬ Mem x (y ∷ ys)
+below x y [] lt inc m = Or.elim ⊥_prop (eq-or-mem_of_mem-cons m) (λ eq. omega) not-mem-nil
+below x y (z ∷ zs) lt inc m =
+    let yz = inc 0 y z omega refl refl in
+    Or.elim ⊥_prop (eq-or-mem_of_mem-cons m) (λ eq. omega) (below x z zs omega (tail {x = y} {xs = z ∷ zs} inc))
+
+distinct : (xs : List ℕ) → I.Unique xs → Nodup xs
+distinct [] inc = nil
+distinct (x ∷ []) inc = Nodup-cons.1 (not-mem-nil, nil)
+distinct (x ∷ y ∷ ys) inc =
+    Nodup-cons.1 (below x y ys (inc 0 x y omega refl refl) (tail {x = x} {xs = y ∷ ys} inc),
+        distinct (y ∷ ys) (tail {x = x} {xs = y ∷ ys} inc))
+
+abbrev keys : List R.Target → List ℕ
+keys [] = []
+keys (t ∷ ts) = t.0 ∷ keys ts
+
+keys_of : {bs : List ℕ} {table : Table} (rs : List Row) (ns : List Node)
+    → Objects bs table rs ns → I.declared rs ≡ keys (R.entries ns)
+keys_of [] [] _ = refl
+keys_of [] (_ ∷ _) bad = absurd bad
+keys_of (_ ∷ _) [] bad = absurd bad
+keys_of {bs} {table} (r ∷ rs) (n ∷ ns) ok =
+    let head : r.0 ≡ n.0 = ok.0.3 in
+    let rest = keys_of {bs = bs} {table = table} rs ns ok.1 in
+    λ i. head i ∷ rest i
+
+key_member : (ts : List R.Target) (i : ℕ) (t : R.Target) → HasAt ts i t → Mem t.0 (keys ts)
+key_member [] i t at = absurd (grind at)
+key_member (x ∷ ts) zero t at = 
+    let same : x ≡ t = grind only at in subst (λ (v : R.Target). Mem v.0 (keys (x ∷ ts))) same mem-cons_self
+key_member (x ∷ ts) (suc i) t at = mem-cons_of_mem x.0 (key_member ts i t at)
+
+-- Every ID in the list has one class.
+abbrev Single : List R.Target → Type 0
+Single ts = (i j : ℕ) (x y : R.Target) → HasAt ts i x → HasAt ts j y → x.0 ≡ y.0 → x ≡ y
+
+single : (ts : List R.Target) → Nodup (keys ts) → Single ts
+single [] _ i j x y at _ _ = absurd (grind at)
+single (t ∷ ts) d zero zero x y at to eq = grind (at, to)
+single (t ∷ ts) d zero (suc j) x y at to eq =
+    let same : y.0 ≡ t.0 = grind (at, eq) in
+    absurd ((Nodup-cons.0 d).0 (subst (λ k. Mem k (keys ts)) same (key_member ts j y to)))
+single (t ∷ ts) d (suc i) zero x y at to eq =
+    let same : x.0 ≡ t.0 = grind (to, eq) in
+    absurd ((Nodup-cons.0 d).0 (subst (λ k. Mem k (keys ts)) same (key_member ts i x at)))
+single (t ∷ ts) d (suc i) (suc j) x y at to eq = single ts (Nodup-cons.0 d).1 i j x y at to eq
+
+single_moves : {ts us : List R.Target} → Perm us ts → Single ts → Single us
+single_moves moves uniq i j x y at to eq =
+    ∥∥₁_rec hlevel
+      (λ m. let a = moves_to m i x at in let b = moves_to m j y to in uniq a.0 b.0 x y a.1 b.1 eq) moves
+
+least : (x : R.Target) (xs : List R.Target) → R.Sorted (x ∷ xs) → (j : ℕ) (y : R.Target)
+    → HasAt (x ∷ xs) j y → IsAtMost nat_cmp x.0 y.0
+least x xs sorted zero y at =
+    let eq : x ≡ y = grind only at in subst (λ (t : R.Target). IsAtMost nat_cmp x.0 t.0) eq (at_most_itself nat_total x.0)
+least x xs sorted (suc j) y at = sorted 0 (suc j) x y omega refl at
+
+sorted_tail : {x : R.Target} {xs : List R.Target} → R.Sorted (x ∷ xs) → R.Sorted xs
+sorted_tail sorted i j a b lt left right = sorted (suc i) (suc j) a b omega left right
+
+single_tail : {x : R.Target} {xs : List R.Target} → Single (x ∷ xs) → Single xs
+single_tail uniq i j a b left right eq = uniq (suc i) (suc j) a b left right eq
+
+same_order : (xs ys : List R.Target) → Single xs → Perm xs ys → R.Sorted xs → R.Sorted ys → xs ≡ ys
+same_order [] ys uniq perm left right = Perm.nil-eq perm
+same_order (x ∷ xs) [] uniq perm left right = Perm.eq-nil perm
+same_order (x ∷ xs) (y ∷ ys) uniq perm left right =
+    let same : x ≡ y = ∥∥₁_rec hlevel
+          (λ back. ∥∥₁_rec hlevel
+            (λ forth.
+              let a = moves_to back 0 y refl in
+              let b = moves_to forth 0 x refl in
+              let xy = least x xs left a.0 y a.1 in
+              let yx = least y ys right b.0 x b.1 in
+              uniq 0 a.0 x y refl a.1 (grind only (xy, yx))) perm) (Perm.symm perm) in
+    let rest : Perm xs ys = Perm.cons_inv {a = x} (subst (λ t. Perm (x ∷ xs) (t ∷ ys)) (sym same) perm) in
+    let tails = same_order xs ys (single_tail {x = x} uniq) rest (sorted_tail {x = x} left) (sorted_tail {x = y} right) in
+    λ i. same i ∷ tails i
+
+pub same_index : {bs : List ℕ} {table : Table} {rows : List Row} {ns : List Node} {i j : List R.Target}
+    → Model bs table rows ns → R.Index ns i → R.Index ns j → i ≡ j
+same_index {bs} {table} {rows} {ns} {i} {j} model a b =
+    let ids = model.1.0 in
+    let nodup : Nodup (I.declared rows) = Perm.nodup (Perm.symm model.1.1.0) (distinct ids model.1.2) in
+    let uniq = single (R.entries ns) (subst Nodup (keys_of {bs = bs} {table = table} rows ns model.2) nodup) in
+    same_order i j (single_moves (Perm.symm a.1) uniq) (Perm.trans (Perm.symm a.1) b.1) a.0 b.0
+
+pub same_report : {bs : List ℕ} {table : Table} {parents : List ℕ} {program : List Domain} {layout : List (List ℕ)}
+    {rows : List Row} {ns : List Node} {i j : List R.Target} {xs ys : List Report}
+    → Model bs table rows ns → R.Index ns i → R.Index ns j
+    → R.ReportRows bs i parents program layout ns xs → R.ReportRows bs j parents program layout ns ys → xs ≡ ys
+same_report {bs} {table} {parents} {program} {layout} {rows} {ns} {i} {j} {xs} {ys} model a b left right =
+    let same = same_index {bs = bs} {table = table} {rows = rows} {ns = ns} {i = i} {j = j} model a b in
+    rows_same {bs = bs} {index = i} {parents = parents} {program = program} {layout = layout} ns xs ys left (subst (λ index. R.ReportRows bs index parents program layout ns ys) (sym same) right)

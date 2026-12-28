@@ -1,0 +1,98 @@
+-- The bytes that the encoders write.
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌<◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌^◌, leb, ltb, eqb, cond, Option, Some, None, take, true, false, refl
+from native.List use get_elem?
+from Prim.Native.Nat use zero, suc
+from Rattle.expsign.specs use same
+from Rattle.explex.specs use Word
+from Rattle.expflat.specs use Table
+from Rattle.wherevm.specs use Instr, Rule
+
+-- The decimal digits of a number below 10 ^ fuel, without leading zeros.
+abbrev pub decimal : ℕ → ℕ → Word
+decimal zero n = []
+decimal (suc k) n = cond (leb 10 n) (decimal k (n / 10)) [] ++ [ 48 + n % 10 ]
+
+abbrev pub dec : ℕ → Word
+dec = decimal 20
+
+-- Rule metadata entry: (rule_id, "ENTITY.Label", owner_class_1based).
+abbrev pub RuleMeta : Type 0
+RuleMeta = ℕ × Word × ℕ
+
+-- (schema_name, entity_table, parents, rules, rule_meta, skipped_names, total)
+abbrev pub WhereBundle : Type 0
+WhereBundle = Word × Table × List ℕ × List Rule × List RuleMeta × List Word × ℕ
+
+abbrev pub begins : Word → Word → Bool
+begins w p = leb (length p) (length w) && same (take (length p) w) p
+
+abbrev pub family : Word → Option ℕ
+family w = cond (same w [ 73, 70, 67, 52 ] || begins w [ 73, 70, 67, 52, 95 ]) (Some 52)
+    (cond (same w [ 73, 70, 67, 52, 88, 51 ] || begins w [ 73, 70, 67, 52, 88, 51, 95 ]) (Some 51) None)
+
+abbrev pub parent_of : List ℕ → ℕ → ℕ
+parent_of ps i = cond (ltb i (length ps)) (elim (get_elem? ps i) [ None ↦ 0 | Some p ↦ p ]) 0
+
+abbrev pub entry_line : Word × Word × Bool → ℕ → Word
+entry_line e p = e.0 ++ [ 32 ] ++ e.1 ++ [ 32 ] ++ [ cond e.2 49 48 ] ++ [ 32 ] ++ dec p ++ [ 10 ]
+
+abbrev pub entry_lines : Table → List ℕ → ℕ → Word
+entry_lines [] ps i = []
+entry_lines (e ∷ es) ps i = entry_line e (parent_of ps (i + 1)) ++ entry_lines es ps (i + 1)
+
+abbrev pub instr_line : Instr → Word
+instr_line x = dec x.0 ++ [ 32 ] ++ dec x.1 ++ [ 32 ] ++ dec x.2 ++ [ 32 ] ++ dec x.3 ++ [ 32 ] ++ dec x.4 ++ [ 32 ]
+    ++ dec (length x.5) ++ [ 58 ] ++ x.5 ++ [ 10 ]
+
+abbrev pub instr_lines : List Instr → Word
+instr_lines [] = []
+instr_lines (x ∷ xs) = instr_line x ++ instr_lines xs
+
+abbrev pub rule_lines : List Rule → Word
+rule_lines [] = []
+rule_lines (r ∷ rs) = dec r.0 ++ [ 32 ] ++ dec r.1 ++ [ 32 ] ++ dec (length r.2) ++ [ 10 ] ++ instr_lines r.2 ++ rule_lines rs
+
+-- The bundle that wherecli reads. None unless the schema is IFC4 or IFC4X3.
+abbrev pub wherebin : WhereBundle → Option Word
+wherebin b = elim (family b.0) [
+    | None ↦ None
+    | Some f ↦ Some ([ 87, 32 ] ++ [ f ] ++ [ 10, 69, 32 ] ++ dec (length b.1) ++ [ 10 ] ++ entry_lines b.1 b.2 0
+        ++ [ 82, 32 ] ++ dec (length b.3) ++ [ 10 ] ++ rule_lines b.3 ++ [ 45, 45, 45, 10 ])
+    ]
+
+abbrev pub escaped : Word → Word
+escaped [] = []
+escaped (b ∷ bs) = cond (eqb b 34 || eqb b 92) [ 92 ] [] ++ cond (leb 32 b && ltb b 127) [ b ] [] ++ escaped bs
+
+abbrev pub json : Word → Word
+json w = [ 34 ] ++ escaped w ++ [ 34 ]
+
+abbrev pub comma : Bool → Word
+comma first = cond first [] [ 44 ]
+
+abbrev pub rule_name : RuleMeta → Word
+rule_name m = [ 10, 32, 32, 32, 32, 123, 34, 105, 100, 34, 58, 32 ] ++ dec m.0 ++ [ 44 ] ++ [ 32, 34, 110, 97, 109, 101, 34, 58, 32 ] ++ json m.1 ++ [ 44, 32, 34, 111, 119, 110, 101, 114, 67, 108, 97, 115, 115, 34, 58, 32 ] ++ dec m.2 ++ [ 125 ]
+
+abbrev pub rule_names : List RuleMeta → Bool → Word
+rule_names [] first = []
+rule_names (m ∷ ms) first = comma first ++ rule_name m ++ rule_names ms false
+
+abbrev pub skipped_names : List Word → Bool → Word
+skipped_names [] first = []
+skipped_names (k ∷ ks) first = comma first ++ [ 10, 32, 32, 32, 32 ] ++ json k ++ skipped_names ks false
+
+abbrev pub closing : ℕ → Word
+closing n = cond (ltb 0 n) [ 10, 32, 32 ] []
+
+abbrev pub metadata : WhereBundle → Word
+metadata b = [ 123, 10, 32, 32, 34, 115, 99, 104, 101, 109, 97, 34, 58, 32 ] ++ json b.0 ++ [ 44, 10, 32, 32, 34, 99, 111, 109, 112, 105, 108, 101, 100, 34, 58, 32 ] ++ dec (length b.4) ++ [ 44 ]
+    ++ [ 10, 32, 32, 34, 116, 111, 116, 97, 108, 34, 58, 32 ] ++ dec b.6 ++ [ 44 ] ++ [ 10, 32, 32, 34, 114, 117, 108, 101, 115, 34, 58, 32, 91 ] ++ rule_names b.4 true ++ closing (length b.4)
+    ++ [ 93, 44, 10, 32, 32, 34, 115, 107, 105, 112, 112, 101, 100, 34, 58, 32, 91 ] ++ skipped_names b.5 true ++ closing (length b.5) ++ [ 93, 10, 125, 10 ]
+
+abbrev pub unchecked : List Word → Word
+unchecked [] = []
+unchecked (k ∷ ks) = [ 75, 32 ] ++ k ++ [ 10 ] ++ unchecked ks
+
+-- How many clauses have a rule, and the name of each that has none.
+abbrev pub coverage : WhereBundle → Word
+coverage b = [ 83, 32 ] ++ dec (length b.3) ++ [ 32 ] ++ dec b.6 ++ [ 10 ] ++ unchecked b.5

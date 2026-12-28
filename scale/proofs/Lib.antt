@@ -1,0 +1,29 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.scale.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌++◌, ◌+◌, ◌*◌, ◌≡◌, refl
+from Prim.Native.Nat use zero, suc, ◌^◌
+from native.Nat use pow-zero, pow-suc, mul_assoc, mul-one, mul_comm
+from std.List use append-nil, append_assoc
+from Rattle.scale.specs use zeros, scaled, Digits, value
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+snoc : (i : ℕ) → zeros i ++ [ 0 ] ≡ zeros (suc i)
+snoc zero = refl
+snoc (suc i) = grind (snoc i)
+
+shift : (a : List ℕ) (i : ℕ) → Digits a →
+    Digits (zeros i ++ a) × (value (zeros i ++ a) ≡ scaled a i)
+shift a zero ok = (ok, grind (pow-zero 10, mul-one (value a)))
+shift a (suc i) ok =
+    let h = shift a i ok in
+    ((omega, h.0), grind (h.1, pow-suc 10 i, mul_assoc (value a) (10 ^ i) 10,
+        mul_comm 10 (value (zeros i ++ a))))
+
+pub align-loop-i-preserved {𝓁} : needs.align-loop-i-preserved-goal {𝓁}
+align-loop-i-preserved p = (omega, grind (snoc p.loop-i.i))
+
+pub align-returns {𝓁} : needs.align-returns-goal {𝓁}
+align-returns p = grind (default_tactic, shift p.args.a.now p.args.places p.requires.0)

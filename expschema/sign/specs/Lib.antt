@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false
+from native.List use get_elem?
+pub from Rattle.explex.specs use Word, Statement
+use Rattle.core.specs.Traits.Cmp as cmp
+abbrev pub same : Word → Word → Bool
+same = cmp.list_eq (λ x y. cmp.is_eq (cmp.nat_cmp x y))
+
+abbrev pub found : Option Word → Word
+found None = []
+found (Some w) = w
+
+abbrev pub at : Statement → ℕ → Word
+at s i = cond (ltb i (length s)) (found (get_elem? s i)) []
+
+abbrev pub has : Statement → ℕ → Word → Bool
+has s i tag = ltb i (length s) && same (found (get_elem? s i)) tag
+
+abbrev byte : Option ℕ → ℕ
+byte None = 0
+byte (Some b) = b
+
+abbrev pub name : Word → Bool
+name w = let b = byte (get_elem? w 0) in ltb 0 (length w) && leb 65 b && leb b 90
+
+abbrev pub zeros : Word → Bool
+zeros [] = true
+zeros (b ∷ bs) = eqb b 48 && zeros bs
+
+abbrev pub zero : Word → Bool
+zero w = ltb 0 (length w) && eqb (byte (get_elem? w 0)) 48
+    && (eqb (length w) 1 || (eqb (byte (get_elem? w 1)) 46 && zeros (drop 2 w)))
+
+abbrev pub direct : Statement → ℕ
+direct s = cond (has s 1 [ 62 ])
+    (cond (eqb (length s) 3 && zero (at s 2)) 3
+    (cond (eqb (length s) 4 && has s 2 [ 61 ] && zero (at s 3)) 5 0)) 0
+
+abbrev pub guarded : Statement → Bool
+guarded s = has s 0 [ 40 ] && has s 1 [ 78, 79, 84 ] && has s 2 [ 69, 88, 73, 83, 84, 83 ] && has s 3 [ 40 ]
+    && has s 5 [ 41 ] && has s 6 [ 41 ] && has s 7 [ 79, 82 ] && has s 8 [ 40 ] && has s 9 (at s 4)
+
+abbrev pub predicate : Statement → Word × ℕ
+predicate s = cond (leb 10 (length s) && guarded s && has s (length s - 1) [ 41 ])
+    (at s 4, direct (drop 9 (take (length s - 1) s))) (at s 0, direct s)
+
+abbrev pub allDigits : Word → Bool
+allDigits [] = true
+allDigits (b ∷ bs) = (leb 48 b && leb b 57) && allDigits bs
+
+abbrev pub digits : Word → Bool
+digits w = ltb 0 (length w) && allDigits w
+
+abbrev pub decimal : Word → Bool
+decimal w = let n = length w in
+    cond (leb 2 n && eqb (byte (get_elem? w (n - 2))) 46 && eqb (byte (get_elem? w (n - 1))) 48)
+        (digits (take (n - 2) w)) (digits w)
+
+abbrev pub upper : Statement → Bool
+upper s = eqb (length s) 5 && has s 0 [ 83, 69, 76, 70 ] && has s 1 [ 60 ] && has s 2 [ 61 ]
+    && decimal (at s 3) && has s 4 [ 125 ]
+
+abbrev pub domain : Statement → ℕ
+domain s =
+    let one = has s 1 [ 49 ] || has s 1 [ 49, 46, 48 ] in
+    cond (has s 0 [ 83, 69, 76, 70 ]) (direct s)
+   (cond (leb 4 (length s) && has s 0 [ 123 ] && has s 2 [ 60 ] && (one || has s 1 [ 48 ] || has s 1 [ 48, 46, 48 ]))
+      (cond (upper (drop 3 s)) 3
+       (cond (has s 3 [ 61 ] && upper (drop 4 s)) (cond one 3 5) 0)) 0)
+
+abbrev pub scale : Statement → Option (Word × Word)
+scale s =
+    let head = has s 1 [ 58 ] && has s 2 [ 73, 70, 67, 82, 69, 65, 76 ] && has s 3 [ 58 ] && has s 4 [ 61 ]
+            && has s 5 [ 78, 86, 76 ] && has s 6 [ 40 ] && has s 8 [ 44 ] in
+    let first = eqb (length s) 11 && has s 9 [ 49, 46, 48 ] && has s 10 [ 41 ] && has s 0 [ 83, 67, 76 ] && has s 7 [ 83, 67, 65, 76, 69 ] in
+    let rest = eqb (length s) 15 && has s 9 [ 83, 69, 76, 70 ] && has s 10 [ 92 ] && has s 11 [ 73, 70, 67, 67, 65, 82, 84, 69, 83, 73, 65, 78, 84, 82, 65, 78, 83, 70, 79, 82, 77, 65, 84, 73, 79, 78, 79, 80, 69, 82, 65, 84, 79, 82 ]
+            && has s 12 [ 46 ] && has s 13 [ 83, 67, 76 ] && has s 14 [ 41 ]
+            && ((has s 0 [ 83, 67, 76, 50 ] && has s 7 [ 83, 67, 65, 76, 69, 50 ]) || (has s 0 [ 83, 67, 76, 51 ] && has s 7 [ 83, 67, 65, 76, 69, 51 ])) in
+    cond (head && (first || rest)) (Some (at s 0, at s 7)) None

@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.scanner.specs use Ended
+from RattleGenerated.Prelude use ℕ, List, Bool, length, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌-◌
+from RattleOwnership.References use RefValue
+use Rattle.values.crate.given as given
+from Rattle.values.specs use Parse, Run
+from Rattle.values.specs.Grammar.Kind use pending
+
+abbrev pub run {𝓁} : given.run-given {𝓁, _}
+run = record {
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ length now.bytes.now)
+      × Run now.bytes.now now.start now.hex now.i;
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub group-size : RefValue (List ℕ) → ℕ → ℕ → Bool → ℕ
+group-size _ _ depth _ = 2 * depth + 1
+
+abbrev pub recognize_atom-size : RefValue (List ℕ) → ℕ → ℕ → ℕ
+recognize_atom-size _ _ depth = 2 * depth
+
+
+abbrev pub group {𝓁} : given.group-given {𝓁, _}
+group = record {
+  items = λ now. (now.start < now.i) × (now.i ≤ length now.bytes.now)
+      × Parse now.bytes.now now.depth (pending now.typed) now.start now.i × Ended now.bytes.now now.i;
+  items-measure = λ now. length now.bytes - now.i;
+}

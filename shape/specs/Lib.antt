@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use
+    ℕ, List, Bool, true, false, [], ◌∷◌, ◌≡◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, length, ◌⊎◌
+from Rattle.scanner.specs use At, Ended, Trivia, Digits, NotClass, digit
+from Rattle.values.specs use Decimal
+
+abbrev pub Coords : Type 0
+Coords = List (ℕ × ℕ)
+
+-- Punctuation consumes all preceding trivia, then precisely one byte.
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+abbrev pub Entry : List ℕ → Bool → ℕ → Coords → List ℕ → ℕ → Coords → List ℕ → Type 0
+Entry bs points s xs ys end coords ids =
+    (k : ℕ) × Trivia bs s k × Ended bs k × (
+        ((points ≡ true) × (length xs < 3) × Decimal bs k end
+          × (coords ≡ xs ++ [ (k, end) ]) × (ids ≡ ys) × (k < end) × (end ≤ length bs))
+      ⊎ ((v : ℕ) × (points ≡ false) × At bs k 35 × (k + 1 < end) × (v ≤ 4294967295)
+          × Digits bs (k + 1) end v × NotClass digit bs end × (coords ≡ xs) × (ids ≡ ys ++ [ v ])))
+
+abbrev pub Arity : Bool → ℕ → ℕ → Type 0
+Arity points n m =
+    ((points ≡ true) × (2 ≤ n) × (n ≤ 3) × (m ≡ 0))
+    ⊎ ((points ≡ false) × (n ≡ 0) × (2 ≤ m))
+
+abbrev pub Close : List ℕ → Bool → ℕ → ℕ → ℕ → Type 0
+Close bs points s n m = (i j : ℕ) × Arity points n m
+    × Mark bs s 41 i × Mark bs i 41 j × Trivia bs j (length bs)
+
+-- A nonempty comma-separated list. Only the last member may close it.
+pub data Rest (bs : List ℕ) (points : Bool) (coords : Coords) (ids : List ℕ)
+    : ℕ → Coords → List ℕ → Type 0 where
+  last : (s end : ℕ) (xs : Coords) (ys : List ℕ)
+      → Entry bs points s xs ys end coords ids
+      → Close bs points end (length coords) (length ids) → Rest bs points coords ids s xs ys
+  more : (s end next : ℕ) (xs cs : Coords) (ys ds : List ℕ)
+      → Entry bs points s xs ys end cs ds → Mark bs end 44 next
+      → Rest bs points coords ids next cs ds → Rest bs points coords ids s xs ys
+
+abbrev pub Shape : List ℕ → Bool → Coords → List ℕ → Type 0
+Shape bs points coords ids = (i j : ℕ) × Mark bs 0 40 i × Mark bs i 40 j
+    × Rest bs points coords ids j [] [] × Arity points (length coords) (length ids)
+
+abbrev pub Cursor : List ℕ → Bool → ℕ → Coords → List ℕ → Type 0
+Cursor bs p s xs ys = (cs : Coords) (ds : List ℕ) →
+    (Shape bs p cs ds → Rest bs p cs ds s xs ys) × (Rest bs p cs ds s xs ys → Shape bs p cs ds)

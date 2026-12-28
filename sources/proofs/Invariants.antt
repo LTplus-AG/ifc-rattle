@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.sources.specs use All
+from Rattle.sources.crate.given use all_refs-given
+
+abbrev pub all_refs {𝓁} : all_refs-given {𝓁, _}
+all_refs = record {
+  loop-i = λ p. (p.i ≤ length p.fields.now) × All p.bytes.now p.fields.now p.i;
+  loop-i-measure = λ p. length p.fields - p.i;
+}

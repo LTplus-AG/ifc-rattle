@@ -1,0 +1,2633 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.placement.crate.needs as needs
+from Prim.Native.Nat use zero, suc, ◌/◌, ◌%◌, ◌^◌
+from native.Nat use mul-add-div, mul-le-mul_left, div-add-mod, mul_assoc, mul_comm, pow-suc, pow-zero, mul-one
+from native.List use get_elem?
+from std.List use append_assoc, append-nil
+from RattleGenerated.Prelude use
+    List, ℕ, ℤ, Bool, true, false, Option, Some, None, Ok, Err, pos, length, drop, [], ◌∷◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌*◌, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌, ◌≡◌, ◌≤◌, ◌<◌, ◌≤ℤ◌, ◌<ℤ◌, ◌⊎◌, inl, inr, refl
+from RattleIntegers.Integer use neg_ℤ, negsuc, negative_part, positive_part, ltb_ℤ
+from RattleIntegers.Proofs.Integer use
+    eq_of_parts, integers, negative_part-mul, negative_part-neg, positive_part-mul, positive_part-neg
+from std.Bool use not, beq
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use
+    +ℤ_comm, +ℤ_assoc, zero-+ℤ, +ℤ-zero, -ℤ_self, neg_ℤ-neg_ℤ, neg_ℤ-+ℤ,
+    *ℤ_comm, *ℤ_assoc, one-*ℤ, *ℤ-one, zero-*ℤ, *ℤ-zero,
+    neg_ℤ-*ℤ, *ℤ-neg_ℤ, *ℤ-+ℤ, +ℤ-*ℤ, *ℤ-sub, -ℤ-*ℤ
+from Rattle.scanner.specs.Numbers use digits_unique, no_number_clash
+from Rattle.placement.specs use
+    Row, Vec3, Vector, Matrix, ScaledFrame, RationalFrame, IrrationalBasis, IrrationalLocal, LocalEval,
+    dot, dot3, cross3, scale3, scale_row, scale_mat,
+    col0, col1, col2, col_t, det3, from_cols, identity,
+    Orthogonal, RightHandedCross, RightHanded, ValidFrame, AlignedTranslation,
+    OrthogonalBasis, NotSquare, Basis3D, Irrational3D, Basis2D, Irrational2D, AlignedFrame,
+    scale_vec, step_image, ScaledAction, ScaledActs, ValidSteps, IdentitySteps,
+    Checked, CheckedWith, RowAt, SortedRows, UniqueRows, RowSlices, Fields, SpanSlice, RefTok, OptRefTok,
+    SciExponent, Stripped, DecimalVal, ScaledComp, AlignedPoint, AlignedDir,
+    PointAt, DirAt, Axis3DInputs, Axis2DInputs, LocalRationalAt, LocalIrrationalAt, LocalEvalAt,
+    LocalPlacementAt, Chain, ChainPrefix, DistinctLinks, VisitedMatches,
+    WR21Chain, EvalRationalChain, EvalIrrationalChain, UnitAxis3DAt, UnitChain,
+    apply, product, image
+from Rattle.placement.specs.ScaledAction use start, move
+from Rattle.wide.specs.Decimal use begin, append
+from std.Path use ap, sym, subst, ◌∙◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- Irrationality theorem: NotSquare n r proves no natural k has k*k = n ----
+
+pub irrational_no_square : {n r : ℕ} → NotSquare n r → (k : ℕ) → ¬ (k * k ≡ n)
+irrational_no_square {n} {r} ns k eq =
+    let cases : (k ≤ r) ⊎ (r + 1 ≤ k) = omega in
+    elim cases [
+      | inl lo ↦
+          let a = mul-le-mul_left {m = k} {n = r} k lo in
+          let b = mul-le-mul_left {m = k} {n = r} r lo in
+          absurd omega
+      | inr hi ↦
+          let a = mul-le-mul_left {m = r + 1} {n = k} (r + 1) hi in
+          let b = mul-le-mul_left {m = r + 1} {n = k} k hi in
+          absurd omega
+    ]
+
+-- ---- List append element lemmas ----
+
+get_elem_append_left : {A : Type 0} (xs ys : List A) (i : ℕ) → i < length xs →
+    get_elem? (xs ++ ys) i ≡ get_elem? xs i
+get_elem_append_left [] ys _ lt = absurd omega
+get_elem_append_left (x ∷ xs) ys zero _ = refl
+get_elem_append_left (x ∷ xs) ys (suc i) lt = get_elem_append_left xs ys i omega
+
+get_elem_append_right : {A : Type 0} (xs : List A) (y : A) (i : ℕ) → i ≡ length xs →
+    get_elem? (xs ++ [ y ]) i ≡ Some y
+get_elem_append_right [] y zero _ = refl
+get_elem_append_right [] y (suc _) eq = absurd omega
+get_elem_append_right (x ∷ xs) y zero eq = absurd omega
+get_elem_append_right (x ∷ xs) y (suc i) eq = get_elem_append_right xs y i omega
+
+len_snoc : {A : Type 0} (xs : List A) (y : A) → length (xs ++ [ y ]) ≡ length xs + 1
+len_snoc [] y = refl
+len_snoc (x ∷ xs) y = ap suc (len_snoc xs y) ∙ omega
+
+-- ---- Integer ring helpers & positive cancellation ----
+
+nat_mul_cancel : {k x y : ℕ} → 0 < k → k * x ≡ k * y → x ≡ y
+nat_mul_cancel {k} {x} {y} pos_k eq =
+    let lx : (k * x + 0) / k ≡ x + 0 / k = mul-add-div pos_k x 0 in
+    let ly : (k * y + 0) / k ≡ y + 0 / k = mul-add-div pos_k y 0 in
+    let eq' : (k * x + 0) / k ≡ (k * y + 0) / k = ap (λ z. (z + 0) / k) eq in
+    omega
+
+pos_mul_pos : (a b : ℤ) → pos 0 <ℤ a → pos 0 <ℤ b → pos 0 <ℤ a *ℤ b
+pos_mul_pos (pos zero) _ pa _ = absurd (grind integers)
+pos_mul_pos (negsuc _) _ pa _ = absurd (grind integers)
+pos_mul_pos (pos (suc m)) (pos zero) _ pb = absurd (grind integers)
+pos_mul_pos (pos (suc m)) (negsuc _) _ pb = absurd (grind integers)
+pos_mul_pos (pos (suc m)) (pos (suc n)) _ _ = grind integers
+
+pos_mul_factor_pos : (g d : ℤ) → pos 0 <ℤ g → pos 0 <ℤ g *ℤ d → pos 0 <ℤ d
+pos_mul_factor_pos (pos zero) _ pg _ = absurd (grind integers)
+pos_mul_factor_pos (negsuc _) _ pg _ = absurd (grind integers)
+pos_mul_factor_pos (pos (suc m)) (pos zero) _ pgd = absurd (grind integers)
+pos_mul_factor_pos (pos (suc m)) (negsuc _) _ pgd = absurd (grind integers)
+pos_mul_factor_pos (pos (suc m)) (pos (suc n)) _ _ = grind integers
+
+pos_mul_cancel : (g a b : ℤ) → pos 0 <ℤ g → g *ℤ a ≡ g *ℤ b → a ≡ b
+pos_mul_cancel (pos zero) _ _ pg _ = absurd (grind integers)
+pos_mul_cancel (negsuc _) _ _ pg _ = absurd (grind integers)
+pos_mul_cancel (pos (suc k)) a b _ eq =
+    let pa = positive_part-mul (pos (suc k)) a in
+    let na = negative_part-mul (pos (suc k)) a in
+    let pb = positive_part-mul (pos (suc k)) b in
+    let nb = negative_part-mul (pos (suc k)) b in
+    let peq : positive_part (pos (suc k) *ℤ a) ≡ positive_part (pos (suc k) *ℤ b) = ap positive_part eq in
+    let neq : negative_part (pos (suc k) *ℤ a) ≡ negative_part (pos (suc k) *ℤ b) = ap negative_part eq in
+    let step : suc k * (positive_part a + negative_part b) ≡ suc k * (positive_part b + negative_part a) =
+        omega only (pa, na, pb, nb, peq, neq) in
+    let canceled : positive_part a + negative_part b ≡ positive_part b + negative_part a =
+        nat_mul_cancel {k = suc k} omega step in
+    eq_of_parts a b canceled
+
+-- ---- Elementary Z ring rearrangers ----
+
+combine : {a b c d : ℤ} → a ≡ b → c ≡ d → a +ℤ c ≡ b +ℤ d
+combine h k i = h i +ℤ k i
+
+sub_combine : {a b c d : ℤ} → a ≡ b → c ≡ d → a -ℤ c ≡ b -ℤ d
+sub_combine h k i = h i -ℤ k i
+
+mul_combine : {a b c d : ℤ} → a ≡ b → c ≡ d → a *ℤ c ≡ b *ℤ d
+mul_combine h k i = h i *ℤ k i
+
+shuffle : (a b c d : ℤ) → (a +ℤ b) +ℤ (c +ℤ d) ≡ (a +ℤ c) +ℤ (b +ℤ d)
+shuffle a b c d =
+    +ℤ_assoc a b (c +ℤ d)
+    ∙ ap (a +ℤ◌) (sym (+ℤ_assoc b c d) ∙ ap (◌+ℤ d) (+ℤ_comm b c) ∙ +ℤ_assoc c b d)
+    ∙ sym (+ℤ_assoc a c (b +ℤ d))
+
+sub_zero_left : (a : ℤ) → pos 0 -ℤ a ≡ neg_ℤ a
+sub_zero_left a = zero-+ℤ (neg_ℤ a)
+
+neg_sub : (a b : ℤ) → neg_ℤ (a -ℤ b) ≡ b -ℤ a
+neg_sub a b = neg_ℤ-+ℤ a (neg_ℤ b) ∙ ap (neg_ℤ a +ℤ◌) (neg_ℤ-neg_ℤ b) ∙ +ℤ_comm (neg_ℤ a) b
+
+add_sub_cancel : (a b c : ℤ) → (a -ℤ b) +ℤ (b -ℤ c) ≡ a -ℤ c
+add_sub_cancel a b c =
+    +ℤ_assoc a (neg_ℤ b) (b -ℤ c)
+    ∙ ap (a +ℤ◌) (sym (+ℤ_assoc (neg_ℤ b) b (neg_ℤ c))
+      ∙ ap (◌+ℤ neg_ℤ c) (+ℤ_comm (neg_ℤ b) b ∙ -ℤ_self b)
+      ∙ zero-+ℤ (neg_ℤ c))
+
+cycle3_zero : (a b c : ℤ) → ((a -ℤ b) +ℤ (b -ℤ c)) +ℤ (c -ℤ a) ≡ pos 0
+cycle3_zero a b c =
+    ap (◌+ℤ (c -ℤ a)) (add_sub_cancel a b c)
+    ∙ add_sub_cancel a c a
+    ∙ -ℤ_self a
+
+mul3_comm23 : (a b c : ℤ) → (a *ℤ b) *ℤ c ≡ (a *ℤ c) *ℤ b
+mul3_comm23 a b c = *ℤ_assoc a b c ∙ ap (a *ℤ◌) (*ℤ_comm b c) ∙ sym (*ℤ_assoc a c b)
+
+mul3_rot : (a b c : ℤ) → (a *ℤ b) *ℤ c ≡ (b *ℤ c) *ℤ a
+mul3_rot a b c = *ℤ_assoc a b c ∙ *ℤ_comm a (b *ℤ c)
+
+mul4_pair : (a b c d : ℤ) → (a *ℤ b) *ℤ (c *ℤ d) ≡ (a *ℤ c) *ℤ (b *ℤ d)
+mul4_pair a b c d =
+    *ℤ_assoc a b (c *ℤ d)
+    ∙ ap (a *ℤ◌) (sym (*ℤ_assoc b c d) ∙ ap (◌*ℤ d) (*ℤ_comm b c) ∙ *ℤ_assoc c b d)
+    ∙ sym (*ℤ_assoc a c (b *ℤ d))
+
+-- ---- Vector algebra identities over Z ----
+
+vec3_eq : {a b : Vec3} → a.0 ≡ b.0 → a.1 ≡ b.1 → a.2 ≡ b.2 → a ≡ b
+vec3_eq e0 e1 e2 i = (e0 i, e1 i, e2 i)
+
+vec4_eq : {a b : Vector} → a.0 ≡ b.0 → a.1 ≡ b.1 → a.2 ≡ b.2 → a.3 ≡ b.3 → a ≡ b
+vec4_eq e0 e1 e2 e3 i = (e0 i, e1 i, e2 i, e3 i)
+
+mat_eq : {a b : Matrix} → a.0 ≡ b.0 → a.1 ≡ b.1 → a.2 ≡ b.2 → a ≡ b
+mat_eq e0 e1 e2 i = (e0 i, e1 i, e2 i)
+
+scale3_one : (v : Vec3) → scale3 (pos 1) v ≡ v
+scale3_one v = vec3_eq (one-*ℤ v.0) (one-*ℤ v.1) (one-*ℤ v.2)
+
+scale_row_one : (r : Vector) → scale_row (pos 1) r ≡ r
+scale_row_one r = vec4_eq (one-*ℤ r.0) (one-*ℤ r.1) (one-*ℤ r.2) (one-*ℤ r.3)
+
+scale_mat_one : (m : Matrix) → scale_mat (pos 1) m ≡ m
+scale_mat_one m = mat_eq (scale_row_one m.0) (scale_row_one m.1) (scale_row_one m.2)
+
+scale3_assoc : (a b : ℤ) (v : Vec3) → scale3 a (scale3 b v) ≡ scale3 (a *ℤ b) v
+scale3_assoc a b v =
+    vec3_eq (sym (*ℤ_assoc a b v.0)) (sym (*ℤ_assoc a b v.1)) (sym (*ℤ_assoc a b v.2))
+
+scale_vec_assoc : (a b : ℤ) (v : Vector) → scale_vec a (scale_vec b v) ≡ scale_vec (a *ℤ b) v
+scale_vec_assoc a b v =
+    vec4_eq (sym (*ℤ_assoc a b v.0)) (sym (*ℤ_assoc a b v.1))
+            (sym (*ℤ_assoc a b v.2)) (sym (*ℤ_assoc a b v.3))
+
+dot3_comm : (a b : Vec3) → dot3 a b ≡ dot3 b a
+dot3_comm a b =
+    combine (combine (*ℤ_comm a.0 b.0) (*ℤ_comm a.1 b.1)) (*ℤ_comm a.2 b.2)
+
+dot3_scale_l : (k : ℤ) (a b : Vec3) → dot3 (scale3 k a) b ≡ k *ℤ dot3 a b
+dot3_scale_l k a b =
+    let t0 = *ℤ_assoc k a.0 b.0 in
+    let t1 = *ℤ_assoc k a.1 b.1 in
+    let t2 = *ℤ_assoc k a.2 b.2 in
+    let s01 = combine t0 t1 ∙ sym (*ℤ-+ℤ k (a.0 *ℤ b.0) (a.1 *ℤ b.1)) in
+    combine s01 t2 ∙ sym (*ℤ-+ℤ k (a.0 *ℤ b.0 +ℤ a.1 *ℤ b.1) (a.2 *ℤ b.2))
+
+dot3_scale_r : (k : ℤ) (a b : Vec3) → dot3 a (scale3 k b) ≡ k *ℤ dot3 a b
+dot3_scale_r k a b = dot3_comm a (scale3 k b) ∙ dot3_scale_l k b a ∙ ap (k *ℤ◌) (dot3_comm b a)
+
+cross3_scale_l : (k : ℤ) (a b : Vec3) → cross3 (scale3 k a) b ≡ scale3 k (cross3 a b)
+cross3_scale_l k a b =
+    let c0 = sub_combine (*ℤ_assoc k a.1 b.2) (*ℤ_assoc k a.2 b.1)
+             ∙ sym (*ℤ-sub k (a.1 *ℤ b.2) (a.2 *ℤ b.1)) in
+    let c1 = sub_combine (*ℤ_assoc k a.2 b.0) (*ℤ_assoc k a.0 b.2)
+             ∙ sym (*ℤ-sub k (a.2 *ℤ b.0) (a.0 *ℤ b.2)) in
+    let c2 = sub_combine (*ℤ_assoc k a.0 b.1) (*ℤ_assoc k a.1 b.0)
+             ∙ sym (*ℤ-sub k (a.0 *ℤ b.1) (a.1 *ℤ b.0)) in
+    vec3_eq c0 c1 c2
+
+cross3_scale_r : (k : ℤ) (a b : Vec3) → cross3 a (scale3 k b) ≡ scale3 k (cross3 a b)
+cross3_scale_r k a b =
+    let c0 = sub_combine (sym (*ℤ_assoc a.1 k b.2) ∙ ap (◌*ℤ b.2) (*ℤ_comm a.1 k) ∙ *ℤ_assoc k a.1 b.2)
+                         (sym (*ℤ_assoc a.2 k b.1) ∙ ap (◌*ℤ b.1) (*ℤ_comm a.2 k) ∙ *ℤ_assoc k a.2 b.1)
+             ∙ sym (*ℤ-sub k (a.1 *ℤ b.2) (a.2 *ℤ b.1)) in
+    let c1 = sub_combine (sym (*ℤ_assoc a.2 k b.0) ∙ ap (◌*ℤ b.0) (*ℤ_comm a.2 k) ∙ *ℤ_assoc k a.2 b.0)
+                         (sym (*ℤ_assoc a.0 k b.2) ∙ ap (◌*ℤ b.2) (*ℤ_comm a.0 k) ∙ *ℤ_assoc k a.0 b.2)
+             ∙ sym (*ℤ-sub k (a.2 *ℤ b.0) (a.0 *ℤ b.2)) in
+    let c2 = sub_combine (sym (*ℤ_assoc a.0 k b.1) ∙ ap (◌*ℤ b.1) (*ℤ_comm a.0 k) ∙ *ℤ_assoc k a.0 b.1)
+                         (sym (*ℤ_assoc a.1 k b.0) ∙ ap (◌*ℤ b.0) (*ℤ_comm a.1 k) ∙ *ℤ_assoc k a.1 b.0)
+             ∙ sym (*ℤ-sub k (a.0 *ℤ b.1) (a.1 *ℤ b.0)) in
+    vec3_eq c0 c1 c2
+
+-- (a x b) . a = 0
+dot3_cross3_l : (a b : Vec3) → dot3 (cross3 a b) a ≡ pos 0
+dot3_cross3_l a b =
+    let x = (b.2 *ℤ a.0) *ℤ a.1 in
+    let y = (b.1 *ℤ a.0) *ℤ a.2 in
+    let z = (b.0 *ℤ a.1) *ℤ a.2 in
+    let s1 : (a.0 *ℤ b.2) *ℤ a.1 ≡ x = ap (◌*ℤ a.1) (*ℤ_comm a.0 b.2) in
+    let s2 : (a.0 *ℤ b.1) *ℤ a.2 ≡ y = ap (◌*ℤ a.2) (*ℤ_comm a.0 b.1) in
+    let s3 : (a.1 *ℤ b.0) *ℤ a.2 ≡ z = ap (◌*ℤ a.2) (*ℤ_comm a.1 b.0) in
+    let e0 : (a.1 *ℤ b.2 -ℤ a.2 *ℤ b.1) *ℤ a.0 ≡ x -ℤ y =
+        -ℤ-*ℤ (a.1 *ℤ b.2) (a.2 *ℤ b.1) a.0
+        ∙ sub_combine (mul3_rot a.1 b.2 a.0) (mul3_rot a.2 b.1 a.0) in
+    let e1 : (a.2 *ℤ b.0 -ℤ a.0 *ℤ b.2) *ℤ a.1 ≡ z -ℤ x =
+        -ℤ-*ℤ (a.2 *ℤ b.0) (a.0 *ℤ b.2) a.1
+        ∙ sub_combine (mul3_rot a.2 b.0 a.1) s1 in
+    let e2 : (a.0 *ℤ b.1 -ℤ a.1 *ℤ b.0) *ℤ a.2 ≡ y -ℤ z =
+        -ℤ-*ℤ (a.0 *ℤ b.1) (a.1 *ℤ b.0) a.2
+        ∙ sub_combine s2 s3 in
+    combine (combine e0 e1) e2
+    ∙ ap (◌+ℤ (y -ℤ z)) (+ℤ_comm (x -ℤ y) (z -ℤ x))
+    ∙ cycle3_zero z x y
+
+-- (a x b) . b = 0
+dot3_cross3_r : (a b : Vec3) → dot3 (cross3 a b) b ≡ pos 0
+dot3_cross3_r a b =
+    let x = (a.1 *ℤ b.0) *ℤ b.2 in
+    let y = (a.2 *ℤ b.0) *ℤ b.1 in
+    let z = (a.0 *ℤ b.1) *ℤ b.2 in
+    let e0 : (a.1 *ℤ b.2 -ℤ a.2 *ℤ b.1) *ℤ b.0 ≡ x -ℤ y =
+        -ℤ-*ℤ (a.1 *ℤ b.2) (a.2 *ℤ b.1) b.0
+        ∙ sub_combine (mul3_comm23 a.1 b.2 b.0) (mul3_comm23 a.2 b.1 b.0) in
+    let e1 : (a.2 *ℤ b.0 -ℤ a.0 *ℤ b.2) *ℤ b.1 ≡ y -ℤ z =
+        -ℤ-*ℤ (a.2 *ℤ b.0) (a.0 *ℤ b.2) b.1
+        ∙ sub_combine refl (mul3_comm23 a.0 b.2 b.1) in
+    let e2 : (a.0 *ℤ b.1 -ℤ a.1 *ℤ b.0) *ℤ b.2 ≡ z -ℤ x =
+        -ℤ-*ℤ (a.0 *ℤ b.1) (a.1 *ℤ b.0) b.2 in
+    combine (combine e0 e1) e2 ∙ cycle3_zero x y z
+
+sq_sub_expand : (u v : ℤ) → (u -ℤ v) *ℤ (u -ℤ v) ≡ (u *ℤ u +ℤ v *ℤ v) -ℤ (u *ℤ v +ℤ u *ℤ v)
+sq_sub_expand u v =
+    let l1 = -ℤ-*ℤ u v (u -ℤ v) in
+    let l2 = sub_combine (*ℤ-sub u u v) (*ℤ-sub v u v) in
+    let uv = u *ℤ v in
+    let l3 : (u *ℤ u -ℤ uv) -ℤ (v *ℤ u -ℤ v *ℤ v)
+           ≡ (u *ℤ u +ℤ neg_ℤ uv) +ℤ (v *ℤ v +ℤ neg_ℤ uv) =
+        combine refl (neg_sub (v *ℤ u) (v *ℤ v) ∙ ap (v *ℤ v -ℤ◌) (*ℤ_comm v u)) in
+    let l4 = shuffle (u *ℤ u) (neg_ℤ uv) (v *ℤ v) (neg_ℤ uv) in
+    let l5 = ap ((u *ℤ u +ℤ v *ℤ v) +ℤ◌) (sym (neg_ℤ-+ℤ uv uv)) in
+    l1 ∙ l2 ∙ l3 ∙ l4 ∙ l5
+
+sq_sum3_expand : (x y z : ℤ) →
+    ((x +ℤ y) +ℤ z) *ℤ ((x +ℤ y) +ℤ z)
+    ≡ (((x *ℤ x +ℤ y *ℤ y) +ℤ z *ℤ z) +ℤ ((x *ℤ y +ℤ x *ℤ y) +ℤ (x *ℤ z +ℤ x *ℤ z)))
+      +ℤ (y *ℤ z +ℤ y *ℤ z)
+sq_sum3_expand x y z =
+    let xy = x +ℤ y in
+    let a = +ℤ-*ℤ xy z (xy +ℤ z)
+            ∙ combine (*ℤ-+ℤ xy xy z) (*ℤ-+ℤ z xy z) in
+    let b1 = +ℤ-*ℤ x y xy ∙ combine (*ℤ-+ℤ x x y) (*ℤ-+ℤ y x y)
+             ∙ ap ((x *ℤ x +ℤ x *ℤ y) +ℤ◌) (ap (◌+ℤ y *ℤ y) (*ℤ_comm y x) ∙ +ℤ_comm (x *ℤ y) (y *ℤ y))
+             ∙ shuffle (x *ℤ x) (x *ℤ y) (y *ℤ y) (x *ℤ y) in
+    let b2 = +ℤ-*ℤ x y z in
+    let b3 = *ℤ-+ℤ z x y ∙ combine (*ℤ_comm z x) (*ℤ_comm z y) in
+    let step1 : (xy *ℤ xy +ℤ xy *ℤ z) +ℤ (z *ℤ xy +ℤ z *ℤ z)
+              ≡ ((x *ℤ x +ℤ y *ℤ y) +ℤ z *ℤ z)
+                +ℤ ((x *ℤ y +ℤ x *ℤ y) +ℤ ((x *ℤ z +ℤ y *ℤ z) +ℤ (x *ℤ z +ℤ y *ℤ z))) =
+        combine (combine b1 b2) (combine b3 refl)
+        ∙ ap (◌+ℤ ((x *ℤ z +ℤ y *ℤ z) +ℤ z *ℤ z))
+             (+ℤ_assoc (x *ℤ x +ℤ y *ℤ y) (x *ℤ y +ℤ x *ℤ y) (x *ℤ z +ℤ y *ℤ z))
+        ∙ ap (((x *ℤ x +ℤ y *ℤ y) +ℤ ((x *ℤ y +ℤ x *ℤ y) +ℤ (x *ℤ z +ℤ y *ℤ z))) +ℤ◌)
+             (+ℤ_comm (x *ℤ z +ℤ y *ℤ z) (z *ℤ z))
+        ∙ shuffle (x *ℤ x +ℤ y *ℤ y) ((x *ℤ y +ℤ x *ℤ y) +ℤ (x *ℤ z +ℤ y *ℤ z))
+                  (z *ℤ z) (x *ℤ z +ℤ y *ℤ z)
+        ∙ ap (((x *ℤ x +ℤ y *ℤ y) +ℤ z *ℤ z) +ℤ◌)
+             (+ℤ_assoc (x *ℤ y +ℤ x *ℤ y) (x *ℤ z +ℤ y *ℤ z) (x *ℤ z +ℤ y *ℤ z)) in
+    let step2 : (x *ℤ z +ℤ y *ℤ z) +ℤ (x *ℤ z +ℤ y *ℤ z)
+              ≡ (x *ℤ z +ℤ x *ℤ z) +ℤ (y *ℤ z +ℤ y *ℤ z) =
+        shuffle (x *ℤ z) (y *ℤ z) (x *ℤ z) (y *ℤ z) in
+    let step3 =
+        ap (((x *ℤ x +ℤ y *ℤ y) +ℤ z *ℤ z) +ℤ◌)
+           (ap ((x *ℤ y +ℤ x *ℤ y) +ℤ◌) step2
+            ∙ sym (+ℤ_assoc (x *ℤ y +ℤ x *ℤ y) (x *ℤ z +ℤ x *ℤ z) (y *ℤ z +ℤ y *ℤ z)))
+        ∙ sym (+ℤ_assoc ((x *ℤ x +ℤ y *ℤ y) +ℤ z *ℤ z)
+                        ((x *ℤ y +ℤ x *ℤ y) +ℤ (x *ℤ z +ℤ x *ℤ z))
+                        (y *ℤ z +ℤ y *ℤ z)) in
+    a ∙ step1 ∙ step3
+
+sub_add_cancel : (a b : ℤ) → (a -ℤ b) +ℤ b ≡ a
+sub_add_cancel a b =
+    +ℤ_assoc a (neg_ℤ b) b
+    ∙ ap (a +ℤ◌) (+ℤ_comm (neg_ℤ b) b ∙ -ℤ_self b)
+    ∙ +ℤ-zero a
+
+-- Lagrange's identity: (a x b).(a x b) + (a.b)^2 = (a.a)(b.b)
+lagrange : (a b : Vec3) →
+    dot3 (cross3 a b) (cross3 a b) +ℤ (dot3 a b *ℤ dot3 a b) ≡ dot3 a a *ℤ dot3 b b
+lagrange a b =
+    let x0 = a.0 *ℤ b.0 in
+    let x1 = a.1 *ℤ b.1 in
+    let x2 = a.2 *ℤ b.2 in
+    let p01 = a.0 *ℤ b.1 in let p10 = a.1 *ℤ b.0 in
+    let p02 = a.0 *ℤ b.2 in let p20 = a.2 *ℤ b.0 in
+    let p12 = a.1 *ℤ b.2 in let p21 = a.2 *ℤ b.1 in
+    let q0 = sq_sub_expand p12 p21 in
+    let q1 = sq_sub_expand p20 p02 in
+    let q2 = sq_sub_expand p01 p10 in
+    let m12 : p12 *ℤ p21 ≡ x1 *ℤ x2 = mul4_pair a.1 b.2 a.2 b.1 ∙ ap ((a.1 *ℤ a.2) *ℤ◌) (*ℤ_comm b.2 b.1) ∙ mul4_pair a.1 a.2 b.1 b.2 in
+    let m02 : p20 *ℤ p02 ≡ x0 *ℤ x2 = mul4_pair a.2 b.0 a.0 b.2 ∙ ap (◌*ℤ (b.0 *ℤ b.2)) (*ℤ_comm a.2 a.0) ∙ mul4_pair a.0 a.2 b.0 b.2 in
+    let m01 : p01 *ℤ p10 ≡ x0 *ℤ x1 = mul4_pair a.0 b.1 a.1 b.0 ∙ ap ((a.0 *ℤ a.1) *ℤ◌) (*ℤ_comm b.1 b.0) ∙ mul4_pair a.0 a.1 b.0 b.1 in
+    let k01 = x0 *ℤ x1 +ℤ x0 *ℤ x1 in
+    let k02 = x0 *ℤ x2 +ℤ x0 *ℤ x2 in
+    let k12 = x1 *ℤ x2 +ℤ x1 *ℤ x2 in
+    let s0 = p12 *ℤ p12 +ℤ p21 *ℤ p21 in
+    let s1 = p20 *ℤ p20 +ℤ p02 *ℤ p02 in
+    let s2 = p01 *ℤ p01 +ℤ p10 *ℤ p10 in
+    let d0 : (p12 -ℤ p21) *ℤ (p12 -ℤ p21) ≡ s0 -ℤ k12 = q0 ∙ ap (s0 -ℤ◌) (combine m12 m12) in
+    let d1 : (p20 -ℤ p02) *ℤ (p20 -ℤ p02) ≡ s1 -ℤ k02 = q1 ∙ ap (s1 -ℤ◌) (combine m02 m02) in
+    let d2 : (p01 -ℤ p10) *ℤ (p01 -ℤ p10) ≡ s2 -ℤ k01 = q2 ∙ ap (s2 -ℤ◌) (combine m01 m01) in
+    let lhs_cross : dot3 (cross3 a b) (cross3 a b) ≡ ((s0 +ℤ s1) +ℤ s2) -ℤ ((k01 +ℤ k02) +ℤ k12) =
+        combine (combine d0 d1) d2
+        ∙ ap (◌+ℤ (s2 -ℤ k01))
+             (shuffle s0 (neg_ℤ k12) s1 (neg_ℤ k02) ∙ ap ((s0 +ℤ s1) +ℤ◌) (sym (neg_ℤ-+ℤ k12 k02)))
+        ∙ shuffle (s0 +ℤ s1) (neg_ℤ (k12 +ℤ k02)) s2 (neg_ℤ k01)
+        ∙ ap (((s0 +ℤ s1) +ℤ s2) +ℤ◌)
+             (sym (neg_ℤ-+ℤ (k12 +ℤ k02) k01)
+              ∙ ap neg_ℤ (+ℤ_comm (k12 +ℤ k02) k01
+                          ∙ ap (k01 +ℤ◌) (+ℤ_comm k12 k02)
+                          ∙ sym (+ℤ_assoc k01 k02 k12))) in
+    let sd = (x0 *ℤ x0 +ℤ x1 *ℤ x1) +ℤ x2 *ℤ x2 in
+    let lhs_dot : dot3 a b *ℤ dot3 a b ≡ sd +ℤ ((k01 +ℤ k02) +ℤ k12) =
+        sq_sum3_expand x0 x1 x2
+        ∙ +ℤ_assoc sd (k01 +ℤ k02) k12 in
+    let sum_eq : dot3 (cross3 a b) (cross3 a b) +ℤ (dot3 a b *ℤ dot3 a b)
+               ≡ ((s0 +ℤ s1) +ℤ s2) +ℤ sd =
+        combine lhs_cross lhs_dot
+        ∙ ap ((((s0 +ℤ s1) +ℤ s2) -ℤ ((k01 +ℤ k02) +ℤ k12)) +ℤ◌) (+ℤ_comm sd ((k01 +ℤ k02) +ℤ k12))
+        ∙ sym (+ℤ_assoc (((s0 +ℤ s1) +ℤ s2) -ℤ ((k01 +ℤ k02) +ℤ k12)) ((k01 +ℤ k02) +ℤ k12) sd)
+        ∙ ap (◌+ℤ sd) (sub_add_cancel ((s0 +ℤ s1) +ℤ s2) ((k01 +ℤ k02) +ℤ k12)) in
+    let eij : (u v : ℤ) → (u *ℤ u) *ℤ (v *ℤ v) ≡ (u *ℤ v) *ℤ (u *ℤ v) =
+        λ u v. mul4_pair u u v v in
+    let r0 = *ℤ-+ℤ (a.0 *ℤ a.0) (b.0 *ℤ b.0 +ℤ b.1 *ℤ b.1) (b.2 *ℤ b.2)
+             ∙ combine (*ℤ-+ℤ (a.0 *ℤ a.0) (b.0 *ℤ b.0) (b.1 *ℤ b.1)
+                        ∙ combine (eij a.0 b.0) (eij a.0 b.1))
+                       (eij a.0 b.2) in
+    let r1 = *ℤ-+ℤ (a.1 *ℤ a.1) (b.0 *ℤ b.0 +ℤ b.1 *ℤ b.1) (b.2 *ℤ b.2)
+             ∙ combine (*ℤ-+ℤ (a.1 *ℤ a.1) (b.0 *ℤ b.0) (b.1 *ℤ b.1)
+                        ∙ combine (eij a.1 b.0) (eij a.1 b.1))
+                       (eij a.1 b.2) in
+    let r2 = *ℤ-+ℤ (a.2 *ℤ a.2) (b.0 *ℤ b.0 +ℤ b.1 *ℤ b.1) (b.2 *ℤ b.2)
+             ∙ combine (*ℤ-+ℤ (a.2 *ℤ a.2) (b.0 *ℤ b.0) (b.1 *ℤ b.1)
+                        ∙ combine (eij a.2 b.0) (eij a.2 b.1))
+                       (eij a.2 b.2) in
+    let rhs_exp : dot3 a a *ℤ dot3 b b
+                ≡ (((x0 *ℤ x0 +ℤ p01 *ℤ p01) +ℤ p02 *ℤ p02)
+                   +ℤ ((p10 *ℤ p10 +ℤ x1 *ℤ x1) +ℤ p12 *ℤ p12))
+                  +ℤ ((p20 *ℤ p20 +ℤ p21 *ℤ p21) +ℤ x2 *ℤ x2) =
+        +ℤ-*ℤ (a.0 *ℤ a.0 +ℤ a.1 *ℤ a.1) (a.2 *ℤ a.2) (dot3 b b)
+        ∙ combine (+ℤ-*ℤ (a.0 *ℤ a.0) (a.1 *ℤ a.1) (dot3 b b) ∙ combine r0 r1) r2 in
+    let a00 = x0 *ℤ x0 in let a11 = x1 *ℤ x1 in let a22 = x2 *ℤ x2 in
+    let b01 = p01 *ℤ p01 in let b10 = p10 *ℤ p10 in
+    let b02 = p02 *ℤ p02 in let b20 = p20 *ℤ p20 in
+    let b12 = p12 *ℤ p12 in let b21 = p21 *ℤ p21 in
+    let g1 : ((a00 +ℤ b01) +ℤ b02) +ℤ ((b10 +ℤ a11) +ℤ b12)
+           ≡ ((a00 +ℤ a11) +ℤ (b01 +ℤ b10)) +ℤ (b02 +ℤ b12) =
+        shuffle (a00 +ℤ b01) b02 (b10 +ℤ a11) b12
+        ∙ ap (◌+ℤ (b02 +ℤ b12))
+             (ap ((a00 +ℤ b01) +ℤ◌) (+ℤ_comm b10 a11) ∙ shuffle a00 b01 a11 b10) in
+    let swap4 : (b02 +ℤ b12) +ℤ (b20 +ℤ b21) ≡ (b12 +ℤ b21) +ℤ (b20 +ℤ b02) =
+        ap (◌+ℤ (b20 +ℤ b21)) (+ℤ_comm b02 b12)
+        ∙ ap ((b12 +ℤ b02) +ℤ◌) (+ℤ_comm b20 b21)
+        ∙ shuffle b12 b02 b21 b20
+        ∙ ap ((b12 +ℤ b21) +ℤ◌) (+ℤ_comm b02 b20) in
+    let g2 : (((a00 +ℤ a11) +ℤ (b01 +ℤ b10)) +ℤ (b02 +ℤ b12)) +ℤ ((b20 +ℤ b21) +ℤ a22)
+           ≡ (((b12 +ℤ b21) +ℤ (b20 +ℤ b02)) +ℤ (b01 +ℤ b10)) +ℤ ((a00 +ℤ a11) +ℤ a22) =
+        ap (◌+ℤ ((b20 +ℤ b21) +ℤ a22)) (+ℤ_comm ((a00 +ℤ a11) +ℤ (b01 +ℤ b10)) (b02 +ℤ b12))
+        ∙ shuffle (b02 +ℤ b12) ((a00 +ℤ a11) +ℤ (b01 +ℤ b10)) (b20 +ℤ b21) a22
+        ∙ combine swap4
+            (+ℤ_assoc (a00 +ℤ a11) (b01 +ℤ b10) a22
+             ∙ ap ((a00 +ℤ a11) +ℤ◌) (+ℤ_comm (b01 +ℤ b10) a22)
+             ∙ sym (+ℤ_assoc (a00 +ℤ a11) a22 (b01 +ℤ b10))
+             ∙ +ℤ_comm ((a00 +ℤ a11) +ℤ a22) (b01 +ℤ b10))
+        ∙ sym (+ℤ_assoc ((b12 +ℤ b21) +ℤ (b20 +ℤ b02)) (b01 +ℤ b10) ((a00 +ℤ a11) +ℤ a22)) in
+    sum_eq ∙ sym (rhs_exp ∙ ap (◌+ℤ ((b20 +ℤ b21) +ℤ a22)) g1 ∙ g2)
+
+-- Triple cross product when y . z = 0:
+triple_yz_y : (y z : Vec3) → dot3 y z ≡ pos 0 → cross3 (cross3 y z) y ≡ scale3 (dot3 y y) z
+triple_yz_y y z orth =
+    let comp : (a0 a1 a2 b0 b1 b2 : ℤ) → ((a0 *ℤ b0 +ℤ a1 *ℤ b1) +ℤ a2 *ℤ b2 ≡ pos 0) →
+        (a2 *ℤ b0 -ℤ a0 *ℤ b2) *ℤ a2 -ℤ (a0 *ℤ b1 -ℤ a1 *ℤ b0) *ℤ a1
+        ≡ ((a0 *ℤ a0 +ℤ a1 *ℤ a1) +ℤ a2 *ℤ a2) *ℤ b0 =
+        λ a0 a1 a2 b0 b1 b2 o.
+          let t1 = -ℤ-*ℤ (a2 *ℤ b0) (a0 *ℤ b2) a2
+                   ∙ sub_combine (mul3_comm23 a2 b0 a2) (mul3_rot a0 b2 a2 ∙ ap (◌*ℤ a0) (*ℤ_comm b2 a2)) in
+          let t2 = -ℤ-*ℤ (a0 *ℤ b1) (a1 *ℤ b0) a1
+                   ∙ sub_combine (mul3_rot a0 b1 a1 ∙ ap (◌*ℤ a0) (*ℤ_comm b1 a1)) (mul3_comm23 a1 b0 a1) in
+          let s1 = (a2 *ℤ a2) *ℤ b0 in let s2 = (a1 *ℤ a1) *ℤ b0 in let s0 = (a0 *ℤ a0) *ℤ b0 in
+          let m2 = (a2 *ℤ b2) *ℤ a0 in let m1 = (a1 *ℤ b1) *ℤ a0 in let m0 = (a0 *ℤ b0) *ℤ a0 in
+          let e1 : (s1 -ℤ m2) -ℤ (m1 -ℤ s2) ≡ (s1 +ℤ s2) -ℤ (m1 +ℤ m2) =
+              combine refl (neg_sub m1 s2)
+              ∙ shuffle s1 (neg_ℤ m2) s2 (neg_ℤ m1)
+              ∙ ap ((s1 +ℤ s2) +ℤ◌) (sym (neg_ℤ-+ℤ m2 m1) ∙ ap neg_ℤ (+ℤ_comm m2 m1)) in
+          let orth_a0 : (m0 +ℤ m1) +ℤ m2 ≡ pos 0 =
+              ap (◌+ℤ m2) (sym (+ℤ-*ℤ (a0 *ℤ b0) (a1 *ℤ b1) a0))
+              ∙ sym (+ℤ-*ℤ (a0 *ℤ b0 +ℤ a1 *ℤ b1) (a2 *ℤ b2) a0)
+              ∙ ap (◌*ℤ a0) o
+              ∙ zero-*ℤ a0 in
+          let neg_m12 : neg_ℤ (m1 +ℤ m2) ≡ m0 =
+              sym (+ℤ-zero (neg_ℤ (m1 +ℤ m2)))
+              ∙ ap (neg_ℤ (m1 +ℤ m2) +ℤ◌) (sym (sym (+ℤ_assoc m0 m1 m2) ∙ orth_a0))
+              ∙ ap (neg_ℤ (m1 +ℤ m2) +ℤ◌) (+ℤ_comm m0 (m1 +ℤ m2))
+              ∙ sym (+ℤ_assoc (neg_ℤ (m1 +ℤ m2)) (m1 +ℤ m2) m0)
+              ∙ ap (◌+ℤ m0) (+ℤ_comm (neg_ℤ (m1 +ℤ m2)) (m1 +ℤ m2) ∙ -ℤ_self (m1 +ℤ m2))
+              ∙ zero-+ℤ m0 in
+          let m0_is_s0 : m0 ≡ s0 = mul3_comm23 a0 b0 a0 in
+          sub_combine t1 t2
+          ∙ e1
+          ∙ ap ((s1 +ℤ s2) +ℤ◌) (neg_m12 ∙ m0_is_s0)
+          ∙ +ℤ_comm (s1 +ℤ s2) s0
+          ∙ ap (s0 +ℤ◌) (+ℤ_comm s1 s2)
+          ∙ sym (+ℤ_assoc s0 s2 s1)
+          ∙ ap (◌+ℤ s1) (sym (+ℤ-*ℤ (a0 *ℤ a0) (a1 *ℤ a1) b0))
+          ∙ sym (+ℤ-*ℤ (a0 *ℤ a0 +ℤ a1 *ℤ a1) (a2 *ℤ a2) b0) in
+    let o0 : (y.0 *ℤ z.0 +ℤ y.1 *ℤ z.1) +ℤ y.2 *ℤ z.2 ≡ pos 0 = orth in
+    let o1 : (y.1 *ℤ z.1 +ℤ y.2 *ℤ z.2) +ℤ y.0 *ℤ z.0 ≡ pos 0 =
+        +ℤ_comm (y.1 *ℤ z.1 +ℤ y.2 *ℤ z.2) (y.0 *ℤ z.0) ∙ sym (+ℤ_assoc (y.0 *ℤ z.0) (y.1 *ℤ z.1) (y.2 *ℤ z.2)) ∙ orth in
+    let o2 : (y.2 *ℤ z.2 +ℤ y.0 *ℤ z.0) +ℤ y.1 *ℤ z.1 ≡ pos 0 =
+        ap (◌+ℤ y.1 *ℤ z.1) (+ℤ_comm (y.2 *ℤ z.2) (y.0 *ℤ z.0))
+        ∙ +ℤ_assoc (y.0 *ℤ z.0) (y.2 *ℤ z.2) (y.1 *ℤ z.1)
+        ∙ ap (y.0 *ℤ z.0 +ℤ◌) (+ℤ_comm (y.2 *ℤ z.2) (y.1 *ℤ z.1))
+        ∙ sym (+ℤ_assoc (y.0 *ℤ z.0) (y.1 *ℤ z.1) (y.2 *ℤ z.2)) ∙ orth in
+    let dy1 : (y.1 *ℤ y.1 +ℤ y.2 *ℤ y.2) +ℤ y.0 *ℤ y.0 ≡ dot3 y y =
+        +ℤ_comm (y.1 *ℤ y.1 +ℤ y.2 *ℤ y.2) (y.0 *ℤ y.0) ∙ sym (+ℤ_assoc (y.0 *ℤ y.0) (y.1 *ℤ y.1) (y.2 *ℤ y.2)) in
+    let dy2 : (y.2 *ℤ y.2 +ℤ y.0 *ℤ y.0) +ℤ y.1 *ℤ y.1 ≡ dot3 y y =
+        ap (◌+ℤ y.1 *ℤ y.1) (+ℤ_comm (y.2 *ℤ y.2) (y.0 *ℤ y.0))
+        ∙ +ℤ_assoc (y.0 *ℤ y.0) (y.2 *ℤ y.2) (y.1 *ℤ y.1)
+        ∙ ap (y.0 *ℤ y.0 +ℤ◌) (+ℤ_comm (y.2 *ℤ y.2) (y.1 *ℤ y.1))
+        ∙ sym (+ℤ_assoc (y.0 *ℤ y.0) (y.1 *ℤ y.1) (y.2 *ℤ y.2)) in
+    vec3_eq
+      (comp y.0 y.1 y.2 z.0 z.1 z.2 o0)
+      (comp y.1 y.2 y.0 z.1 z.2 z.0 o1 ∙ ap (◌*ℤ z.1) dy1)
+      (comp y.2 y.0 y.1 z.2 z.0 z.1 o2 ∙ ap (◌*ℤ z.2) dy2)
+
+cross3_flip : (a b : Vec3) → cross3 b a ≡ scale3 (pos 0 -ℤ pos 1) (cross3 a b)
+cross3_flip a b =
+    let f : (u v w t : ℤ) → u *ℤ v -ℤ w *ℤ t ≡ (pos 0 -ℤ pos 1) *ℤ (t *ℤ w -ℤ v *ℤ u) =
+        λ u v w t.
+          let lhs : u *ℤ v -ℤ w *ℤ t ≡ neg_ℤ (t *ℤ w -ℤ v *ℤ u) =
+              sub_combine (*ℤ_comm u v) (*ℤ_comm w t) ∙ sym (neg_sub (t *ℤ w) (v *ℤ u)) in
+          let rhs : (pos 0 -ℤ pos 1) *ℤ (t *ℤ w -ℤ v *ℤ u) ≡ neg_ℤ (t *ℤ w -ℤ v *ℤ u) =
+              ap (◌*ℤ (t *ℤ w -ℤ v *ℤ u)) (sub_zero_left (pos 1))
+              ∙ neg_ℤ-*ℤ (pos 1) (t *ℤ w -ℤ v *ℤ u)
+              ∙ ap neg_ℤ (one-*ℤ (t *ℤ w -ℤ v *ℤ u)) in
+          lhs ∙ sym rhs in
+    vec3_eq (f b.1 a.2 b.2 a.1) (f b.2 a.0 b.0 a.2) (f b.0 a.1 b.1 a.0)
+
+triple_z_yz : (y z : Vec3) → dot3 y z ≡ pos 0 → cross3 z (cross3 y z) ≡ scale3 (dot3 z z) y
+triple_z_yz y z orth =
+    let orth' : dot3 z y ≡ pos 0 = dot3_comm z y ∙ orth in
+    let m1 = pos 0 -ℤ pos 1 in
+    let m1_sq : m1 *ℤ m1 ≡ pos 1 = grind integers in
+    let s1 : cross3 z (cross3 y z) ≡ scale3 m1 (cross3 (cross3 y z) z) =
+        cross3_flip (cross3 y z) z in
+    let s2 : cross3 (cross3 y z) z ≡ scale3 m1 (cross3 (cross3 z y) z) =
+        ap (λ v. cross3 v z) (cross3_flip z y) ∙ cross3_scale_l m1 (cross3 z y) z in
+    s1
+    ∙ ap (scale3 m1) (s2 ∙ ap (scale3 m1) (triple_yz_y z y orth'))
+    ∙ scale3_assoc m1 m1 (scale3 (dot3 z z) y)
+    ∙ ap (λ k. scale3 k (scale3 (dot3 z z) y)) m1_sq
+    ∙ scale3_one (scale3 (dot3 z z) y)
+
+-- ---- ValidFrame lemmas: det_from_cross, scale, unscale, compose ----
+
+det_from_cross : (m : Matrix) (d : ℤ) → Orthogonal m d → RightHandedCross m d → det3 m ≡ (d *ℤ d) *ℤ d
+det_from_cross m d orth rhc =
+    ap (λ v. dot3 v (col2 m)) rhc.0
+    ∙ dot3_scale_l d (col2 m) (col2 m)
+    ∙ ap (d *ℤ◌) orth.2
+    ∙ *ℤ_comm d (d *ℤ d)
+
+scale_valid : (m : Matrix) (d k : ℤ) (t : Vec3) → ValidFrame m d → pos 0 <ℤ k →
+    ValidFrame (from_cols (scale3 k (col0 m)) (scale3 k (col1 m)) (scale3 k (col2 m)) t) (k *ℤ d)
+scale_valid m d k t vf pk =
+    let orth = vf.0 in
+    let rhc = vf.1 in
+    let rh = vf.2 in
+    let c0 = col0 m in let c1 = col1 m in let c2 = col2 m in
+    let kd = k *ℤ d in
+    let out = from_cols (scale3 k c0) (scale3 k c1) (scale3 k c2) t in
+    let k2d2 : k *ℤ (k *ℤ (d *ℤ d)) ≡ kd *ℤ kd =
+        sym (*ℤ_assoc k k (d *ℤ d)) ∙ mul4_pair k k d d in
+    let ddot : (u v : Vec3) → dot3 u v ≡ d *ℤ d → dot3 (scale3 k u) (scale3 k v) ≡ kd *ℤ kd =
+        λ u v h. dot3_scale_l k u (scale3 k v) ∙ ap (k *ℤ◌) (dot3_scale_r k u v ∙ ap (k *ℤ◌) h) ∙ k2d2 in
+    let zdot : (u v : Vec3) → dot3 u v ≡ pos 0 → dot3 (scale3 k u) (scale3 k v) ≡ pos 0 =
+        λ u v h. dot3_scale_l k u (scale3 k v) ∙ ap (k *ℤ◌) (dot3_scale_r k u v ∙ ap (k *ℤ◌) h ∙ *ℤ-zero k) ∙ *ℤ-zero k in
+    let new_orth : Orthogonal out kd =
+        (ddot c0 c0 orth.0, ddot c1 c1 orth.1, ddot c2 c2 orth.2,
+         zdot c0 c1 orth.3, zdot c0 c2 orth.4, zdot c1 c2 orth.5) in
+    let ccross : (u v w : Vec3) → cross3 u v ≡ scale3 d w →
+        cross3 (scale3 k u) (scale3 k v) ≡ scale3 kd (scale3 k w) =
+        λ u v w h.
+          cross3_scale_l k u (scale3 k v)
+          ∙ ap (scale3 k) (cross3_scale_r k u v ∙ ap (scale3 k) h)
+          ∙ scale3_assoc k k (scale3 d w)
+          ∙ scale3_assoc (k *ℤ k) d w
+          ∙ ap (λ s. scale3 s w) (*ℤ_assoc k k d ∙ ap (k *ℤ◌) (*ℤ_comm k d) ∙ sym (*ℤ_assoc k d k))
+          ∙ sym (scale3_assoc (k *ℤ d) k w) in
+    let new_rhc : RightHandedCross out kd =
+        (ccross c0 c1 c2 rhc.0, ccross c1 c2 c0 rhc.1, ccross c2 c0 c1 rhc.2) in
+    let new_rh : RightHanded out kd =
+        (pos_mul_pos k d pk rh.0, det_from_cross out kd new_orth new_rhc) in
+    (new_orth, new_rhc, new_rh)
+
+unscale_valid : (m : Matrix) (d g : ℤ) → ValidFrame (scale_mat g m) (g *ℤ d) → pos 0 <ℤ g → ValidFrame m d
+unscale_valid m d g vf pg =
+    let orth = vf.0 in
+    let rhc = vf.1 in
+    let rh = vf.2 in
+    let g2 = g *ℤ g in
+    let pg2 : pos 0 <ℤ g2 = pos_mul_pos g g pg pg in
+    let c0 = col0 m in let c1 = col1 m in let c2 = col2 m in
+    let sdot : (u v : Vec3) → dot3 (scale3 g u) (scale3 g v) ≡ g2 *ℤ dot3 u v =
+        λ u v. dot3_scale_l g u (scale3 g v) ∙ ap (g *ℤ◌) (dot3_scale_r g u v) ∙ sym (*ℤ_assoc g g (dot3 u v)) in
+    let g2d2 : (g *ℤ d) *ℤ (g *ℤ d) ≡ g2 *ℤ (d *ℤ d) = mul4_pair g d g d in
+    let udot : (u v : Vec3) → dot3 (scale3 g u) (scale3 g v) ≡ (g *ℤ d) *ℤ (g *ℤ d) → dot3 u v ≡ d *ℤ d =
+        λ u v h. pos_mul_cancel g2 (dot3 u v) (d *ℤ d) pg2 (sym (sdot u v) ∙ h ∙ g2d2) in
+    let uz : (u v : Vec3) → dot3 (scale3 g u) (scale3 g v) ≡ pos 0 → dot3 u v ≡ pos 0 =
+        λ u v h. pos_mul_cancel g2 (dot3 u v) (pos 0) pg2 (sym (sdot u v) ∙ h ∙ sym (*ℤ-zero g2)) in
+    let new_orth : Orthogonal m d =
+        (udot c0 c0 orth.0, udot c1 c1 orth.1, udot c2 c2 orth.2,
+         uz c0 c1 orth.3, uz c0 c2 orth.4, uz c1 c2 orth.5) in
+    let scross : (u v : Vec3) → cross3 (scale3 g u) (scale3 g v) ≡ scale3 g2 (cross3 u v) =
+        λ u v. cross3_scale_l g u (scale3 g v) ∙ ap (scale3 g) (cross3_scale_r g u v) ∙ scale3_assoc g g (cross3 u v) in
+    let ucross : (u v w : Vec3) → cross3 (scale3 g u) (scale3 g v) ≡ scale3 (g *ℤ d) (scale3 g w) →
+        cross3 u v ≡ scale3 d w =
+        λ u v w h.
+          let rhs : scale3 (g *ℤ d) (scale3 g w) ≡ scale3 g2 (scale3 d w) =
+              scale3_assoc (g *ℤ d) g w
+              ∙ ap (λ s. scale3 s w) (*ℤ_assoc g d g ∙ ap (g *ℤ◌) (*ℤ_comm d g) ∙ sym (*ℤ_assoc g g d))
+              ∙ sym (scale3_assoc g2 d w) in
+          let eq = sym (scross u v) ∙ h ∙ rhs in
+          vec3_eq (pos_mul_cancel g2 (cross3 u v).0 (scale3 d w).0 pg2 (ap (λ z. z.0) eq))
+                  (pos_mul_cancel g2 (cross3 u v).1 (scale3 d w).1 pg2 (ap (λ z. z.1) eq))
+                  (pos_mul_cancel g2 (cross3 u v).2 (scale3 d w).2 pg2 (ap (λ z. z.2) eq)) in
+    let new_rhc : RightHandedCross m d =
+        (ucross c0 c1 c2 rhc.0, ucross c1 c2 c0 rhc.1, ucross c2 c0 c1 rhc.2) in
+    let pd : pos 0 <ℤ d = pos_mul_factor_pos g d pg rh.0 in
+    let new_rh : RightHanded m d = (pd, det_from_cross m d new_orth new_rhc) in
+    (new_orth, new_rhc, new_rh)
+
+-- ---- Matrix-vector rotation action for Orthogonal & RightHanded composition ----
+
+abbrev add3 : Vec3 → Vec3 → Vec3
+add3 a b = (a.0 +ℤ b.0, a.1 +ℤ b.1, a.2 +ℤ b.2)
+
+abbrev lin3 : Vec3 → Vec3 → Vec3 → Vec3 → Vec3
+lin3 c0 c1 c2 u = add3 (add3 (scale3 u.0 c0) (scale3 u.1 c1)) (scale3 u.2 c2)
+
+dot3_add_l : (a b c : Vec3) → dot3 (add3 a b) c ≡ dot3 a c +ℤ dot3 b c
+dot3_add_l a b c =
+    let e0 = +ℤ-*ℤ a.0 b.0 c.0 in
+    let e1 = +ℤ-*ℤ a.1 b.1 c.1 in
+    let e2 = +ℤ-*ℤ a.2 b.2 c.2 in
+    combine (combine e0 e1 ∙ shuffle (a.0 *ℤ c.0) (b.0 *ℤ c.0) (a.1 *ℤ c.1) (b.1 *ℤ c.1)) e2
+    ∙ shuffle (a.0 *ℤ c.0 +ℤ a.1 *ℤ c.1) (b.0 *ℤ c.0 +ℤ b.1 *ℤ c.1) (a.2 *ℤ c.2) (b.2 *ℤ c.2)
+
+dot3_add_r : (a b c : Vec3) → dot3 a (add3 b c) ≡ dot3 a b +ℤ dot3 a c
+dot3_add_r a b c =
+    dot3_comm a (add3 b c) ∙ dot3_add_l b c a ∙ combine (dot3_comm b a) (dot3_comm c a)
+
+lin3_dot_orth : {c0 c1 c2 : Vec3} {d : ℤ} →
+    (dot3 c0 c0 ≡ d *ℤ d) → (dot3 c1 c1 ≡ d *ℤ d) → (dot3 c2 c2 ≡ d *ℤ d) →
+    (dot3 c0 c1 ≡ pos 0) → (dot3 c0 c2 ≡ pos 0) → (dot3 c1 c2 ≡ pos 0) →
+    (u v : Vec3) → dot3 (lin3 c0 c1 c2 u) (lin3 c0 c1 c2 v) ≡ (d *ℤ d) *ℤ dot3 u v
+lin3_dot_orth {c0} {c1} {c2} {d} d00 d11 d22 d01 d02 d12 u v =
+    let d2 = d *ℤ d in
+    let d10 : dot3 c1 c0 ≡ pos 0 = dot3_comm c1 c0 ∙ d01 in
+    let d20 : dot3 c2 c0 ≡ pos 0 = dot3_comm c2 c0 ∙ d02 in
+    let d21 : dot3 c2 c1 ≡ pos 0 = dot3_comm c2 c1 ∙ d12 in
+    let one : (w : Vec3) (k0 k1 k2 : ℤ) → dot3 w c0 ≡ k0 → dot3 w c1 ≡ k1 → dot3 w c2 ≡ k2 →
+        dot3 w (lin3 c0 c1 c2 v) ≡ (v.0 *ℤ k0 +ℤ v.1 *ℤ k1) +ℤ v.2 *ℤ k2 =
+        λ w k0 k1 k2 h0 h1 h2.
+          dot3_add_r w (add3 (scale3 v.0 c0) (scale3 v.1 c1)) (scale3 v.2 c2)
+          ∙ combine (dot3_add_r w (scale3 v.0 c0) (scale3 v.1 c1)
+                     ∙ combine (dot3_scale_r v.0 w c0 ∙ ap (v.0 *ℤ◌) h0)
+                               (dot3_scale_r v.1 w c1 ∙ ap (v.1 *ℤ◌) h1))
+                    (dot3_scale_r v.2 w c2 ∙ ap (v.2 *ℤ◌) h2) in
+    let r0 : dot3 c0 (lin3 c0 c1 c2 v) ≡ v.0 *ℤ d2 =
+        one c0 d2 (pos 0) (pos 0) d00 d01 d02
+        ∙ combine (combine refl (*ℤ-zero v.1) ∙ +ℤ-zero (v.0 *ℤ d2)) (*ℤ-zero v.2)
+        ∙ +ℤ-zero (v.0 *ℤ d2) in
+    let r1 : dot3 c1 (lin3 c0 c1 c2 v) ≡ v.1 *ℤ d2 =
+        one c1 (pos 0) d2 (pos 0) d10 d11 d12
+        ∙ combine (combine (*ℤ-zero v.0) refl ∙ zero-+ℤ (v.1 *ℤ d2)) (*ℤ-zero v.2)
+        ∙ +ℤ-zero (v.1 *ℤ d2) in
+    let r2 : dot3 c2 (lin3 c0 c1 c2 v) ≡ v.2 *ℤ d2 =
+        one c2 (pos 0) (pos 0) d2 d20 d21 d22
+        ∙ combine (combine (*ℤ-zero v.0) (*ℤ-zero v.1) ∙ zero-+ℤ (pos 0)) refl
+        ∙ zero-+ℤ (v.2 *ℤ d2) in
+    let lv = lin3 c0 c1 c2 v in
+    dot3_add_l (add3 (scale3 u.0 c0) (scale3 u.1 c1)) (scale3 u.2 c2) lv
+    ∙ combine (dot3_add_l (scale3 u.0 c0) (scale3 u.1 c1) lv
+               ∙ combine (dot3_scale_l u.0 c0 lv ∙ ap (u.0 *ℤ◌) r0 ∙ sym (*ℤ_assoc u.0 v.0 d2) ∙ *ℤ_comm (u.0 *ℤ v.0) d2)
+                         (dot3_scale_l u.1 c1 lv ∙ ap (u.1 *ℤ◌) r1 ∙ sym (*ℤ_assoc u.1 v.1 d2) ∙ *ℤ_comm (u.1 *ℤ v.1) d2)
+               ∙ sym (*ℤ-+ℤ d2 (u.0 *ℤ v.0) (u.1 *ℤ v.1)))
+              (dot3_scale_l u.2 c2 lv ∙ ap (u.2 *ℤ◌) r2 ∙ sym (*ℤ_assoc u.2 v.2 d2) ∙ *ℤ_comm (u.2 *ℤ v.2) d2)
+    ∙ sym (*ℤ-+ℤ d2 (u.0 *ℤ v.0 +ℤ u.1 *ℤ v.1) (u.2 *ℤ v.2))
+
+cross3_add_l : (a b c : Vec3) → cross3 (add3 a b) c ≡ add3 (cross3 a c) (cross3 b c)
+cross3_add_l a b c =
+    let f : (x0 y0 x1 y1 p q : ℤ) → (x0 +ℤ y0) *ℤ p -ℤ (x1 +ℤ y1) *ℤ q ≡ (x0 *ℤ p -ℤ x1 *ℤ q) +ℤ (y0 *ℤ p -ℤ y1 *ℤ q) =
+        λ x0 y0 x1 y1 p q.
+          sub_combine (+ℤ-*ℤ x0 y0 p) (+ℤ-*ℤ x1 y1 q)
+          ∙ ap ((x0 *ℤ p +ℤ y0 *ℤ p) +ℤ◌) (neg_ℤ-+ℤ (x1 *ℤ q) (y1 *ℤ q))
+          ∙ shuffle (x0 *ℤ p) (y0 *ℤ p) (neg_ℤ (x1 *ℤ q)) (neg_ℤ (y1 *ℤ q)) in
+    vec3_eq (f a.1 b.1 a.2 b.2 c.2 c.1) (f a.2 b.2 a.0 b.0 c.0 c.2) (f a.0 b.0 a.1 b.1 c.1 c.0)
+
+cross3_add_r : (a b c : Vec3) → cross3 a (add3 b c) ≡ add3 (cross3 a b) (cross3 a c)
+cross3_add_r a b c =
+    let f : (p q x0 y0 x1 y1 : ℤ) → p *ℤ (x0 +ℤ y0) -ℤ q *ℤ (x1 +ℤ y1) ≡ (p *ℤ x0 -ℤ q *ℤ x1) +ℤ (p *ℤ y0 -ℤ q *ℤ y1) =
+        λ p q x0 y0 x1 y1.
+          sub_combine (*ℤ-+ℤ p x0 y0) (*ℤ-+ℤ q x1 y1)
+          ∙ ap ((p *ℤ x0 +ℤ p *ℤ y0) +ℤ◌) (neg_ℤ-+ℤ (q *ℤ x1) (q *ℤ y1))
+          ∙ shuffle (p *ℤ x0) (p *ℤ y0) (neg_ℤ (q *ℤ x1)) (neg_ℤ (q *ℤ y1)) in
+    vec3_eq (f a.1 a.2 b.2 c.2 b.1 c.1) (f a.2 a.0 b.0 c.0 b.2 c.2) (f a.0 a.1 b.1 c.1 b.0 c.0)
+
+cross3_self : (a : Vec3) → cross3 a a ≡ (pos 0, pos 0, pos 0)
+cross3_self a =
+    vec3_eq (ap (a.1 *ℤ a.2 -ℤ◌) (*ℤ_comm a.2 a.1) ∙ -ℤ_self (a.1 *ℤ a.2))
+            (ap (a.2 *ℤ a.0 -ℤ◌) (*ℤ_comm a.0 a.2) ∙ -ℤ_self (a.2 *ℤ a.0))
+            (ap (a.0 *ℤ a.1 -ℤ◌) (*ℤ_comm a.1 a.0) ∙ -ℤ_self (a.0 *ℤ a.1))
+
+add3_zero_l : (a : Vec3) → add3 (pos 0, pos 0, pos 0) a ≡ a
+add3_zero_l a = vec3_eq (zero-+ℤ a.0) (zero-+ℤ a.1) (zero-+ℤ a.2)
+
+add3_zero_r : (a : Vec3) → add3 a (pos 0, pos 0, pos 0) ≡ a
+add3_zero_r a = vec3_eq (+ℤ-zero a.0) (+ℤ-zero a.1) (+ℤ-zero a.2)
+
+scale3_zero_r : (k : ℤ) → scale3 k (pos 0, pos 0, pos 0) ≡ (pos 0, pos 0, pos 0)
+scale3_zero_r k = vec3_eq (*ℤ-zero k) (*ℤ-zero k) (*ℤ-zero k)
+
+scale3_add_l : (a b : ℤ) (v : Vec3) → add3 (scale3 a v) (scale3 b v) ≡ scale3 (a +ℤ b) v
+scale3_add_l a b v = vec3_eq (sym (+ℤ-*ℤ a b v.0)) (sym (+ℤ-*ℤ a b v.1)) (sym (+ℤ-*ℤ a b v.2))
+
+scale3_sub_l : (a b : ℤ) (v : Vec3) → add3 (scale3 a v) (scale3 (neg_ℤ b) v) ≡ scale3 (a -ℤ b) v
+scale3_sub_l a b v = scale3_add_l a (neg_ℤ b) v
+
+scale3_add_r : (k : ℤ) (a b : Vec3) → scale3 k (add3 a b) ≡ add3 (scale3 k a) (scale3 k b)
+scale3_add_r k a b = vec3_eq (*ℤ-+ℤ k a.0 b.0) (*ℤ-+ℤ k a.1 b.1) (*ℤ-+ℤ k a.2 b.2)
+
+add3_comm : (a b : Vec3) → add3 a b ≡ add3 b a
+add3_comm a b = vec3_eq (+ℤ_comm a.0 b.0) (+ℤ_comm a.1 b.1) (+ℤ_comm a.2 b.2)
+
+add3_assoc : (a b c : Vec3) → add3 (add3 a b) c ≡ add3 a (add3 b c)
+add3_assoc a b c = vec3_eq (+ℤ_assoc a.0 b.0 c.0) (+ℤ_assoc a.1 b.1 c.1) (+ℤ_assoc a.2 b.2 c.2)
+
+add3_shuffle : (a b c d : Vec3) → add3 (add3 a b) (add3 c d) ≡ add3 (add3 a c) (add3 b d)
+add3_shuffle a b c d =
+    vec3_eq (shuffle a.0 b.0 c.0 d.0) (shuffle a.1 b.1 c.1 d.1) (shuffle a.2 b.2 c.2 d.2)
+
+cross3_neg : (a b c : Vec3) (d : ℤ) → cross3 a b ≡ scale3 d c → cross3 b a ≡ scale3 (neg_ℤ d) c
+cross3_neg a b c d h =
+    cross3_flip a b
+    ∙ ap (scale3 (pos 0 -ℤ pos 1)) h
+    ∙ scale3_assoc (pos 0 -ℤ pos 1) d c
+    ∙ ap (λ k. scale3 k c) (ap (◌*ℤ d) (sub_zero_left (pos 1)) ∙ neg_ℤ-*ℤ (pos 1) d ∙ ap neg_ℤ (one-*ℤ d))
+
+lin3_cross_rhc : {c0 c1 c2 : Vec3} {d : ℤ} →
+    (cross3 c0 c1 ≡ scale3 d c2) → (cross3 c1 c2 ≡ scale3 d c0) → (cross3 c2 c0 ≡ scale3 d c1) →
+    (u v : Vec3) → cross3 (lin3 c0 c1 c2 u) (lin3 c0 c1 c2 v) ≡ scale3 d (lin3 c0 c1 c2 (cross3 u v))
+lin3_cross_rhc {c0} {c1} {c2} {d} h01 h12 h20 u v =
+    let h10 = cross3_neg c0 c1 c2 d h01 in
+    let h21 = cross3_neg c1 c2 c0 d h12 in
+    let h02 = cross3_neg c2 c0 c1 d h20 in
+    let lv = lin3 c0 c1 c2 v in
+    let row0 : cross3 c0 lv ≡ add3 (scale3 (v.1 *ℤ d) c2) (scale3 (v.2 *ℤ neg_ℤ d) c1) =
+        cross3_add_r c0 (add3 (scale3 v.0 c0) (scale3 v.1 c1)) (scale3 v.2 c2)
+        ∙ (λ i. add3
+            ((cross3_add_r c0 (scale3 v.0 c0) (scale3 v.1 c1)
+              ∙ (λ j. add3 ((cross3_scale_r v.0 c0 c0 ∙ ap (scale3 v.0) (cross3_self c0) ∙ scale3_zero_r v.0) j)
+                           ((cross3_scale_r v.1 c0 c1 ∙ ap (scale3 v.1) h01 ∙ scale3_assoc v.1 d c2) j))
+              ∙ add3_zero_l (scale3 (v.1 *ℤ d) c2)) i)
+            ((cross3_scale_r v.2 c0 c2 ∙ ap (scale3 v.2) h02 ∙ scale3_assoc v.2 (neg_ℤ d) c1) i)) in
+    let row1 : cross3 c1 lv ≡ add3 (scale3 (v.0 *ℤ neg_ℤ d) c2) (scale3 (v.2 *ℤ d) c0) =
+        cross3_add_r c1 (add3 (scale3 v.0 c0) (scale3 v.1 c1)) (scale3 v.2 c2)
+        ∙ (λ i. add3
+            ((cross3_add_r c1 (scale3 v.0 c0) (scale3 v.1 c1)
+              ∙ (λ j. add3 ((cross3_scale_r v.0 c1 c0 ∙ ap (scale3 v.0) h10 ∙ scale3_assoc v.0 (neg_ℤ d) c2) j)
+                           ((cross3_scale_r v.1 c1 c1 ∙ ap (scale3 v.1) (cross3_self c1) ∙ scale3_zero_r v.1) j))
+              ∙ add3_zero_r (scale3 (v.0 *ℤ neg_ℤ d) c2)) i)
+            ((cross3_scale_r v.2 c1 c2 ∙ ap (scale3 v.2) h12 ∙ scale3_assoc v.2 d c0) i)) in
+    let row2 : cross3 c2 lv ≡ add3 (scale3 (v.0 *ℤ d) c1) (scale3 (v.1 *ℤ neg_ℤ d) c0) =
+        cross3_add_r c2 (add3 (scale3 v.0 c0) (scale3 v.1 c1)) (scale3 v.2 c2)
+        ∙ (λ i. add3
+            ((cross3_add_r c2 (scale3 v.0 c0) (scale3 v.1 c1)
+              ∙ (λ j. add3 ((cross3_scale_r v.0 c2 c0 ∙ ap (scale3 v.0) h20 ∙ scale3_assoc v.0 d c1) j)
+                           ((cross3_scale_r v.1 c2 c1 ∙ ap (scale3 v.1) h21 ∙ scale3_assoc v.1 (neg_ℤ d) c0) j))) i)
+            ((cross3_scale_r v.2 c2 c2 ∙ ap (scale3 v.2) (cross3_self c2) ∙ scale3_zero_r v.2) i))
+        ∙ add3_zero_r (add3 (scale3 (v.0 *ℤ d) c1) (scale3 (v.1 *ℤ neg_ℤ d) c0)) in
+    let p : (a b : ℤ) → a *ℤ (b *ℤ d) ≡ d *ℤ (a *ℤ b) =
+        λ a b. sym (*ℤ_assoc a b d) ∙ *ℤ_comm (a *ℤ b) d in
+    let q : (a b : ℤ) → a *ℤ (b *ℤ neg_ℤ d) ≡ neg_ℤ (d *ℤ (a *ℤ b)) =
+        λ a b. ap (a *ℤ◌) (*ℤ-neg_ℤ b d) ∙ *ℤ-neg_ℤ a (b *ℤ d) ∙ ap neg_ℤ (p a b) in
+    let t0 = cross3_scale_l u.0 c0 lv ∙ ap (scale3 u.0) row0 ∙ scale3_add_r u.0 _ _
+             ∙ (λ i. add3 ((scale3_assoc u.0 (v.1 *ℤ d) c2 ∙ ap (λ k. scale3 k c2) (p u.0 v.1)) i)
+                          ((scale3_assoc u.0 (v.2 *ℤ neg_ℤ d) c1 ∙ ap (λ k. scale3 k c1) (q u.0 v.2)) i)) in
+    let t1 = cross3_scale_l u.1 c1 lv ∙ ap (scale3 u.1) row1 ∙ scale3_add_r u.1 _ _
+             ∙ (λ i. add3 ((scale3_assoc u.1 (v.0 *ℤ neg_ℤ d) c2 ∙ ap (λ k. scale3 k c2) (q u.1 v.0)) i)
+                          ((scale3_assoc u.1 (v.2 *ℤ d) c0 ∙ ap (λ k. scale3 k c0) (p u.1 v.2)) i)) in
+    let t2 = cross3_scale_l u.2 c2 lv ∙ ap (scale3 u.2) row2 ∙ scale3_add_r u.2 _ _
+             ∙ (λ i. add3 ((scale3_assoc u.2 (v.0 *ℤ d) c1 ∙ ap (λ k. scale3 k c1) (p u.2 v.0)) i)
+                          ((scale3_assoc u.2 (v.1 *ℤ neg_ℤ d) c0 ∙ ap (λ k. scale3 k c0) (q u.2 v.1)) i)) in
+    let a0 = scale3 (d *ℤ (u.1 *ℤ v.2)) c0 in let b0 = scale3 (neg_ℤ (d *ℤ (u.2 *ℤ v.1))) c0 in
+    let a1 = scale3 (d *ℤ (u.2 *ℤ v.0)) c1 in let b1 = scale3 (neg_ℤ (d *ℤ (u.0 *ℤ v.2))) c1 in
+    let a2 = scale3 (d *ℤ (u.0 *ℤ v.1)) c2 in let b2 = scale3 (neg_ℤ (d *ℤ (u.1 *ℤ v.0))) c2 in
+    let lhs = cross3_add_l (add3 (scale3 u.0 c0) (scale3 u.1 c1)) (scale3 u.2 c2) lv
+              ∙ (λ i. add3 ((cross3_add_l (scale3 u.0 c0) (scale3 u.1 c1) lv
+                             ∙ (λ j. add3 (t0 j) (t1 j))) i)
+                           (t2 i)) in
+    let rearr : add3 (add3 (add3 a2 b1) (add3 b2 a0)) (add3 a1 b0)
+              ≡ add3 (add3 (add3 a0 b0) (add3 a1 b1)) (add3 a2 b2) =
+        ap (λ x. add3 x (add3 a1 b0)) (add3_shuffle a2 b1 b2 a0 ∙ add3_comm (add3 a2 b2) (add3 b1 a0))
+        ∙ add3_assoc (add3 b1 a0) (add3 a2 b2) (add3 a1 b0)
+        ∙ ap (add3 (add3 b1 a0)) (add3_comm (add3 a2 b2) (add3 a1 b0))
+        ∙ sym (add3_assoc (add3 b1 a0) (add3 a1 b0) (add3 a2 b2))
+        ∙ ap (λ x. add3 x (add3 a2 b2))
+             (ap (λ x. add3 x (add3 a1 b0)) (add3_comm b1 a0)
+              ∙ ap (add3 (add3 a0 b1)) (add3_comm a1 b0)
+              ∙ add3_shuffle a0 b1 b0 a1
+              ∙ ap (add3 (add3 a0 b0)) (add3_comm b1 a1)) in
+    let comb : (x y : ℤ) (w : Vec3) →
+        add3 (scale3 (d *ℤ x) w) (scale3 (neg_ℤ (d *ℤ y)) w) ≡ scale3 d (scale3 (x -ℤ y) w) =
+        λ x y w.
+          scale3_sub_l (d *ℤ x) (d *ℤ y) w
+          ∙ ap (λ k. scale3 k w) (sym (*ℤ-sub d x y))
+          ∙ sym (scale3_assoc d (x -ℤ y) w) in
+    let rhs : add3 (add3 (add3 a0 b0) (add3 a1 b1)) (add3 a2 b2)
+            ≡ scale3 d (lin3 c0 c1 c2 (cross3 u v)) =
+        (λ i. add3 (add3 (comb (u.1 *ℤ v.2) (u.2 *ℤ v.1) c0 i) (comb (u.2 *ℤ v.0) (u.0 *ℤ v.2) c1 i))
+                   (comb (u.0 *ℤ v.1) (u.1 *ℤ v.0) c2 i))
+        ∙ ap (λ x. add3 x (scale3 d (scale3 (cross3 u v).2 c2)))
+             (sym (scale3_add_r d (scale3 (cross3 u v).0 c0) (scale3 (cross3 u v).1 c1)))
+        ∙ sym (scale3_add_r d (add3 (scale3 (cross3 u v).0 c0) (scale3 (cross3 u v).1 c1))
+                              (scale3 (cross3 u v).2 c2)) in
+    lhs ∙ rearr ∙ rhs
+
+col_prod_eq : (p c : Matrix) (w : ℤ) →
+    (col0 (product p.0 p.1 p.2 c.0 c.1 c.2 w) ≡ lin3 (col0 p) (col1 p) (col2 p) (col0 c)) ×
+    (col1 (product p.0 p.1 p.2 c.0 c.1 c.2 w) ≡ lin3 (col0 p) (col1 p) (col2 p) (col1 c)) ×
+    (col2 (product p.0 p.1 p.2 c.0 c.1 c.2 w) ≡ lin3 (col0 p) (col1 p) (col2 p) (col2 c))
+col_prod_eq p c w =
+    let one : (r : Vector) (u : Vec3) →
+        dot r (u.0, u.1, u.2, pos 0) ≡ (u.0 *ℤ r.0 +ℤ u.1 *ℤ r.1) +ℤ u.2 *ℤ r.2 =
+        λ r u.
+          ap (λ z. ((r.0 *ℤ u.0 +ℤ r.1 *ℤ u.1) +ℤ r.2 *ℤ u.2) +ℤ z) (*ℤ-zero r.3)
+          ∙ +ℤ-zero ((r.0 *ℤ u.0 +ℤ r.1 *ℤ u.1) +ℤ r.2 *ℤ u.2)
+          ∙ combine (combine (*ℤ_comm r.0 u.0) (*ℤ_comm r.1 u.1)) (*ℤ_comm r.2 u.2) in
+    let col_eq : (u : Vec3) →
+        (dot p.0 (u.0, u.1, u.2, pos 0), dot p.1 (u.0, u.1, u.2, pos 0), dot p.2 (u.0, u.1, u.2, pos 0))
+        ≡ lin3 (col0 p) (col1 p) (col2 p) u =
+        λ u. vec3_eq (one p.0 u) (one p.1 u) (one p.2 u) in
+    (col_eq (col0 c), col_eq (col1 c), col_eq (col2 c))
+
+compose_valid : (p c : Matrix) (dp dc : ℤ) → ValidFrame p dp → ValidFrame c dc →
+    ValidFrame (product p.0 p.1 p.2 c.0 c.1 c.2 dc) (dp *ℤ dc)
+compose_valid p c dp dc vp vc =
+    let m = product p.0 p.1 p.2 c.0 c.1 c.2 dc in
+    let eqs = col_prod_eq p c dc in
+    let ddot = lin3_dot_orth vp.0.0 vp.0.1 vp.0.2 vp.0.3 vp.0.4 vp.0.5 in
+    let ccross = lin3_cross_rhc vp.1.0 vp.1.1 vp.1.2 in
+    let dp2dc2 : (dp *ℤ dp) *ℤ (dc *ℤ dc) ≡ (dp *ℤ dc) *ℤ (dp *ℤ dc) = mul4_pair dp dp dc dc in
+    let d_same : (u v : Vec3) (h0 : dot3 u v ≡ dc *ℤ dc) →
+        dot3 (lin3 (col0 p) (col1 p) (col2 p) u) (lin3 (col0 p) (col1 p) (col2 p) v) ≡ (dp *ℤ dc) *ℤ (dp *ℤ dc) =
+        λ u v h0. ddot u v ∙ ap ((dp *ℤ dp) *ℤ◌) h0 ∙ dp2dc2 in
+    let d_zero : (u v : Vec3) (h0 : dot3 u v ≡ pos 0) →
+        dot3 (lin3 (col0 p) (col1 p) (col2 p) u) (lin3 (col0 p) (col1 p) (col2 p) v) ≡ pos 0 =
+        λ u v h0. ddot u v ∙ ap ((dp *ℤ dp) *ℤ◌) h0 ∙ *ℤ-zero (dp *ℤ dp) in
+    let new_orth : Orthogonal m (dp *ℤ dc) =
+        (ap (λ x. dot3 x x) eqs.0 ∙ d_same (col0 c) (col0 c) vc.0.0,
+         ap (λ x. dot3 x x) eqs.1 ∙ d_same (col1 c) (col1 c) vc.0.1,
+         ap (λ x. dot3 x x) eqs.2 ∙ d_same (col2 c) (col2 c) vc.0.2,
+         (λ i. dot3 (eqs.0 i) (eqs.1 i)) ∙ d_zero (col0 c) (col1 c) vc.0.3,
+         (λ i. dot3 (eqs.0 i) (eqs.2 i)) ∙ d_zero (col0 c) (col2 c) vc.0.4,
+         (λ i. dot3 (eqs.1 i) (eqs.2 i)) ∙ d_zero (col1 c) (col2 c) vc.0.5) in
+    let lin_scale : (k : ℤ) (u : Vec3) →
+        lin3 (col0 p) (col1 p) (col2 p) (scale3 k u) ≡ scale3 k (lin3 (col0 p) (col1 p) (col2 p) u) =
+        λ k u.
+          (λ i. add3 (add3 (sym (scale3_assoc k u.0 (col0 p)) i) (sym (scale3_assoc k u.1 (col1 p)) i))
+                     (sym (scale3_assoc k u.2 (col2 p)) i))
+          ∙ ap (λ x. add3 x (scale3 k (scale3 u.2 (col2 p))))
+               (sym (scale3_add_r k (scale3 u.0 (col0 p)) (scale3 u.1 (col1 p))))
+          ∙ sym (scale3_add_r k (add3 (scale3 u.0 (col0 p)) (scale3 u.1 (col1 p))) (scale3 u.2 (col2 p))) in
+    let c_step : (u v w : Vec3) (h0 : cross3 u v ≡ scale3 dc w) →
+        cross3 (lin3 (col0 p) (col1 p) (col2 p) u) (lin3 (col0 p) (col1 p) (col2 p) v)
+        ≡ scale3 (dp *ℤ dc) (lin3 (col0 p) (col1 p) (col2 p) w) =
+        λ u v w h0.
+          ccross u v
+          ∙ ap (scale3 dp) (ap (lin3 (col0 p) (col1 p) (col2 p)) h0 ∙ lin_scale dc w)
+          ∙ scale3_assoc dp dc (lin3 (col0 p) (col1 p) (col2 p) w) in
+    let new_rhc : RightHandedCross m (dp *ℤ dc) =
+        ((λ i. cross3 (eqs.0 i) (eqs.1 i)) ∙ c_step (col0 c) (col1 c) (col2 c) vc.1.0 ∙ ap (scale3 (dp *ℤ dc)) (sym eqs.2),
+         (λ i. cross3 (eqs.1 i) (eqs.2 i)) ∙ c_step (col1 c) (col2 c) (col0 c) vc.1.1 ∙ ap (scale3 (dp *ℤ dc)) (sym eqs.0),
+         (λ i. cross3 (eqs.2 i) (eqs.0 i)) ∙ c_step (col2 c) (col0 c) (col1 c) vc.1.2 ∙ ap (scale3 (dp *ℤ dc)) (sym eqs.1)) in
+    let new_rh : RightHanded m (dp *ℤ dc) =
+        (pos_mul_pos dp dc vp.2.0 vc.2.0, det_from_cross m (dp *ℤ dc) new_orth new_rhc) in
+    (new_orth, new_rhc, new_rh)
+
+-- ---- Scaled homogeneous action proofs ----
+
+abbrev plus4 : Vector → Vector → Vector
+plus4 x y = (x.0 +ℤ y.0, x.1 +ℤ y.1, x.2 +ℤ y.2, x.3 +ℤ y.3)
+
+add4_step : (a b x y p : ℤ) → (a +ℤ b) +ℤ (x +ℤ y) *ℤ p ≡ (a +ℤ x *ℤ p) +ℤ (b +ℤ y *ℤ p)
+add4_step a b x y p = ap ((a +ℤ b) +ℤ◌) (+ℤ-*ℤ x y p) ∙ shuffle a b (x *ℤ p) (y *ℤ p)
+
+dot4_linear : (x y p : Vector) → dot (plus4 x y) p ≡ dot x p +ℤ dot y p
+dot4_linear x y p =
+    let a = x.0 *ℤ p.0 in let b = y.0 *ℤ p.0 in
+    let c = a +ℤ x.1 *ℤ p.1 in let d = b +ℤ y.1 *ℤ p.1 in
+    let e = c +ℤ x.2 *ℤ p.2 in let f = d +ℤ y.2 *ℤ p.2 in
+    let one = +ℤ-*ℤ x.0 y.0 p.0 in
+    let two = ap (λ z. z +ℤ (x.1 +ℤ y.1) *ℤ p.1) one ∙ add4_step a b x.1 y.1 p.1 in
+    let three = ap (λ z. z +ℤ (x.2 +ℤ y.2) *ℤ p.2) two ∙ add4_step c d x.2 y.2 p.2 in
+    ap (λ z. z +ℤ (x.3 +ℤ y.3) *ℤ p.3) three ∙ add4_step e f x.3 y.3 p.3
+
+dot4_scale_l : (n : ℤ) (x p : Vector) → dot (scale_row n x) p ≡ n *ℤ dot x p
+dot4_scale_l n x p =
+    let a = x.0 *ℤ p.0 in let b = x.1 *ℤ p.1 in let c = x.2 *ℤ p.2 in let d = x.3 *ℤ p.3 in
+    let one = *ℤ_assoc n x.0 p.0 in
+    let two = combine one (*ℤ_assoc n x.1 p.1) ∙ sym (*ℤ-+ℤ n a b) in
+    let three = combine two (*ℤ_assoc n x.2 p.2) ∙ sym (*ℤ-+ℤ n (a +ℤ b) c) in
+    combine three (*ℤ_assoc n x.3 p.3) ∙ sym (*ℤ-+ℤ n ((a +ℤ b) +ℤ c) d)
+
+dot4_scale_r : (n : ℤ) (x p : Vector) → dot x (scale_vec n p) ≡ n *ℤ dot x p
+dot4_scale_r n x p =
+    let f : (u v : ℤ) → u *ℤ (n *ℤ v) ≡ n *ℤ (u *ℤ v) =
+        λ u v. sym (*ℤ_assoc u n v) ∙ ap (◌*ℤ v) (*ℤ_comm u n) ∙ *ℤ_assoc n u v in
+    let a = x.0 *ℤ p.0 in let b = x.1 *ℤ p.1 in let c = x.2 *ℤ p.2 in let d = x.3 *ℤ p.3 in
+    let two = combine (f x.0 p.0) (f x.1 p.1) ∙ sym (*ℤ-+ℤ n a b) in
+    let three = combine two (f x.2 p.2) ∙ sym (*ℤ-+ℤ n (a +ℤ b) c) in
+    combine three (f x.3 p.3) ∙ sym (*ℤ-+ℤ n ((a +ℤ b) +ℤ c) d)
+
+bottom4 : (w : ℤ) (p : Vector) → dot (pos 0, pos 0, pos 0, w) p ≡ w *ℤ p.3
+bottom4 w p =
+    let two = combine (zero-*ℤ p.0) (zero-*ℤ p.1) ∙ zero-+ℤ (pos 0) in
+    let three = combine two (zero-*ℤ p.2) ∙ zero-+ℤ (pos 0) in
+    ap (λ z. z +ℤ w *ℤ p.3) three ∙ zero-+ℤ (w *ℤ p.3)
+
+row_action4 : (x a b c : Vector) (w : ℤ) (p : Vector) →
+    dot (dot x (a.0, b.0, c.0, pos 0), dot x (a.1, b.1, c.1, pos 0),
+         dot x (a.2, b.2, c.2, pos 0), dot x (a.3, b.3, c.3, w)) p
+    ≡ dot x (image a b c w p)
+row_action4 x a b c w p =
+    let d : Vector = (pos 0, pos 0, pos 0, w) in
+    let ab = plus4 (scale_row x.0 a) (scale_row x.1 b) in
+    let abc = plus4 ab (scale_row x.2 c) in
+    let two = dot4_linear (scale_row x.0 a) (scale_row x.1 b) p
+              ∙ (λ i. dot4_scale_l x.0 a p i +ℤ dot4_scale_l x.1 b p i) in
+    let three = dot4_linear ab (scale_row x.2 c) p
+                ∙ (λ i. two i +ℤ dot4_scale_l x.2 c p i) in
+    let last = dot4_scale_l x.3 d p ∙ ap (x.3 *ℤ◌) (bottom4 w p) in
+    dot4_linear abc (scale_row x.3 d) p ∙ (λ i. three i +ℤ last i)
+
+product_image : (f m : Matrix) (df dm : ℤ) (p : Vector) →
+    let pm = product f.0 f.1 f.2 m.0 m.1 m.2 dm in
+    image pm.0 pm.1 pm.2 (df *ℤ dm) p ≡ image f.0 f.1 f.2 df (image m.0 m.1 m.2 dm p)
+product_image f m df dm p =
+    vec4_eq
+      (row_action4 f.0 m.0 m.1 m.2 dm p)
+      (row_action4 f.1 m.0 m.1 m.2 dm p)
+      (row_action4 f.2 m.0 m.1 m.2 dm p)
+      (*ℤ_assoc df dm p.3)
+
+image_scale_mat : (g : ℤ) (m : Matrix) (d : ℤ) (p : Vector) →
+    image (scale_mat g m).0 (scale_mat g m).1 (scale_mat g m).2 (g *ℤ d) p
+    ≡ scale_vec g (image m.0 m.1 m.2 d p)
+image_scale_mat g m d p =
+    vec4_eq (dot4_scale_l g m.0 p) (dot4_scale_l g m.1 p) (dot4_scale_l g m.2 p) (*ℤ_assoc g d p.3)
+
+image_scale_vec : (f : ScaledFrame) (g : ℤ) (q : Vector) →
+    step_image f (scale_vec g q) ≡ scale_vec g (step_image f q)
+image_scale_vec f g q =
+    vec4_eq (dot4_scale_r g f.0.0 q) (dot4_scale_r g f.0.1 q) (dot4_scale_r g f.0.2 q)
+            (sym (*ℤ_assoc f.1 g q.3) ∙ ap (◌*ℤ q.3) (*ℤ_comm f.1 g) ∙ *ℤ_assoc g f.1 q.3)
+
+identity_image : (p : Vector) → scale_vec (pos 1) (image identity.0 identity.1 identity.2 (pos 1) p) ≡ p
+identity_image p =
+    vec4_eq (grind (one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero))
+            (grind (one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero))
+            (grind (one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero))
+            (grind (one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero))
+
+identity_valid : ValidFrame identity (pos 1)
+identity_valid =
+    ((grind integers, grind integers, grind integers, grind integers, grind integers, grind integers),
+     (grind integers, grind integers, grind integers),
+     (grind integers, grind integers))
+
+-- ---- Function goal answers ----
+
+-- 1. mul_i128
+mul_sign_helper : {a b : ℤ} {ua ub : ℕ} →
+    ((a ≡ pos ua) ⊎ (a ≡ pos 0 -ℤ pos ua)) →
+    ((b ≡ pos ub) ⊎ (b ≡ pos 0 -ℤ pos ub)) →
+    (neg : Bool) →
+    (neg ≡ not (beq (ltb_ℤ a (pos 0)) (ltb_ℤ b (pos 0)))) →
+    (0 < ua) → (0 < ub) →
+    (neg ≡ true → neg_ℤ (pos (ua * ub)) ≡ a *ℤ b) ×
+    (neg ≡ false → pos (ua * ub) ≡ a *ℤ b)
+mul_sign_helper {a} {b} {ua} {ub} ha hb neg hneg pos_ua pos_ub =
+    elim ha [
+      | inl pa ↦
+          elim hb [
+            | inl pb ↦ (λ t. absurd (grind integers), λ _. grind integers)
+            | inr nb ↦ (λ _. grind integers, λ f. absurd (grind integers))
+          ]
+      | inr na ↦
+          elim hb [
+            | inl pb ↦ (λ _. grind integers, λ f. absurd (grind integers))
+            | inr nb ↦ (λ t. absurd (grind integers), λ _. grind integers)
+          ]
+    ]
+
+pub mul_i128-returns-then-neg-clause-sound {𝓁} : needs.mul_i128-returns-then-neg-clause-sound-goal {𝓁}
+mul_i128-returns-then-neg-clause-sound p v eq =
+    let ha = p.abs_u128-ua.ensures.sound p.in_ok-ua.field-0 p.in_ok-ua.is in
+    let hb = p.abs_u128-ub.ensures.sound p.in_ok-ub.field-0 p.in_ok-ub.is in
+    let h = mul_sign_helper ha hb p.neg.result p.neg.is omega omega in
+    grind (h.0 p.if-neg.is)
+
+pub mul_i128-returns-clause-sound {𝓁} : needs.mul_i128-returns-clause-sound-goal {𝓁}
+mul_i128-returns-clause-sound p v eq =
+    let ha = p.abs_u128-ua.ensures.sound p.in_ok-ua.field-0 p.in_ok-ua.is in
+    let hb = p.abs_u128-ub.ensures.sound p.in_ok-ub.field-0 p.in_ok-ub.is in
+    let h = mul_sign_helper ha hb p.neg.result p.neg.is omega omega in
+    grind (h.1 (grind only (p.if-neg.is)))
+
+pub mul_i128-returns-then-neg-clause-unit {𝓁} : needs.mul_i128-returns-then-neg-clause-unit-goal {𝓁}
+mul_i128-returns-then-neg-clause-unit p _ _ _ =
+    let ha = p.abs_u128-ua.ensures.sound p.in_ok-ua.field-0 p.in_ok-ua.is in
+    let hb = p.abs_u128-ub.ensures.sound p.in_ok-ub.field-0 p.in_ok-ub.is in
+    let h = mul_sign_helper ha hb p.neg.result p.neg.is omega omega in
+    ap Some (ap (λ n. neg_ℤ (pos n)) p.prod.is ∙ h.0 p.if-neg.is)
+
+pub mul_i128-returns-then-neg-clause-small {𝓁} : needs.mul_i128-returns-then-neg-clause-small-goal {𝓁}
+mul_i128-returns-then-neg-clause-small p _ _ =
+    let ha = p.abs_u128-ua.ensures.sound p.in_ok-ua.field-0 p.in_ok-ua.is in
+    let hb = p.abs_u128-ub.ensures.sound p.in_ok-ub.field-0 p.in_ok-ub.is in
+    let h = mul_sign_helper ha hb p.neg.result p.neg.is omega omega in
+    ap Some (ap (λ n. neg_ℤ (pos n)) p.prod.is ∙ h.0 p.if-neg.is)
+
+pub mul_i128-returns-clause-unit {𝓁} : needs.mul_i128-returns-clause-unit-goal {𝓁}
+mul_i128-returns-clause-unit p _ _ _ =
+    let ha = p.abs_u128-ua.ensures.sound p.in_ok-ua.field-0 p.in_ok-ua.is in
+    let hb = p.abs_u128-ub.ensures.sound p.in_ok-ub.field-0 p.in_ok-ub.is in
+    let h = mul_sign_helper ha hb p.neg.result p.neg.is omega omega in
+    ap Some (ap pos p.prod.is ∙ h.1 (grind only (p.if-neg.is)))
+
+pub sq_u128-returns-clause-small {𝓁} : needs.sq_u128-returns-clause-small-goal {𝓁}
+sq_u128-returns-clause-small p _ =
+    let ha = p.abs_u128-a.ensures.sound p.in_ok-a.field-0 p.in_ok-a.is in
+    (p.in_ok-a.field-0 * p.in_ok-a.field-0, refl, grind (integers, ha))
+
+-- 2. try_reduce_frame & reduce_frame
+pub try_reduce_frame-prove {𝓁} : needs.try_reduce_frame-prove-goal {𝓁}
+try_reduce_frame-prove p =
+    let er0 = p.div_row-r0.ensures.sound p.in_ok-r0.field-0 p.in_ok-r0.is in
+    let er1 = p.div_row-r1.ensures.sound p.in_ok-r1.field-0 p.in_ok-r1.is in
+    let er2 = p.div_row-r2.ensures.sound p.in_ok-r2.field-0 p.in_ok-r2.is in
+    let edr = p.div_exact-dr.ensures.sound p.in_ok-dr.field-0 p.in_ok-dr.is in
+    let out : Matrix = (p.in_ok-r0.field-0, p.in_ok-r1.field-0, p.in_ok-r2.field-0) in
+    let em : p.args.m ≡ scale_mat p.args.g out = mat_eq er0 er1 er2 in
+    let vf_scaled : ValidFrame (scale_mat p.args.g out) (p.args.g *ℤ p.in_ok-dr.field-0) =
+        subst (λ x. ValidFrame x (p.args.g *ℤ p.in_ok-dr.field-0)) em
+              (subst (λ y. ValidFrame p.args.m y) edr p.requires.1) in
+    unscale_valid out p.in_ok-dr.field-0 p.args.g vf_scaled p.requires.0
+
+pub reduce_frame-returns-then-g3 {𝓁} : needs.reduce_frame-returns-then-g3-goal {𝓁}
+reduce_frame-returns-then-g3 p =
+    (grind integers, sym (scale_mat_one p.args.m), sym (one-*ℤ p.args.d), p.requires)
+
+pub reduce_frame-returns {𝓁} : needs.reduce_frame-returns-goal {𝓁}
+reduce_frame-returns p =
+    elim p.match-try_reduce_frame.branch [
+      | inl w ↦
+          let ok = p.try_reduce_frame.ensures.sound w.in-Some.field-0 w.in-Some.is in
+          (grind integers, grind ok.0, grind ok.1, grind ok.2)
+      | inr w ↦
+          (grind integers, grind (sym (scale_mat_one p.args.m)), grind (sym (one-*ℤ p.args.d)), grind p.requires)
+    ]
+
+pub reduce_frame-returns-clause-id_kept {𝓁} : needs.reduce_frame-returns-clause-id_kept-goal {𝓁}
+reduce_frame-returns-clause-id_kept p hm hd =
+    elim p.match-try_reduce_frame.branch [
+      | inl w ↦
+          let ok = p.try_reduce_frame.ensures.sound w.in-Some.field-0 w.in-Some.is in
+          let pdr : pos 0 <ℤ w.in-Some.field-0.1 = ok.2.2.0 in
+          let eq1 : pos 1 ≡ p.gi.result *ℤ w.in-Some.field-0.1 = sym hd ∙ ok.1 in
+          absurd (grind (integers, pdr, eq1))
+      | inr w ↦ (grind only (hm, w.value-is), grind only (hd, w.value-is))
+    ]
+
+-- 3. build_basis_3d
+pub build_basis_3d-prove {𝓁} : needs.build_basis_3d-prove-goal {𝓁}
+build_basis_3d-prove p =
+    let z = p.args.z in
+    let r = p.args.ref_vec in
+    let y = p.in-Some-cross3_i128.field-0 in
+    let x = p.in-Some-cross3_i128-2.field-0 in
+    let ey : y ≡ cross3 z r = p.cross3_i128-y.ensures.sound y p.in-Some-cross3_i128.is in
+    let ex : x ≡ cross3 y z = p.cross3_i128-x.ensures.sound x p.in-Some-cross3_i128-2.is in
+    let dxy : dot3 x y ≡ pos 0 = ap (λ v. dot3 v y) ex ∙ dot3_cross3_l y z in
+    let dxz : dot3 x z ≡ pos 0 = ap (λ v. dot3 v z) ex ∙ dot3_cross3_r y z in
+    let dyz : dot3 y z ≡ pos 0 = ap (λ v. dot3 v z) ey ∙ dot3_cross3_l z r in
+    let ezz = p.norm_sq_u128-zz.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let eyy = p.norm_sq_u128-yy.ensures.sound p.in-Some-norm_sq_u128.field-0 p.in-Some-norm_sq_u128.is in
+    let exx = p.norm_sq_u128-xx.ensures.sound p.in-Some-norm_sq_u128-2.field-0 p.in-Some-norm_sq_u128-2.is in
+    (dxy, dxz, dyz, grind (integers, exx), grind (integers, eyy), grind (integers, ezz))
+
+basis3d_valid : {z y x : Vec3} {nz ny : ℤ} →
+    x ≡ cross3 y z → dot3 y z ≡ pos 0 →
+    pos 0 <ℤ nz → pos 0 <ℤ ny →
+    dot3 z z ≡ nz *ℤ nz → dot3 y y ≡ ny *ℤ ny →
+    ValidFrame (from_cols x (scale3 nz y) (scale3 ny z) (pos 0, pos 0, pos 0)) (ny *ℤ nz)
+basis3d_valid {z} {y} {x} {nz} {ny} ex dyz pnz pny ezz eyy =
+    let d = ny *ℤ nz in
+    let d2 = d *ℤ d in
+    let y_col = scale3 nz y in
+    let z_col = scale3 ny z in
+    let m = from_cols x y_col z_col (pos 0, pos 0, pos 0) in
+    let x_dot_x : dot3 x x ≡ d2 =
+        let lag = lagrange y z in
+        let zero_sq : dot3 y z *ℤ dot3 y z ≡ pos 0 = ap (λ t. t *ℤ t) dyz ∙ zero-*ℤ (pos 0) in
+        ap (λ v. dot3 v v) ex
+        ∙ sym (+ℤ-zero (dot3 (cross3 y z) (cross3 y z)))
+        ∙ ap (dot3 (cross3 y z) (cross3 y z) +ℤ◌) (sym zero_sq)
+        ∙ lag
+        ∙ mul_combine eyy ezz
+        ∙ mul4_pair ny ny nz nz in
+    let y_dot_y : dot3 y_col y_col ≡ d2 =
+        dot3_scale_l nz y (scale3 nz y)
+        ∙ ap (nz *ℤ◌) (dot3_scale_r nz y y ∙ ap (nz *ℤ◌) eyy)
+        ∙ sym (*ℤ_assoc nz nz (ny *ℤ ny))
+        ∙ mul4_pair nz nz ny ny
+        ∙ mul_combine (*ℤ_comm nz ny) (*ℤ_comm nz ny) in
+    let z_dot_z : dot3 z_col z_col ≡ d2 =
+        dot3_scale_l ny z (scale3 ny z)
+        ∙ ap (ny *ℤ◌) (dot3_scale_r ny z z ∙ ap (ny *ℤ◌) ezz)
+        ∙ sym (*ℤ_assoc ny ny (nz *ℤ nz))
+        ∙ mul4_pair ny ny nz nz in
+    let x_dot_y : dot3 x y_col ≡ pos 0 =
+        dot3_scale_r nz x y ∙ ap (nz *ℤ◌) (ap (λ v. dot3 v y) ex ∙ dot3_cross3_l y z) ∙ *ℤ-zero nz in
+    let x_dot_z : dot3 x z_col ≡ pos 0 =
+        dot3_scale_r ny x z ∙ ap (ny *ℤ◌) (ap (λ v. dot3 v z) ex ∙ dot3_cross3_r y z) ∙ *ℤ-zero ny in
+    let y_dot_z : dot3 y_col z_col ≡ pos 0 =
+        dot3_scale_l nz y z_col ∙ ap (nz *ℤ◌) (dot3_scale_r ny y z ∙ ap (ny *ℤ◌) dyz ∙ *ℤ-zero ny) ∙ *ℤ-zero nz in
+    let orth : Orthogonal m d = (x_dot_x, y_dot_y, z_dot_z, x_dot_y, x_dot_z, y_dot_z) in
+    let c01 : cross3 x y_col ≡ scale3 d z_col =
+        cross3_scale_r nz x y
+        ∙ ap (scale3 nz) (ap (λ v. cross3 v y) ex ∙ triple_yz_y y z dyz ∙ ap (λ k. scale3 k z) eyy)
+        ∙ scale3_assoc nz (ny *ℤ ny) z
+        ∙ ap (λ k. scale3 k z) (sym (*ℤ_assoc nz ny ny) ∙ ap (◌*ℤ ny) (*ℤ_comm nz ny))
+        ∙ sym (scale3_assoc d ny z) in
+    let c12 : cross3 y_col z_col ≡ scale3 d x =
+        cross3_scale_l nz y z_col
+        ∙ ap (scale3 nz) (cross3_scale_r ny y z)
+        ∙ scale3_assoc nz ny (cross3 y z)
+        ∙ ap (λ k. scale3 k (cross3 y z)) (*ℤ_comm nz ny)
+        ∙ ap (scale3 d) (sym ex) in
+    let c20 : cross3 z_col x ≡ scale3 d y_col =
+        cross3_scale_l ny z x
+        ∙ ap (scale3 ny) (ap (cross3 z) ex ∙ triple_z_yz y z dyz ∙ ap (λ k. scale3 k y) ezz)
+        ∙ scale3_assoc ny (nz *ℤ nz) y
+        ∙ ap (λ k. scale3 k y) (sym (*ℤ_assoc ny nz nz))
+        ∙ sym (scale3_assoc d nz y) in
+    let rhc : RightHandedCross m d = (c01, c12, c20) in
+    let rh : RightHanded m d = (pos_mul_pos ny nz pny pnz, det_from_cross m d orth rhc) in
+    (orth, rhc, rh)
+
+pub build_basis_3d-prove-2 {𝓁} : needs.build_basis_3d-prove-2-goal {𝓁}
+build_basis_3d-prove-2 p =
+    let z = p.args.z in
+    let y = p.in-Some-cross3_i128.field-0 in
+    let x = p.in-Some-cross3_i128-2.field-0 in
+    let nz = p.nz_i.result in
+    let ny = p.ny_i.result in
+    let ex : x ≡ cross3 y z = p.cross3_i128-x.ensures.sound x p.in-Some-cross3_i128-2.is in
+    let dyz : dot3 y z ≡ pos 0 = p.prove.2 in
+    let ezz_u = p.norm_sq_u128-zz.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let eyy_u = p.norm_sq_u128-yy.ensures.sound p.in-Some-norm_sq_u128.field-0 p.in-Some-norm_sq_u128.is in
+    let ezz : dot3 z z ≡ nz *ℤ nz = grind (integers, ezz_u) in
+    let eyy : dot3 y y ≡ ny *ℤ ny = grind (integers, eyy_u) in
+    let pnz : pos 0 <ℤ nz = grind integers in
+    let pny : pos 0 <ℤ ny = grind integers in
+    let vf = basis3d_valid ex dyz pnz pny ezz eyy in
+    let ed = p.mul_i128-denom.ensures.sound p.in-Some-mul_i128.field-0 p.in-Some-mul_i128.is in
+    let eyc = p.scale3_i128-y_col.ensures.sound p.in-Some-scale3_i128.field-0 p.in-Some-scale3_i128.is in
+    let ezc = p.scale3_i128-z_col.ensures.sound p.in-Some-scale3_i128-2.field-0 p.in-Some-scale3_i128-2.is in
+    let em = p.from_cols-m.ensures.value in
+    grind (vf, ed, eyc, ezc, em)
+
+pub build_basis_3d-returns-clause-rational {𝓁} : needs.build_basis_3d-returns-clause-rational-goal {𝓁}
+build_basis_3d-returns-clause-rational p f eq =
+    let ey = p.cross3_i128-y.ensures.sound p.in-Some-cross3_i128.field-0 p.in-Some-cross3_i128.is in
+    let ex = p.cross3_i128-x.ensures.sound p.in-Some-cross3_i128-2.field-0 p.in-Some-cross3_i128-2.is in
+    let ezz = p.norm_sq_u128-zz.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let eyy = p.norm_sq_u128-yy.ensures.sound p.in-Some-norm_sq_u128.field-0 p.in-Some-norm_sq_u128.is in
+    let ed = p.mul_i128-denom.ensures.sound p.in-Some-mul_i128.field-0 p.in-Some-mul_i128.is in
+    let eyc = p.scale3_i128-y_col.ensures.sound p.in-Some-scale3_i128.field-0 p.in-Some-scale3_i128.is in
+    let ezc = p.scale3_i128-z_col.ensures.sound p.in-Some-scale3_i128-2.field-0 p.in-Some-scale3_i128-2.is in
+    let em = p.from_cols-m.ensures.value in
+    let red = p.reduce_frame-mr.ensures.value in
+    (p.nz_i.result, p.ny_i.result, p.reduce_frame-mr.result.2,
+     grind integers, grind integers, red.0,
+     grind (integers, ezz), grind (integers, eyy, ey),
+     grind (ey, ex, eyc, ezc, em, red.1, eq),
+     grind (ed, red.2, eq),
+     grind (red.3, eq))
+
+-- 4. build_basis_2d
+basis2d_valid : {dx dy r : ℤ} →
+    pos 0 <ℤ r → dx *ℤ dx +ℤ dy *ℤ dy ≡ r *ℤ r →
+    ValidFrame (from_cols (dx, dy, pos 0) (pos 0 -ℤ dy, dx, pos 0) (pos 0, pos 0, r) (pos 0, pos 0, pos 0)) r
+basis2d_valid {dx} {dy} {r} pr sq =
+    let ndy = pos 0 -ℤ dy in
+    let c0 : Vec3 = (dx, dy, pos 0) in
+    let c1 : Vec3 = (ndy, dx, pos 0) in
+    let c2 : Vec3 = (pos 0, pos 0, r) in
+    let m = from_cols c0 c1 c2 (pos 0, pos 0, pos 0) in
+    let ndy_sq : ndy *ℤ ndy ≡ dy *ℤ dy =
+        ap (λ k. k *ℤ k) (sub_zero_left dy) ∙ neg_ℤ-*ℤ dy (neg_ℤ dy) ∙ ap neg_ℤ (*ℤ-neg_ℤ dy dy) ∙ neg_ℤ-neg_ℤ (dy *ℤ dy) in
+    let d00 : dot3 c0 c0 ≡ r *ℤ r =
+        ap ((dx *ℤ dx +ℤ dy *ℤ dy) +ℤ◌) (zero-*ℤ (pos 0)) ∙ +ℤ-zero (dx *ℤ dx +ℤ dy *ℤ dy) ∙ sq in
+    let d11 : dot3 c1 c1 ≡ r *ℤ r =
+        ap ((ndy *ℤ ndy +ℤ dx *ℤ dx) +ℤ◌) (zero-*ℤ (pos 0))
+        ∙ +ℤ-zero (ndy *ℤ ndy +ℤ dx *ℤ dx)
+        ∙ combine ndy_sq refl ∙ +ℤ_comm (dy *ℤ dy) (dx *ℤ dx) ∙ sq in
+    let d22 : dot3 c2 c2 ≡ r *ℤ r =
+        ap (◌+ℤ (r *ℤ r)) (combine (zero-*ℤ (pos 0)) (zero-*ℤ (pos 0)) ∙ zero-+ℤ (pos 0)) ∙ zero-+ℤ (r *ℤ r) in
+    let d01 : dot3 c0 c1 ≡ pos 0 =
+        let t0 : dx *ℤ ndy ≡ neg_ℤ (dx *ℤ dy) = ap (dx *ℤ◌) (sub_zero_left dy) ∙ *ℤ-neg_ℤ dx dy in
+        let t1 : dy *ℤ dx ≡ dx *ℤ dy = *ℤ_comm dy dx in
+        combine (combine t0 t1 ∙ +ℤ_comm (neg_ℤ (dx *ℤ dy)) (dx *ℤ dy) ∙ -ℤ_self (dx *ℤ dy)) (zero-*ℤ (pos 0))
+        ∙ zero-+ℤ (pos 0) in
+    let d02 : dot3 c0 c2 ≡ pos 0 =
+        combine (combine (*ℤ-zero dx) (*ℤ-zero dy) ∙ zero-+ℤ (pos 0)) (zero-*ℤ r) ∙ zero-+ℤ (pos 0) in
+    let d12 : dot3 c1 c2 ≡ pos 0 =
+        combine (combine (*ℤ-zero ndy) (*ℤ-zero dx) ∙ zero-+ℤ (pos 0)) (zero-*ℤ r) ∙ zero-+ℤ (pos 0) in
+    let orth : Orthogonal m r = (d00, d11, d22, d01, d02, d12) in
+    let c01 : cross3 c0 c1 ≡ scale3 r c2 =
+        let z0 : dy *ℤ pos 0 -ℤ pos 0 *ℤ dx ≡ r *ℤ pos 0 =
+            sub_combine (*ℤ-zero dy) (zero-*ℤ dx) ∙ -ℤ_self (pos 0) ∙ sym (*ℤ-zero r) in
+        let z1 : pos 0 *ℤ ndy -ℤ dx *ℤ pos 0 ≡ r *ℤ pos 0 =
+            sub_combine (zero-*ℤ ndy) (*ℤ-zero dx) ∙ -ℤ_self (pos 0) ∙ sym (*ℤ-zero r) in
+        let z2 : dx *ℤ dx -ℤ dy *ℤ ndy ≡ r *ℤ r =
+            ap (dx *ℤ dx -ℤ◌) (ap (dy *ℤ◌) (sub_zero_left dy) ∙ *ℤ-neg_ℤ dy dy)
+            ∙ ap (dx *ℤ dx +ℤ◌) (neg_ℤ-neg_ℤ (dy *ℤ dy)) ∙ sq in
+        vec3_eq z0 z1 z2 in
+    let c12 : cross3 c1 c2 ≡ scale3 r c0 =
+        let z0 : dx *ℤ r -ℤ pos 0 *ℤ pos 0 ≡ r *ℤ dx =
+            sub_combine (*ℤ_comm dx r) (zero-*ℤ (pos 0)) ∙ +ℤ-zero (r *ℤ dx) in
+        let z1 : pos 0 *ℤ pos 0 -ℤ ndy *ℤ r ≡ r *ℤ dy =
+            sub_combine (zero-*ℤ (pos 0)) (ap (◌*ℤ r) (sub_zero_left dy) ∙ neg_ℤ-*ℤ dy r)
+            ∙ zero-+ℤ (neg_ℤ (neg_ℤ (dy *ℤ r))) ∙ neg_ℤ-neg_ℤ (dy *ℤ r) ∙ *ℤ_comm dy r in
+        let z2 : ndy *ℤ pos 0 -ℤ dx *ℤ pos 0 ≡ r *ℤ pos 0 =
+            sub_combine (*ℤ-zero ndy) (*ℤ-zero dx) ∙ -ℤ_self (pos 0) ∙ sym (*ℤ-zero r) in
+        vec3_eq z0 z1 z2 in
+    let c20 : cross3 c2 c0 ≡ scale3 r c1 =
+        let z0 : pos 0 *ℤ pos 0 -ℤ r *ℤ dy ≡ r *ℤ ndy =
+            ap (◌-ℤ (r *ℤ dy)) (zero-*ℤ (pos 0)) ∙ zero-+ℤ (neg_ℤ (r *ℤ dy))
+            ∙ sym (*ℤ-neg_ℤ r dy) ∙ ap (r *ℤ◌) (sym (sub_zero_left dy)) in
+        let z1 : r *ℤ dx -ℤ pos 0 *ℤ pos 0 ≡ r *ℤ dx =
+            ap ((r *ℤ dx) -ℤ◌) (zero-*ℤ (pos 0)) ∙ +ℤ-zero (r *ℤ dx) in
+        let z2 : pos 0 *ℤ dy -ℤ pos 0 *ℤ dx ≡ r *ℤ pos 0 =
+            sub_combine (zero-*ℤ dy) (zero-*ℤ dx) ∙ -ℤ_self (pos 0) ∙ sym (*ℤ-zero r) in
+        vec3_eq z0 z1 z2 in
+    let rhc : RightHandedCross m r = (c01, c12, c20) in
+    (orth, rhc, (pr, det_from_cross m r orth rhc))
+
+pub build_basis_2d-prove-2 {𝓁} : needs.build_basis_2d-prove-2-goal {𝓁}
+build_basis_2d-prove-2 p =
+    let ndy = p.neg_i128-ndy.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let exx = p.norm_sq_u128-xx.ensures.sound p.in-Some-norm_sq_u128.field-0 p.in-Some-norm_sq_u128.is in
+    let sq : p.args.dx *ℤ p.args.dx +ℤ p.args.dy *ℤ p.args.dy ≡ p.ri.result *ℤ p.ri.result =
+        grind (integers, exx, zero-*ℤ, +ℤ-zero) in
+    let pr : pos 0 <ℤ p.ri.result = grind integers in
+    let vf = basis2d_valid pr sq in
+    grind (vf, ndy, p.from_cols-m.ensures.value)
+
+pub build_basis_2d-returns-clause-rational {𝓁} : needs.build_basis_2d-returns-clause-rational-goal {𝓁}
+build_basis_2d-returns-clause-rational p f eq =
+    let ndy = p.neg_i128-ndy.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let exx = p.norm_sq_u128-xx.ensures.sound p.in-Some-norm_sq_u128.field-0 p.in-Some-norm_sq_u128.is in
+    let em = p.from_cols-m.ensures.value in
+    let red = p.reduce_frame-mr.ensures.value in
+    (p.ri.result, p.reduce_frame-mr.result.2,
+     grind integers, red.0,
+     grind (integers, exx, zero-*ℤ, +ℤ-zero),
+     grind (ndy, em, red.1, eq),
+     grind (red.2, eq),
+     grind (red.3, eq))
+
+-- 5. align_frame
+pub align_frame-prove {𝓁} : needs.align_frame-prove-goal {𝓁}
+align_frame-prove p =
+    let kr = p.align_factors-kr.result.0 in
+    let pk : pos 0 <ℤ kr = p.align_factors-kr.ensures.value.0 in
+    let vf = scale_valid p.args.rot p.args.dr kr p.in_ok-ct.field-0 p.requires.0 pk in
+    let ed = p.mul_i128-denom.ensures.sound p.in_ok-denom.field-0 p.in_ok-denom.is in
+    let ec0 = p.scale3_i128-c0.ensures.sound p.in_ok-c0.field-0 p.in_ok-c0.is in
+    let ec1 = p.scale3_i128-c1.ensures.sound p.in_ok-c1.field-0 p.in_ok-c1.is in
+    let ec2 = p.scale3_i128-c2.ensures.sound p.in_ok-c2.field-0 p.in_ok-c2.is in
+    let em = p.from_cols-m.ensures.value in
+    let dk : p.in_ok-denom.field-0 ≡ kr *ℤ p.args.dr = ed ∙ *ℤ_comm p.args.dr kr in
+    grind (vf, dk, ec0, ec1, ec2, em)
+
+pub align_frame-prove-2 {𝓁} : needs.align_frame-prove-2-goal {𝓁}
+align_frame-prove-2 p =
+    let kr = p.align_factors-kr.result.0 in
+    let kt = p.align_factors-kr.result.1 in
+    let eq_d : p.args.dr *ℤ kr ≡ p.args.st *ℤ kt = p.align_factors-kr.ensures.value.2 in
+    let ed : p.in_ok-denom.field-0 ≡ p.args.dr *ℤ kr = p.mul_i128-denom.ensures.sound p.in_ok-denom.field-0 p.in_ok-denom.is in
+    let ect = p.scale3_i128-ct.ensures.sound p.in_ok-ct.field-0 p.in_ok-ct.is in
+    let em = p.from_cols-m.ensures.value in
+    let comp : (o : ℤ) → (kt *ℤ o) *ℤ p.args.st ≡ o *ℤ p.in_ok-denom.field-0 =
+        λ o.
+          *ℤ_comm (kt *ℤ o) p.args.st
+          ∙ sym (*ℤ_assoc p.args.st kt o)
+          ∙ ap (◌*ℤ o) (sym eq_d ∙ sym ed)
+          ∙ *ℤ_comm p.in_ok-denom.field-0 o in
+    (p.requires.1,
+     grind (em, ect, comp p.args.origin.0),
+     grind (em, ect, comp p.args.origin.1),
+     grind (em, ect, comp p.args.origin.2))
+
+pub align_frame-returns-clause-sound {𝓁} : needs.align_frame-returns-clause-sound-goal {𝓁}
+align_frame-returns-clause-sound p res eq =
+    let af = p.align_factors-kr.ensures.value in
+    let ed = p.mul_i128-denom.ensures.sound p.in_ok-denom.field-0 p.in_ok-denom.is in
+    let ec0 = p.scale3_i128-c0.ensures.sound p.in_ok-c0.field-0 p.in_ok-c0.is in
+    let ec1 = p.scale3_i128-c1.ensures.sound p.in_ok-c1.field-0 p.in_ok-c1.is in
+    let ec2 = p.scale3_i128-c2.ensures.sound p.in_ok-c2.field-0 p.in_ok-c2.is in
+    let ect = p.scale3_i128-ct.ensures.sound p.in_ok-ct.field-0 p.in_ok-ct.is in
+    let em = p.from_cols-m.ensures.value in
+    (p.align_factors-kr.result.0, p.align_factors-kr.result.1,
+     af.0, af.1, af.2,
+     grind (ed, eq),
+     grind (ec0, ec1, ec2, ect, em, eq),
+     grind (p.prove, eq),
+     grind (p.prove-2, eq))
+
+-- 6. try_compose_small & multiply_frames
+pub try_compose_small-returns-clause-sound {𝓁} : needs.try_compose_small-returns-clause-sound-goal {𝓁}
+try_compose_small-returns-clause-sound p out eq =
+    let ex = p.row_i32-x.ensures.sound p.in_ok-x.field-0 p.in_ok-x.is in
+    let ey = p.row_i32-y.ensures.sound p.in_ok-y.field-0 p.in_ok-y.is in
+    let ez = p.row_i32-z.ensures.sound p.in_ok-z.field-0 p.in_ok-z.is in
+    let ea = p.row_i64-a.ensures.sound p.in_ok-a.field-0 p.in_ok-a.is in
+    let eb = p.row_i64-b.ensures.sound p.in_ok-b.field-0 p.in_ok-b.is in
+    let ed = p.row_i64-d.ensures.sound p.in_ok-d.field-0 p.in_ok-d.is in
+    let ew = p.fits_i64-wi.ensures.sound p.in_ok-wi.field-0 p.in_ok-wi.is in
+    grind (ex, ey, ez, ea, eb, ed, ew, p.chain.ensures.entries)
+
+pub multiply_frames-prove {𝓁} : needs.multiply_frames-prove-goal {𝓁}
+multiply_frames-prove p =
+    let vf = compose_valid p.args.parent.0 p.args.child.0 p.args.parent.1 p.args.child.1 p.requires.0 p.requires.1 in
+    let ed = p.mul_i128-denom.ensures.sound p.in_ok-denom.field-0 p.in_ok-denom.is in
+    elim p.match-try_compose_small.branch [
+      | inl w ↦
+          let em = p.try_compose_small.ensures.sound w.in-Some.field-0 w.in-Some.is in
+          grind (vf, ed, em)
+      | inr w ↦
+          let em = w.product_i128-mat.ensures.sound w.in_ok-mat.field-0 w.in_ok-mat.is in
+          grind (vf, ed, em)
+    ]
+
+-- 7. compose_steps
+pub compose_steps-compose-init {𝓁} : needs.compose_steps-compose-init-goal {𝓁}
+compose_steps-compose-init p =
+    (omega, identity_valid,
+     (pos 1, grind integers,
+      λ v. subst (λ q. ScaledAction p.args.steps.now v 0 q) (sym (identity_image v)) start),
+     λ _. (refl, refl))
+
+pub compose_steps-multiply_frames-raw_m-requires {𝓁} : needs.compose_steps-multiply_frames-raw_m-requires-goal {𝓁}
+compose_steps-multiply_frames-raw_m-requires p =
+    (p.requires p.compose.i grind p.element-steps.value p.element-steps.is, p.compose.invariant.1)
+
+pub compose_steps-compose-preserved {𝓁} : needs.compose_steps-compose-preserved-goal {𝓁}
+compose_steps-compose-preserved p =
+    let f = p.element-steps.value in
+    let m = p.compose.acc_m in
+    let d = p.compose.acc_d in
+    let raw = p.in_ok-raw_m.field-0 in
+    let mul_ok = p.multiply_frames-raw_m.ensures.sound raw p.in_ok-raw_m.is in
+    let red_ok = p.reduce_frame-red_m.ensures.value in
+    let red_m = p.reduce_frame-red_m.result.0 in
+    let red_d = p.reduce_frame-red_m.result.1 in
+    let g_step = p.reduce_frame-red_m.result.2 in
+    let prev_acts = p.compose.invariant.2 in
+    let g_old = prev_acts.0 in
+    let pg_old = prev_acts.1 in
+    let g_new = g_old *ℤ g_step in
+    let pg_new = pos_mul_pos g_old g_step pg_old red_ok.0 in
+    let act_step : (v : Vector) →
+        ScaledAction p.args.steps.now v (p.compose.i + 1)
+          (scale_vec g_new (image red_m.0 red_m.1 red_m.2 red_d v)) =
+        λ v.
+          let prev = prev_acts.2 v in
+          let moved = move p.compose.i (scale_vec g_old (image m.0 m.1 m.2 d v)) f prev p.element-steps.is in
+          let eq1 : step_image f (scale_vec g_old (image m.0 m.1 m.2 d v))
+                  ≡ scale_vec g_old (step_image f (image m.0 m.1 m.2 d v)) =
+              image_scale_vec f g_old (image m.0 m.1 m.2 d v) in
+          let eq2 : step_image f (image m.0 m.1 m.2 d v)
+                  ≡ image raw.0.0 raw.0.1 raw.0.2 raw.1 v =
+              sym (product_image f.0 m f.1 d v)
+              ∙ (λ t. image (sym mul_ok.0 t).0 (sym mul_ok.0 t).1 (sym mul_ok.0 t).2 (sym mul_ok.1 t) v) in
+          let eq3 : image raw.0.0 raw.0.1 raw.0.2 raw.1 v
+                  ≡ scale_vec g_step (image red_m.0 red_m.1 red_m.2 red_d v) =
+              (λ t. image (red_ok.1 t).0 (red_ok.1 t).1 (red_ok.1 t).2 (red_ok.2 t) v)
+              ∙ image_scale_mat g_step red_m red_d v in
+          let total_eq = eq1 ∙ ap (scale_vec g_old) (eq2 ∙ eq3) ∙ scale_vec_assoc g_old g_step (image red_m.0 red_m.1 red_m.2 red_d v) in
+          rw (sym total_eq) moved in
+    let count : p.i.result ≡ p.compose.i + 1 = grind in
+    let id_step : IdentitySteps p.args.steps.now (length p.args.steps.now) →
+        (red_m ≡ identity) × (red_d ≡ pos 1) =
+        λ ids.
+          let prev_id = p.compose.invariant.3 ids in
+          let f_id : f ≡ (identity, pos 1) = grind only (ids p.compose.i grind, p.element-steps.is) in
+          let mul_id = p.multiply_frames-raw_m.ensures.id_id f_id (grind only (prev_id)) in
+          let raw_id : raw ≡ (identity, pos 1) = grind only (mul_id, p.in_ok-raw_m.is) in
+          p.reduce_frame-red_m.ensures.id_kept (ap (λ x. x.0) raw_id) (ap (λ x. x.1) raw_id) in
+    (grind, red_ok.3, rw count (g_new, pg_new, act_step), id_step)
+
+-- 8. Decimal parsing: run_digits, parse_exponent, strip_zeros, scale_component, align_point, align_dir_3d
+pub run_digits-digits-init {𝓁} : needs.run_digits-digits-init-goal {𝓁}
+run_digits-digits-init p = (omega, p.requires.0, p.requires.1, begin)
+
+pub run_digits-digits-preserved {𝓁} : needs.run_digits-digits-preserved-goal {𝓁}
+run_digits-digits-preserved p =
+    let a = p.digits in
+    let b = p.element-bytes in
+    let step = append a.i a.n b.value a.invariant.3 b.is grind in
+    (omega, grind, grind, grind step)
+
+len_drop : {A : Type 0} (n : ℕ) (xs : List A) → length (drop n xs) ≡ length xs - n
+len_drop zero xs = omega
+len_drop (suc n) [] = omega
+len_drop (suc n) (_ ∷ xs) = omega (len_drop n xs)
+
+pub parse_exponent-exp-init {𝓁} : needs.parse_exponent-exp-init-goal {𝓁}
+parse_exponent-exp-init p =
+    let bnd = p.parse_sign-s_off.ensures.bound in
+    let sp_len : length p.split_at.result.1.now ≡ length (drop (p.args.start + 1) p.args.bytes.now) =
+        ap length p.split_at.ensures.rest in
+    let ld = len_drop (p.args.start + 1) p.args.bytes.now in
+    (omega, omega only (bnd, sp_len, ld, p.begin.is, p.requires, p.if-start-len.is, p.len.ensures.value), omega, begin)
+
+pub parse_exponent-exp-preserved {𝓁} : needs.parse_exponent-exp-preserved-goal {𝓁}
+parse_exponent-exp-preserved p =
+    let a = p.exp in
+    let b = p.element-bytes-2 in
+    let step = append a.i a.mag b.value a.invariant.3 b.is grind in
+    (omega, grind, grind, grind step)
+
+pub parse_exponent-returns-clause-sound {𝓁} : needs.parse_exponent-returns-clause-sound-goal {𝓁}
+parse_exponent-returns-clause-sound p e eq =
+    (inr (p.parse_sign-s_off.result.0, p.exp.mag, p.parse_sign-s_off.result.1,
+          omega, grind, grind (p.parse_sign-s_off.ensures.value),
+          grind, grind (p.exp.invariant.3), p.exp.invariant.2, grind (integers, eq)),
+     grind (integers, eq), grind (integers, eq))
+
+strip_pow_step : (r0 r k : ℕ) → 0 < r → r % 10 ≡ 0 → r0 ≡ r * 10 ^ k →
+    r0 ≡ (r / 10) * 10 ^ (k + 1)
+strip_pow_step r0 r k pos_r rem0 eq =
+    let r_split : r ≡ (r / 10) * 10 =
+        let dm = div-add-mod r 10 in
+        omega only (dm, rem0) ∙ mul_comm 10 (r / 10) in
+    let p_step : 10 ^ (k + 1) ≡ 10 * 10 ^ k =
+        ap (λ it. 10 ^ it) (let s : k + 1 ≡ suc k = omega in s) ∙ pow-suc 10 k ∙ mul_comm (10 ^ k) 10 in
+    eq
+    ∙ ap (◌* 10 ^ k) r_split
+    ∙ mul_assoc (r / 10) 10 (10 ^ k)
+    ∙ ap ((r / 10) *◌) (sym p_step)
+
+pub strip_zeros-strip-preserved {𝓁} : needs.strip_zeros-strip-preserved-goal {𝓁}
+strip_zeros-strip-preserved p =
+    let inv = p.strip.invariant in
+    let k = inv.4.0 in
+    let rem0 : p.strip.raw % 10 ≡ 0 = p.if-raw-eq0-then-raw-gt0.is in
+    let pos_new : 0 < p.raw.result =
+        let dm = div-add-mod p.strip.raw 10 in
+        omega only (dm, inv.0, rem0, p.raw.is) in
+    let pow_new = strip_pow_step p.args.raw p.strip.raw k inv.0 rem0 inv.4.2 in
+    let exp_new : p.exp.result ≡ p.args.exp +ℤ pos (k + 1) =
+        grind (integers, inv.4.1, p.exp.is, +ℤ_assoc) in
+    (pos_new, grind, grind integers, grind integers, (k + 1, exp_new, grind only (pow_new, p.raw.is)))
+
+pub scale_component-returns-clause-sound {𝓁} : needs.scale_component-returns-clause-sound-goal {𝓁}
+scale_component-returns-clause-sound p out eq =
+    let fp = p.pow10_i128-factor.ensures.sound p.in_ok-factor.field-0 p.in_ok-factor.is in
+    let mp = p.mul_i128.ensures.sound out eq in
+    inr (p.shift.result, grind integers, fp.2, grind (fp.1, mp))
+
+pub align_point-returns-clause-sound {𝓁} : needs.align_point-returns-clause-sound-goal {𝓁}
+align_point-returns-clause-sound p v s eq =
+    let ps = p.pow10_i128-scale.ensures.sound p.in_ok-scale.field-0 p.in_ok-scale.is in
+    let sx = p.scale_component-x.ensures.sound p.in_ok-x.field-0 p.in_ok-x.is in
+    let sy = p.scale_component-y.ensures.sound p.in_ok-y.field-0 p.in_ok-y.is in
+    let sz = p.scale_component-z.ensures.sound p.in_ok-z.field-0 p.in_ok-z.is in
+    (p.min_exp_point-base.result, p.scale_exp.result,
+     grind integers, ps.2, grind (ps.1, eq), grind (ps.0, eq),
+     grind (sx, eq), grind (sy, eq), grind (sz, eq))
+
+pub align_dir_3d-returns-clause-sound {𝓁} : needs.align_dir_3d-returns-clause-sound-goal {𝓁}
+align_dir_3d-returns-clause-sound p v eq =
+    let base = p.in-Some.field-0 in
+    let sx = p.scale_component-x.ensures.sound p.in-Some-scale_component.field-0 p.in-Some-scale_component.is in
+    let sy = p.scale_component-y.ensures.sound p.in-Some-scale_component-2.field-0 p.in-Some-scale_component-2.is in
+    let sz = p.scale_component-z.ensures.sound p.in-Some-scale_component-3.field-0 p.in-Some-scale_component-3.is in
+    let red = p.reduce_vec3-red.ensures.value in
+    (base,
+     (p.in-Some-scale_component.field-0, p.in-Some-scale_component-2.field-0, p.in-Some-scale_component-3.field-0),
+     p.reduce_vec3-red.result.1, red.0,
+     sx, sy, sz, grind (red.1, eq))
+
+-- 9. Row lookup & Ref parsing
+pub find_row_sorted-bsearch-preserved {𝓁} : needs.find_row_sorted-bsearch-preserved-goal {𝓁}
+find_row_sorted-bsearch-preserved p =
+    let inv = p.bsearch.invariant in
+    let keep : SortedRows p.args.rows.now (length p.args.rows.now) →
+        (k : ℕ) (rk : Row) → RowAt p.args.rows.now p.args.id k rk →
+        (p.if-cur-id-2.lo ≤ k) × (k < p.if-cur-id-2.hi) =
+        λ sorted k rk at_k.
+          let bounds = inv.2 sorted k rk at_k in
+          elim p.if-cur-id-2.branch [
+            | inl lt ↦
+                let cases : (k < p.mid.result) ⊎ (k ≡ p.mid.result) ⊎ (p.mid.result < k) = omega in
+                elim cases [
+                  | inl before ↦
+                      let ord = sorted k p.mid.result rk p.element-rows.value before omega at_k.1 p.element-rows.is in
+                      absurd omega
+                  | inr (inl same) ↦ absurd (grind only (same, at_k.1, at_k.2, p.element-rows.is, p.if-cur-id.is))
+                  | inr (inr after) ↦ (grind, grind)
+                ]
+            | inr ge ↦
+                let cases : (k < p.mid.result) ⊎ (k ≡ p.mid.result) ⊎ (p.mid.result < k) = omega in
+                elim cases [
+                  | inl before ↦ (grind, grind)
+                  | inr (inl same) ↦ absurd (grind only (same, at_k.1, at_k.2, p.element-rows.is, p.if-cur-id.is))
+                  | inr (inr after) ↦
+                      let ord = sorted p.mid.result k p.element-rows.value rk after at_k.0 p.element-rows.is at_k.1 in
+                      absurd omega
+                ]
+          ] in
+    (grind, grind, keep)
+
+pub lookup_row-returns-clause-complete {𝓁} : needs.lookup_row-returns-clause-complete-goal {𝓁}
+lookup_row-returns-clause-complete p hs hu k rk at_k =
+    let found = p.find_row-idx.ensures.sound p.in_ok-idx.field-0 p.in_ok-idx.is in
+    let idx_eq = hu p.in_ok-idx.field-0 k found.0 rk found.1.1 at_k.1 (found.1.2 ∙ sym at_k.2) in
+    let r_eq : p.element-rows.value ≡ rk = grind only (idx_eq, p.element-rows.is, at_k.1) in
+    ap Some r_eq
+
+pub parse_ref-returns-in_err-id-clause-complete {𝓁} : needs.parse_ref-returns-in_err-id-clause-complete-goal {𝓁}
+parse_ref-returns-in_err-id-clause-complete p id rt =
+    let no_num = p.number-id.ensures.refused p.in_err-id.is in
+    absurd (no_number_clash no_num rt.2 omega rt.3 (inl refl))
+
+pub parse_ref-returns-then-end-len-clause-complete {𝓁} : needs.parse_ref-returns-then-end-len-clause-complete-goal {𝓁}
+parse_ref-returns-then-end-len-clause-complete p id rt =
+    let num = p.number-id.ensures.value p.in_ok-id.field-0.0 p.in_ok-id.field-0.1 p.in_ok-id.is in
+    let max = p.number-id.ensures.maximal p.in_ok-id.field-0.0 p.in_ok-id.field-0.1 p.in_ok-id.is in
+    let u = digits_unique num.2 rt.2 max (inl refl) in
+    absurd (grind only (u.0, p.if-end-len.is, p.len-2.ensures.value))
+
+pub parse_ref-returns-clause-complete {𝓁} : needs.parse_ref-returns-clause-complete-goal {𝓁}
+parse_ref-returns-clause-complete p id rt =
+    let num = p.number-id.ensures.value p.in_ok-id.field-0.0 p.in_ok-id.field-0.1 p.in_ok-id.is in
+    let max = p.number-id.ensures.maximal p.in_ok-id.field-0.0 p.in_ok-id.field-0.1 p.in_ok-id.is in
+    let u = digits_unique num.2 rt.2 max (inl refl) in
+    ap Some u.1
+
+-- 10. STEP entity readers: read_point, read_direction, eval_axis_placement, read_local_placement
+pub read_point-returns-clause-sound {𝓁} : needs.read_point-returns-clause-sound-goal {𝓁}
+read_point-returns-clause-sound p v s eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same.ensures.value (grind only (p.if-not-same.is)) in
+    let fs_outer = p.split-outer.ensures.sound p.in-Some-split.field-0 p.in-Some-split.is in
+    let sp_l = p.slice_span-list_tok.ensures.sound p.in-Some-slice_span.field-0 p.in-Some-slice_span.is in
+    let fs_coords = p.split-coords.ensures.sound p.in-Some-split-2.field-0 p.in-Some-split-2.is in
+    let sp0 = p.slice_span-s0.ensures.sound p.in-Some-slice_span-2.field-0 p.in-Some-slice_span-2.is in
+    let sp1 = p.slice_span-s1.ensures.sound p.in-Some-slice_span-3.field-0 p.in-Some-slice_span-3.is in
+    let dec0 = p.parse_decimal-d0.ensures.sound p.in-Some-parse_decimal.field-0.0 p.in-Some-parse_decimal.field-0.1 p.in-Some-parse_decimal.is in
+    let dec1 = p.parse_decimal-d1.ensures.sound p.in-Some-parse_decimal-2.field-0.0 p.in-Some-parse_decimal-2.field-0.1 p.in-Some-parse_decimal-2.is in
+    let al = p.align_point-aligned.ensures.sound p.in-Some-align_point.field-0.0 p.in-Some-align_point.field-0.1 p.in-Some-align_point.is in
+    let third : ((p.args.expected_dim ≡ 3) × (sp2 : ℕ × ℕ) × (t2 : List ℕ) ×
+                 (get_elem? p.in-Some-split-2.field-0 2 ≡ Some sp2) ×
+                 SpanSlice p.in-Some-slice_span.field-0.now sp2 t2 ×
+                 DecimalVal t2 p.if-expected_dim-eq3.d2.0 p.if-expected_dim-eq3.d2.1)
+                ⊎ ((p.args.expected_dim ≡ 2) × (p.if-expected_dim-eq3.d2 ≡ (pos 0, pos 0))) =
+        elim p.if-expected_dim-eq3.branch [
+          | inl is3 ↦
+              let sp2 = is3.slice_span-s2.ensures.sound is3.in-Some-slice_span-4.field-0 is3.in-Some-slice_span-4.is in
+              let dec2 = is3.parse_decimal-v2.ensures.sound is3.in-Some-parse_decimal-3.field-0.0 is3.in-Some-parse_decimal-3.field-0.1 is3.in-Some-parse_decimal-3.is in
+              inl (is3.if-expected_dim-eq3.is, is3.element-value-4.value, is3.in-Some-slice_span-4.field-0.now,
+                   grind only (is3.element-value-4.is, is3.deref-then-expected_dim-eq3.ensures.value),
+                   sp2, grind only (dec2.0, is3.d2-is))
+          | inr not3 ↦ inr (omega, not3.d2-is)
+        ] in
+    (lr.0, p.in-Some.field-0, p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+     p.in-Some-slice_span.field-0.now, p.in-Some-slice_span-2.field-0.now, p.in-Some-slice_span-3.field-0.now,
+     p.in-Some-split.field-0, p.in-Some-split-2.field-0,
+     p.element-value.value, p.element-value-2.value, p.element-value-3.value,
+     p.in-Some-parse_decimal.field-0, p.in-Some-parse_decimal-2.field-0, p.if-expected_dim-eq3.d2,
+     lr.1, rs, kw_ok, fs_outer, grind,
+     grind only (p.element-value.is, p.deref.ensures.value), sp_l,
+     fs_coords, grind,
+     grind only (p.element-value-2.is, p.deref-2.ensures.value), sp0, dec0.0,
+     grind only (p.element-value-3.is, p.deref-3.ensures.value), sp1, dec1.0, third, grind (al, eq))
+
+pub read_direction-returns-clause-sound {𝓁} : needs.read_direction-returns-clause-sound-goal {𝓁}
+read_direction-returns-clause-sound p v eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same.ensures.value (grind only (p.if-not-same.is)) in
+    let fs_outer = p.split-outer.ensures.sound p.in-Some-split.field-0 p.in-Some-split.is in
+    let sp_l = p.slice_span-list_tok.ensures.sound p.in-Some-slice_span.field-0 p.in-Some-slice_span.is in
+    let fs_ratios = p.split-ratios.ensures.sound p.in-Some-split-2.field-0 p.in-Some-split-2.is in
+    let sp0 = p.slice_span-s0.ensures.sound p.in-Some-slice_span-2.field-0 p.in-Some-slice_span-2.is in
+    let sp1 = p.slice_span-s1.ensures.sound p.in-Some-slice_span-3.field-0 p.in-Some-slice_span-3.is in
+    let dec0 = p.parse_decimal-d0.ensures.sound p.in-Some-parse_decimal.field-0.0 p.in-Some-parse_decimal.field-0.1 p.in-Some-parse_decimal.is in
+    let dec1 = p.parse_decimal-d1.ensures.sound p.in-Some-parse_decimal-2.field-0.0 p.in-Some-parse_decimal-2.field-0.1 p.in-Some-parse_decimal-2.is in
+    let al = p.align_dir_3d.ensures.sound v eq in
+    let third : ((p.args.expected_dim ≡ 3) × (sp2 : ℕ × ℕ) × (t2 : List ℕ) ×
+                 (get_elem? p.in-Some-split-2.field-0 2 ≡ Some sp2) ×
+                 SpanSlice p.in-Some-slice_span.field-0.now sp2 t2 ×
+                 DecimalVal t2 p.if-expected_dim-eq3.d2.0 p.if-expected_dim-eq3.d2.1)
+                ⊎ ((p.args.expected_dim ≡ 2) × (p.if-expected_dim-eq3.d2 ≡ (pos 0, pos 0))) =
+        elim p.if-expected_dim-eq3.branch [
+          | inl is3 ↦
+              let sp2 = is3.slice_span-s2.ensures.sound is3.in-Some-slice_span-4.field-0 is3.in-Some-slice_span-4.is in
+              let dec2 = is3.parse_decimal-v2.ensures.sound is3.in-Some-parse_decimal-3.field-0.0 is3.in-Some-parse_decimal-3.field-0.1 is3.in-Some-parse_decimal-3.is in
+              inl (is3.if-expected_dim-eq3.is, is3.element-value-4.value, is3.in-Some-slice_span-4.field-0.now,
+                   grind only (is3.element-value-4.is, is3.deref-then-expected_dim-eq3.ensures.value),
+                   sp2, grind only (dec2.0, is3.d2-is))
+          | inr not3 ↦ inr (omega, not3.d2-is)
+        ] in
+    (lr.0, p.in-Some.field-0, p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+     p.in-Some-slice_span.field-0.now, p.in-Some-slice_span-2.field-0.now, p.in-Some-slice_span-3.field-0.now,
+     p.in-Some-split.field-0, p.in-Some-split-2.field-0,
+     p.element-value.value, p.element-value-2.value, p.element-value-3.value,
+     p.in-Some-parse_decimal.field-0, p.in-Some-parse_decimal-2.field-0, p.if-expected_dim-eq3.d2,
+     lr.1, rs, kw_ok, fs_outer, grind,
+     grind only (p.element-value.is, p.deref.ensures.value), sp_l,
+     fs_ratios, grind,
+     grind only (p.element-value-2.is, p.deref-2.ensures.value), sp0, dec0.0,
+     grind only (p.element-value-3.is, p.deref-3.ensures.value), sp1, dec1.0, third, al)
+
+pub eval_axis_placement-returns-in-Ok-clause-sound {𝓁} : needs.eval_axis_placement-returns-in-Ok-clause-sound-goal {𝓁}
+eval_axis_placement-returns-in-Ok-clause-sound p ev eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same.ensures.value p.if-same.is in
+    let fs_ok = p.split-fs.ensures.sound p.in-Some-split.field-0 p.in-Some-split.is in
+    let sp0 = p.slice_span-f0.ensures.sound p.in-Some-slice_span.field-0 p.in-Some-slice_span.is in
+    let sp1 = p.slice_span-f1.ensures.sound p.in-Some-slice_span-2.field-0 p.in-Some-slice_span-2.is in
+    let sp2 = p.slice_span-f2.ensures.sound p.in-Some-slice_span-3.field-0 p.in-Some-slice_span-3.is in
+    let ref0 = p.parse_ref-loc_id.ensures.sound p.in-Some-parse_ref.field-0 p.in-Some-parse_ref.is in
+    let opt1 = p.parse_opt_ref-axis_opt.ensures.sound p.in-Some-parse_opt_ref.field-0 p.in-Some-parse_opt_ref.is in
+    let opt2 = p.parse_opt_ref-ref_opt.ensures.sound p.in-Some-parse_opt_ref-2.field-0 p.in-Some-parse_opt_ref-2.is in
+    let pt = p.read_point-origin.ensures.sound p.in_ok-origin.field-0.0 p.in_ok-origin.field-0.1 p.in_ok-origin.is in
+    let zv = p.match-axis_opt.value-field-0 in
+    let rv = p.match-axis_opt.value-field-1 in
+    let dirs_ok :
+        ((p.in-Some-parse_opt_ref.field-0 ≡ None) × (p.in-Some-parse_opt_ref-2.field-0 ≡ None) ×
+         (zv ≡ (pos 0, pos 0, pos 1)) × (rv ≡ (pos 1, pos 0, pos 0)))
+        ⊎ ((aid rid : ℕ) × (p.in-Some-parse_opt_ref.field-0 ≡ Some aid) × (p.in-Some-parse_opt_ref-2.field-0 ≡ Some rid) ×
+           DirAt p.args.bytes.now p.args.rows.now aid 3 zv ×
+           DirAt p.args.bytes.now p.args.rows.now rid 3 rv) =
+        elim p.match-axis_opt.branch [
+          | inl both_some ↦
+              let dz = both_some.read_direction-zv.ensures.sound both_some.in_ok-zv.field-0 both_some.in_ok-zv.is in
+              let dr = both_some.read_direction-rv.ensures.sound both_some.in_ok-rv.field-0 both_some.in_ok-rv.is in
+              inr (both_some.in-Some-axis_opt.field-0, both_some.in-Some-ref_opt.field-0,
+                   both_some.in-Some-axis_opt.is, both_some.in-Some-ref_opt.is,
+                   grind only (dz, both_some.value-field-0-is), grind only (dr, both_some.value-field-1-is))
+          | inr both_none ↦
+              inl (both_none.in-None-axis_opt.is,
+                   grind only (both_none.in-None-axis_opt.is, p.is_some.ensures.value, p.is_some-then-same.ensures.value, p.if-is_some-is_some.is),
+                   both_none.value-field-0-is, both_none.value-field-1-is)
+        ] in
+    let ax_in : Axis3DInputs p.args.bytes.now p.args.rows.now p.args.axis_id
+        p.in_ok-origin.field-0.0 p.in_ok-origin.field-0.1 zv rv =
+        (lr.0, p.in-Some-parse_ref.field-0, p.in-Some.field-0,
+         p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+         p.in-Some-slice_span.field-0.now, p.in-Some-slice_span-2.field-0.now, p.in-Some-slice_span-3.field-0.now,
+         p.in-Some-split.field-0, p.element-value.value, p.element-value-2.value, p.element-value-3.value,
+         p.in-Some-parse_opt_ref.field-0, p.in-Some-parse_opt_ref-2.field-0,
+         lr.1, rs, kw_ok, fs_ok, grind,
+         grind only (p.element-value.is, p.deref.ensures.value), sp0, ref0,
+         grind only (p.element-value-2.is, p.deref-then-same.ensures.value), sp1, opt1,
+         grind only (p.element-value-3.is, p.deref-then-same-2.ensures.value), sp2, opt2,
+         pt, dirs_ok) in
+    let b3 = p.build_basis_3d.ensures.rational p.in-Ok.field-0
+        (p.in_ok-build_basis_3d.is ∙ ap Ok p.in-Ok.is) in
+    let af = p.align_frame-frame.ensures.sound p.in-Some-align_frame.field-0 p.in-Some-align_frame.is in
+    (inr (grind only (eq)),
+     λ f eqf. inl (grind only (eq), p.in_ok-origin.field-0.0, zv, rv,
+                   p.in_ok-origin.field-0.1, p.in-Ok.field-0.1, p.in-Ok.field-0.0,
+                   ax_in, b3, grind only (af, eq, eqf)),
+     λ loc eql. absurd (grind only (eq, eql)))
+
+pub eval_axis_placement-returns-in-Err-clause-sound {𝓁} : needs.eval_axis_placement-returns-in-Err-clause-sound-goal {𝓁}
+eval_axis_placement-returns-in-Err-clause-sound p ev eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same.ensures.value p.if-same.is in
+    let fs_ok = p.split-fs.ensures.sound p.in-Some-split.field-0 p.in-Some-split.is in
+    let sp0 = p.slice_span-f0.ensures.sound p.in-Some-slice_span.field-0 p.in-Some-slice_span.is in
+    let sp1 = p.slice_span-f1.ensures.sound p.in-Some-slice_span-2.field-0 p.in-Some-slice_span-2.is in
+    let sp2 = p.slice_span-f2.ensures.sound p.in-Some-slice_span-3.field-0 p.in-Some-slice_span-3.is in
+    let ref0 = p.parse_ref-loc_id.ensures.sound p.in-Some-parse_ref.field-0 p.in-Some-parse_ref.is in
+    let opt1 = p.parse_opt_ref-axis_opt.ensures.sound p.in-Some-parse_opt_ref.field-0 p.in-Some-parse_opt_ref.is in
+    let opt2 = p.parse_opt_ref-ref_opt.ensures.sound p.in-Some-parse_opt_ref-2.field-0 p.in-Some-parse_opt_ref-2.is in
+    let pt = p.read_point-origin.ensures.sound p.in_ok-origin.field-0.0 p.in_ok-origin.field-0.1 p.in_ok-origin.is in
+    let zv = p.match-axis_opt.value-field-0 in
+    let rv = p.match-axis_opt.value-field-1 in
+    let dirs_ok :
+        ((p.in-Some-parse_opt_ref.field-0 ≡ None) × (p.in-Some-parse_opt_ref-2.field-0 ≡ None) ×
+         (zv ≡ (pos 0, pos 0, pos 1)) × (rv ≡ (pos 1, pos 0, pos 0)))
+        ⊎ ((aid rid : ℕ) × (p.in-Some-parse_opt_ref.field-0 ≡ Some aid) × (p.in-Some-parse_opt_ref-2.field-0 ≡ Some rid) ×
+           DirAt p.args.bytes.now p.args.rows.now aid 3 zv ×
+           DirAt p.args.bytes.now p.args.rows.now rid 3 rv) =
+        elim p.match-axis_opt.branch [
+          | inl both_some ↦
+              let dz = both_some.read_direction-zv.ensures.sound both_some.in_ok-zv.field-0 both_some.in_ok-zv.is in
+              let dr = both_some.read_direction-rv.ensures.sound both_some.in_ok-rv.field-0 both_some.in_ok-rv.is in
+              inr (both_some.in-Some-axis_opt.field-0, both_some.in-Some-ref_opt.field-0,
+                   both_some.in-Some-axis_opt.is, both_some.in-Some-ref_opt.is,
+                   grind only (dz, both_some.value-field-0-is), grind only (dr, both_some.value-field-1-is))
+          | inr both_none ↦
+              inl (both_none.in-None-axis_opt.is,
+                   grind only (both_none.in-None-axis_opt.is, p.is_some.ensures.value, p.is_some-then-same.ensures.value, p.if-is_some-is_some.is),
+                   both_none.value-field-0-is, both_none.value-field-1-is)
+        ] in
+    let ax_in : Axis3DInputs p.args.bytes.now p.args.rows.now p.args.axis_id
+        p.in_ok-origin.field-0.0 p.in_ok-origin.field-0.1 zv rv =
+        (lr.0, p.in-Some-parse_ref.field-0, p.in-Some.field-0,
+         p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+         p.in-Some-slice_span.field-0.now, p.in-Some-slice_span-2.field-0.now, p.in-Some-slice_span-3.field-0.now,
+         p.in-Some-split.field-0, p.element-value.value, p.element-value-2.value, p.element-value-3.value,
+         p.in-Some-parse_opt_ref.field-0, p.in-Some-parse_opt_ref-2.field-0,
+         lr.1, rs, kw_ok, fs_ok, grind,
+         grind only (p.element-value.is, p.deref.ensures.value), sp0, ref0,
+         grind only (p.element-value-2.is, p.deref-then-same.ensures.value), sp1, opt1,
+         grind only (p.element-value-3.is, p.deref-then-same-2.ensures.value), sp2, opt2,
+         pt, dirs_ok) in
+    let i3 = p.build_basis_3d.ensures.irrational
+        p.in-Err.field-0.0 p.in-Err.field-0.1 p.in-Err.field-0.2
+        p.in-Err.field-0.3 p.in-Err.field-0.4 p.in-Err.field-0.5
+        (p.in_ok-build_basis_3d.is ∙ ap Ok p.in-Err.is) in
+    (inr (grind only (eq)),
+     λ f eqf. absurd (grind only (eq, eqf)),
+     λ loc eql. inl (grind only (eq), zv, rv,
+                     grind only (ax_in, eq, eql), grind only (i3, eq, eql)))
+
+pub eval_axis_placement-returns-in-Ok-2-clause-sound {𝓁} : needs.eval_axis_placement-returns-in-Ok-2-clause-sound-goal {𝓁}
+eval_axis_placement-returns-in-Ok-2-clause-sound p ev eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same-2.ensures.value p.if-same-2.is in
+    let fs_ok = p.split-fs-then-same.ensures.sound p.in-Some-split-2.field-0 p.in-Some-split-2.is in
+    let sp0 = p.slice_span-f0-then-same.ensures.sound p.in-Some-slice_span-4.field-0 p.in-Some-slice_span-4.is in
+    let sp1 = p.slice_span-f1-then-same.ensures.sound p.in-Some-slice_span-5.field-0 p.in-Some-slice_span-5.is in
+    let ref0 = p.parse_ref-loc_id-then-same.ensures.sound p.in-Some-parse_ref-2.field-0 p.in-Some-parse_ref-2.is in
+    let opt1 = p.parse_opt_ref-ref_opt-then-same.ensures.sound p.in-Some-parse_opt_ref-3.field-0 p.in-Some-parse_opt_ref-3.is in
+    let pt = p.read_point-origin-then-same.ensures.sound p.in_ok-origin-2.field-0.0 p.in_ok-origin-2.field-0.1 p.in_ok-origin-2.is in
+    let dxv = p.match-ref_opt-then-same.value-field-0 in
+    let dyv = p.match-ref_opt-then-same.value-field-1 in
+    let dir_ok :
+        ((p.in-Some-parse_opt_ref-3.field-0 ≡ None) × (dxv ≡ pos 1) × (dyv ≡ pos 0))
+        ⊎ ((rid : ℕ) × (p.in-Some-parse_opt_ref-3.field-0 ≡ Some rid) × (v : Vec3) ×
+           DirAt p.args.bytes.now p.args.rows.now rid 2 v × (dxv ≡ v.0) × (dyv ≡ v.1)) =
+        elim p.match-ref_opt-then-same.branch [
+          | inl some_r ↦
+              let dr = some_r.read_direction-v.ensures.sound some_r.in_ok-v.field-0 some_r.in_ok-v.is in
+              inr (some_r.in-Some-ref_opt-2.field-0, some_r.in-Some-ref_opt-2.is, some_r.in_ok-v.field-0, dr, some_r.value-field-0-is, some_r.value-field-1-is)
+          | inr none_r ↦
+              inl (none_r.in-None-ref_opt-2.is, none_r.value-field-0-is, none_r.value-field-1-is)
+        ] in
+    let ax_in : Axis2DInputs p.args.bytes.now p.args.rows.now p.args.axis_id
+        p.in_ok-origin-2.field-0.0 p.in_ok-origin-2.field-0.1 dxv dyv =
+        (lr.0, p.in-Some-parse_ref-2.field-0, p.in-Some.field-0,
+         p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+         p.in-Some-slice_span-4.field-0.now, p.in-Some-slice_span-5.field-0.now,
+         p.in-Some-split-2.field-0, p.element-value.value, p.element-value-2.value,
+         p.in-Some-parse_opt_ref-3.field-0,
+         lr.1, rs, kw_ok, fs_ok, grind,
+         grind only (p.element-value.is, p.deref-then-same-3.ensures.value), sp0, ref0,
+         grind only (p.element-value-2.is, p.deref-then-same-4.ensures.value), sp1, opt1,
+         pt, dir_ok) in
+    let b2 = p.build_basis_2d.ensures.rational p.in-Ok-build_basis_2d.field-0
+        (p.in_ok-build_basis_2d.is ∙ ap Ok p.in-Ok-build_basis_2d.is) in
+    let af = p.align_frame-frame-in-Ok.ensures.sound p.in-Some-align_frame-2.field-0 p.in-Some-align_frame-2.is in
+    (inl (grind only (eq)),
+     λ f eqf. inr (grind only (eq), p.in_ok-origin-2.field-0.0,
+                   p.in_ok-origin-2.field-0.1, dxv, dyv,
+                   p.in-Ok-build_basis_2d.field-0.1, p.in-Ok-build_basis_2d.field-0.0,
+                   ax_in, b2, grind only (af, eq, eqf)),
+     λ loc eql. absurd (grind only (eq, eql)))
+
+pub eval_axis_placement-returns-in-Err-2-clause-sound {𝓁} : needs.eval_axis_placement-returns-in-Err-2-clause-sound-goal {𝓁}
+eval_axis_placement-returns-in-Err-2-clause-sound p ev eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same-2.ensures.value p.if-same-2.is in
+    let fs_ok = p.split-fs-then-same.ensures.sound p.in-Some-split-2.field-0 p.in-Some-split-2.is in
+    let sp0 = p.slice_span-f0-then-same.ensures.sound p.in-Some-slice_span-4.field-0 p.in-Some-slice_span-4.is in
+    let sp1 = p.slice_span-f1-then-same.ensures.sound p.in-Some-slice_span-5.field-0 p.in-Some-slice_span-5.is in
+    let ref0 = p.parse_ref-loc_id-then-same.ensures.sound p.in-Some-parse_ref-2.field-0 p.in-Some-parse_ref-2.is in
+    let opt1 = p.parse_opt_ref-ref_opt-then-same.ensures.sound p.in-Some-parse_opt_ref-3.field-0 p.in-Some-parse_opt_ref-3.is in
+    let pt = p.read_point-origin-then-same.ensures.sound p.in_ok-origin-2.field-0.0 p.in_ok-origin-2.field-0.1 p.in_ok-origin-2.is in
+    let dxv = p.match-ref_opt-then-same.value-field-0 in
+    let dyv = p.match-ref_opt-then-same.value-field-1 in
+    let dir_ok :
+        ((p.in-Some-parse_opt_ref-3.field-0 ≡ None) × (dxv ≡ pos 1) × (dyv ≡ pos 0))
+        ⊎ ((rid : ℕ) × (p.in-Some-parse_opt_ref-3.field-0 ≡ Some rid) × (v : Vec3) ×
+           DirAt p.args.bytes.now p.args.rows.now rid 2 v × (dxv ≡ v.0) × (dyv ≡ v.1)) =
+        elim p.match-ref_opt-then-same.branch [
+          | inl some_r ↦
+              let dr = some_r.read_direction-v.ensures.sound some_r.in_ok-v.field-0 some_r.in_ok-v.is in
+              inr (some_r.in-Some-ref_opt-2.field-0, some_r.in-Some-ref_opt-2.is, some_r.in_ok-v.field-0, dr, some_r.value-field-0-is, some_r.value-field-1-is)
+          | inr none_r ↦
+              inl (none_r.in-None-ref_opt-2.is, none_r.value-field-0-is, none_r.value-field-1-is)
+        ] in
+    let ax_in : Axis2DInputs p.args.bytes.now p.args.rows.now p.args.axis_id
+        p.in_ok-origin-2.field-0.0 p.in_ok-origin-2.field-0.1 dxv dyv =
+        (lr.0, p.in-Some-parse_ref-2.field-0, p.in-Some.field-0,
+         p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+         p.in-Some-slice_span-4.field-0.now, p.in-Some-slice_span-5.field-0.now,
+         p.in-Some-split-2.field-0, p.element-value.value, p.element-value-2.value,
+         p.in-Some-parse_opt_ref-3.field-0,
+         lr.1, rs, kw_ok, fs_ok, grind,
+         grind only (p.element-value.is, p.deref-then-same-3.ensures.value), sp0, ref0,
+         grind only (p.element-value-2.is, p.deref-then-same-4.ensures.value), sp1, opt1,
+         pt, dir_ok) in
+    let i2 = p.build_basis_2d.ensures.irrational
+        p.in-Err-build_basis_2d.field-0.0 p.in-Err-build_basis_2d.field-0.1 p.in-Err-build_basis_2d.field-0.2
+        p.in-Err-build_basis_2d.field-0.3 p.in-Err-build_basis_2d.field-0.4 p.in-Err-build_basis_2d.field-0.5
+        (p.in_ok-build_basis_2d.is ∙ ap Ok p.in-Err-build_basis_2d.is) in
+    (inl (grind only (eq)),
+     λ f eqf. absurd (grind only (eq, eqf)),
+     λ loc eql. inr (grind only (eq), dxv, dyv,
+                     grind only (ax_in, eq, eql), grind only (i2, eq, eql)))
+
+pub eval_axis_placement-returns-in_err-origin-clause-unit {𝓁} : needs.eval_axis_placement-returns-in_err-origin-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in_err-origin-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp0_eq : p.element-value.value ≡ sp0 = grind only (p.element-value.is, p.deref.ensures.value, fs_eq, h_s0) in
+    let f0_c = p.slice_span-f0.ensures.complete f0
+        (subst (λ a. SpanSlice a p.element-value.value f0) (sym args_eq)
+          (subst (λ s. SpanSlice args s f0) (sym sp0_eq) h_sl0)) in
+    let f0_eq : p.in-Some-slice_span.field-0.now ≡ f0 = grind only (f0_c.1, f0_c.2, p.in-Some-slice_span.is) in
+    let loc_eq : p.in-Some-parse_ref.field-0 ≡ loc_id =
+        grind only (p.parse_ref-loc_id.ensures.complete loc_id (subst (λ t. RefTok t loc_id) (sym f0_eq) h_r0), p.in-Some-parse_ref.is) in
+    let pt_ok = p.read_point-origin.ensures.unit hs hu refl p_idx pr pkw pargs plist t0 t1 t2 pouter pcoords psp_list psp0 psp1 psp2
+        (subst (λ x. RowAt p.args.rows.now x p_idx pr) (sym loc_eq) h_pat)
+        h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 in
+    absurd (grind only (pt_ok, p.in_err-origin.is))
+
+pub eval_axis_placement-returns-in_err-zv-clause-unit {𝓁} : needs.eval_axis_placement-returns-in_err-zv-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in_err-zv-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    absurd (grind only (a_none, p.in-Some-axis_opt.is))
+
+pub eval_axis_placement-returns-in_err-rv-clause-unit {𝓁} : needs.eval_axis_placement-returns-in_err-rv-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in_err-rv-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    absurd (grind only (a_none, p.in-Some-axis_opt.is))
+
+pub eval_axis_placement-returns-in_err-build_basis_3d-clause-unit {𝓁} : needs.eval_axis_placement-returns-in_err-build_basis_3d-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in_err-build_basis_3d-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    elim p.match-axis_opt.branch [
+      | inl both_some ↦ absurd (grind only (a_none, both_some.in-Some-axis_opt.is))
+      | inr both_none ↦
+          let b_ok = p.build_basis_3d.ensures.unit both_none.value-field-0-is both_none.value-field-1-is in
+          absurd (grind only (b_ok, p.in_err-build_basis_3d.is))
+    ]
+
+pub eval_axis_placement-returns-else-align_frame-clause-unit {𝓁} : needs.eval_axis_placement-returns-else-align_frame-clause-unit-goal {𝓁}
+eval_axis_placement-returns-else-align_frame-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp0_eq : p.element-value.value ≡ sp0 = grind only (p.element-value.is, p.deref.ensures.value, fs_eq, h_s0) in
+    let f0_c = p.slice_span-f0.ensures.complete f0
+        (subst (λ a. SpanSlice a p.element-value.value f0) (sym args_eq)
+          (subst (λ s. SpanSlice args s f0) (sym sp0_eq) h_sl0)) in
+    let f0_eq : p.in-Some-slice_span.field-0.now ≡ f0 = grind only (f0_c.1, f0_c.2, p.in-Some-slice_span.is) in
+    let loc_eq : p.in-Some-parse_ref.field-0 ≡ loc_id =
+        grind only (p.parse_ref-loc_id.ensures.complete loc_id (subst (λ t. RefTok t loc_id) (sym f0_eq) h_r0), p.in-Some-parse_ref.is) in
+    let pt_ok = p.read_point-origin.ensures.unit hs hu refl p_idx pr pkw pargs plist t0 t1 t2 pouter pcoords psp_list psp0 psp1 psp2
+        (subst (λ x. RowAt p.args.rows.now x p_idx pr) (sym loc_eq) h_pat)
+        h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    elim p.match-axis_opt.branch [
+      | inl both_some ↦ absurd (grind only (a_none, both_some.in-Some-axis_opt.is))
+      | inr both_none ↦
+          let b_ok = p.build_basis_3d.ensures.unit both_none.value-field-0-is both_none.value-field-1-is in
+          let af_ok = p.align_frame-frame.ensures.unit
+              (grind only (b_ok, p.in_ok-build_basis_3d.is, p.in-Ok.is))
+              (grind only (b_ok, p.in_ok-build_basis_3d.is, p.in-Ok.is))
+              (grind only (pt_ok, p.in_ok-origin.is))
+              (grind only (pt_ok, p.in_ok-origin.is)) in
+          absurd (grind only (af_ok, p.in-None-align_frame.is))
+    ]
+
+pub eval_axis_placement-returns-in-Ok-clause-unit {𝓁} : needs.eval_axis_placement-returns-in-Ok-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in-Ok-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp0_eq : p.element-value.value ≡ sp0 = grind only (p.element-value.is, p.deref.ensures.value, fs_eq, h_s0) in
+    let f0_c = p.slice_span-f0.ensures.complete f0
+        (subst (λ a. SpanSlice a p.element-value.value f0) (sym args_eq)
+          (subst (λ s. SpanSlice args s f0) (sym sp0_eq) h_sl0)) in
+    let f0_eq : p.in-Some-slice_span.field-0.now ≡ f0 = grind only (f0_c.1, f0_c.2, p.in-Some-slice_span.is) in
+    let loc_eq : p.in-Some-parse_ref.field-0 ≡ loc_id =
+        grind only (p.parse_ref-loc_id.ensures.complete loc_id (subst (λ t. RefTok t loc_id) (sym f0_eq) h_r0), p.in-Some-parse_ref.is) in
+    let pt_ok = p.read_point-origin.ensures.unit hs hu refl p_idx pr pkw pargs plist t0 t1 t2 pouter pcoords psp_list psp0 psp1 psp2
+        (subst (λ x. RowAt p.args.rows.now x p_idx pr) (sym loc_eq) h_pat)
+        h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    elim p.match-axis_opt.branch [
+      | inl both_some ↦ absurd (grind only (a_none, both_some.in-Some-axis_opt.is))
+      | inr both_none ↦
+          let b_ok = p.build_basis_3d.ensures.unit both_none.value-field-0-is both_none.value-field-1-is in
+          let af_ok = p.align_frame-frame.ensures.unit
+              (grind only (b_ok, p.in_ok-build_basis_3d.is, p.in-Ok.is))
+              (grind only (b_ok, p.in_ok-build_basis_3d.is, p.in-Ok.is))
+              (grind only (pt_ok, p.in_ok-origin.is))
+              (grind only (pt_ok, p.in_ok-origin.is)) in
+          grind only (af_ok, p.in-Some-align_frame.is)
+    ]
+
+pub eval_axis_placement-returns-in-Err-clause-unit {𝓁} : needs.eval_axis_placement-returns-in-Err-clause-unit-goal {𝓁}
+eval_axis_placement-returns-in-Err-clause-unit p hs hu idx loc_id p_idx r pr kw args f0 f1 f2 pkw pargs plist t0 t1 t2 fs pouter pcoords sp0 sp1 sp2 psp_list psp0 psp1 psp2
+    h_at h_rs h_kw h_fs h_fsl h_s0 h_sl0 h_r0 h_s1 h_sl1 h_o1 h_s2 h_sl2 h_o2
+    h_pat h_prs h_pkw h_po h_pol h_psl h_pslc h_pc h_pcl h_c0 h_sc0 h_z0 h_c1 h_sc1 h_z1 h_c2 h_sc2 h_z2 =
+    let r_eq : p.in-Some.field-0 ≡ r =
+        grind only (p.lookup_row-row.ensures.complete hs hu idx r h_at, p.in-Some.is) in
+    let h_rs' : RowSlices p.args.bytes.now p.in-Some.field-0 kw args =
+        subst (λ x. RowSlices p.args.bytes.now x kw args) (sym r_eq) h_rs in
+    let rs_c = p.row_slices-kw.ensures.complete kw args h_rs' in
+    let args_eq : p.in-Some-row_slices.field-0.1.now ≡ args = grind only (rs_c.1, rs_c.3, p.in-Some-row_slices.is) in
+    let fs_c = p.split-fs.ensures.complete fs (subst (λ a. Fields a fs) (sym args_eq) h_fs) in
+    let fs_eq : p.in-Some-split.field-0 ≡ fs = grind only (fs_c, p.in-Some-split.is) in
+    let sp1_eq : p.element-value-2.value ≡ sp1 = grind only (p.element-value-2.is, p.deref-then-same.ensures.value, fs_eq, h_s1) in
+    let f1_c = p.slice_span-f1.ensures.complete f1
+        (subst (λ a. SpanSlice a p.element-value-2.value f1) (sym args_eq)
+          (subst (λ s. SpanSlice args s f1) (sym sp1_eq) h_sl1)) in
+    let f1_eq : p.in-Some-slice_span-2.field-0.now ≡ f1 = grind only (f1_c.1, f1_c.2, p.in-Some-slice_span-2.is) in
+    let a_none : p.in-Some-parse_opt_ref.field-0 ≡ None =
+        grind only (p.parse_opt_ref-axis_opt.ensures.none (subst (λ t. OptRefTok t None) (sym f1_eq) h_o1), p.in-Some-parse_opt_ref.is) in
+    elim p.match-axis_opt.branch [
+      | inl both_some ↦ absurd (grind only (a_none, both_some.in-Some-axis_opt.is))
+      | inr both_none ↦
+          let b_ok = p.build_basis_3d.ensures.unit both_none.value-field-0-is both_none.value-field-1-is in
+          absurd (grind only (b_ok, p.in_ok-build_basis_3d.is, p.in-Err.is))
+    ]
+
+pub read_local_placement-returns-clause-sound {𝓁} : needs.read_local_placement-returns-clause-sound-goal {𝓁}
+read_local_placement-returns-clause-sound p p_opt rel eq =
+    let lr = p.lookup_row-row.ensures.sound p.in-Some.field-0 p.in-Some.is in
+    let rs = p.row_slices-kw.ensures.sound p.in-Some-row_slices.field-0.0 p.in-Some-row_slices.field-0.1 p.in-Some-row_slices.is in
+    let kw_ok = p.same.ensures.value (grind only (p.if-not-same.is)) in
+    let fs_ok = p.split-fs.ensures.sound p.in-Some-split.field-0 p.in-Some-split.is in
+    let sp0 = p.slice_span-f0.ensures.sound p.in-Some-slice_span.field-0 p.in-Some-slice_span.is in
+    let sp1 = p.slice_span-f1.ensures.sound p.in-Some-slice_span-2.field-0 p.in-Some-slice_span-2.is in
+    let opt0 = p.parse_opt_ref-parent_opt.ensures.sound p.in-Some-parse_opt_ref.field-0 p.in-Some-parse_opt_ref.is in
+    let ref1 = p.parse_ref-rel_id.ensures.sound p.in-Some-parse_ref.field-0 p.in-Some-parse_ref.is in
+    (lr.0, p.in-Some.field-0, p.in-Some-row_slices.field-0.0.now, p.in-Some-row_slices.field-0.1.now,
+     p.in-Some-slice_span.field-0.now, p.in-Some-slice_span-2.field-0.now,
+     p.in-Some-split.field-0, p.element-value.value, p.element-value-2.value,
+     lr.1, rs, kw_ok, fs_ok, grind,
+     grind only (p.element-value.is, p.deref.ensures.value), sp0, grind (opt0, eq),
+     grind only (p.element-value-2.is, p.deref-2.ensures.value), sp1, grind (ref1, eq))
+
+-- 11. ChainPrefix -> Chain & walk_chain
+append_chain : {bytes : List ℕ} {rows : List Row} {st cur : ℕ} {links rest : List (ℕ × ℕ)} →
+    ChainPrefix bytes rows st links (Some cur) →
+    Chain bytes rows cur rest →
+    Chain bytes rows st (links ++ rest)
+append_chain ChainPrefix.empty ch = ch
+append_chain {bytes} {rows} {st} {rest = rest} (ChainPrefix.snoc l prev_id prev_ax (Some cur) prev lp) ch =
+    subst (Chain bytes rows st) (sym (append_assoc l [ (prev_id, prev_ax) ] rest))
+          (append_chain prev (Chain.child prev_id cur prev_ax rest lp ch))
+
+prefix_to_chain : {bytes : List ℕ} {rows : List Row} {st : ℕ} {links : List (ℕ × ℕ)} →
+    ChainPrefix bytes rows st links None →
+    Chain bytes rows st links
+prefix_to_chain (ChainPrefix.snoc l cur ax None prev lp) =
+    append_chain prev (Chain.root cur ax lp)
+
+len_append : {A : Type 0} (xs ys : List A) → length (xs ++ ys) ≡ length xs + length ys
+len_append [] ys = omega
+len_append (x ∷ xs) ys = ap suc (len_append xs ys) ∙ omega
+
+list_get_in_bounds : {A : Type 0} (xs : List A) (i : ℕ) → i < length xs → (x : A) × (get_elem? xs i ≡ Some x)
+list_get_in_bounds [] _ lt = absurd omega
+list_get_in_bounds (h ∷ t) zero _ = (h, refl)
+list_get_in_bounds (h ∷ t) (suc j) lt = list_get_in_bounds t j omega
+
+get_elem_append_at_len : {A : Type 0} (xs ys : List A) → get_elem? (xs ++ ys) (length xs) ≡ get_elem? ys 0
+get_elem_append_at_len [] ys = refl
+get_elem_append_at_len (_ ∷ t) ys = get_elem_append_at_len t ys
+
+get_elem_some_lt : {A : Type 0} (xs : List A) (k : ℕ) (x : A) → get_elem? xs k ≡ Some x → k < length xs
+get_elem_some_lt [] _ _ h = absurd (grind only (h))
+get_elem_some_lt (_ ∷ t) zero _ _ = omega
+get_elem_some_lt (_ ∷ t) (suc m) x h = omega (get_elem_some_lt t m x h)
+
+chain_head : {bytes : List ℕ} {rows : List Row} {id : ℕ} {rem : List (ℕ × ℕ)} →
+    Chain bytes rows id rem →
+    (r_head : ℕ × ℕ) × (get_elem? rem 0 ≡ Some r_head) × (r_head.0 ≡ id) × (1 ≤ length rem)
+chain_head (Chain.root rid rax _) = ((rid, rax), refl, refl, omega)
+chain_head (Chain.child rid _ rax _ _ _) = ((rid, rax), refl, refl, omega)
+
+chain_step_lp : {bytes : List ℕ} {rows : List Row} {id : ℕ} {rem : List (ℕ × ℕ)} →
+    Chain bytes rows id rem →
+    ((ax : ℕ) × (rem ≡ [ (id, ax) ]) × LocalPlacementAt bytes rows id None ax)
+    ⊎ ((pid ax : ℕ) × (rest : List (ℕ × ℕ)) × (rem ≡ (id, ax) ∷ rest) ×
+       LocalPlacementAt bytes rows id (Some pid) ax × Chain bytes rows pid rest)
+chain_step_lp (Chain.root rid rax lp) = inl (rax, refl, lp)
+chain_step_lp (Chain.child rid pid rax rest lp ch) = inr (pid, rax, rest, refl, lp, ch)
+
+pub walk_chain-walk-init {𝓁} : needs.walk_chain-walk-init-goal {𝓁}
+walk_chain-walk-init p =
+    let le : p.new-links.result ≡ [] = p.new-links.ensures.value in
+    let ve : p.new-visited.result ≡ [] = p.new-visited.ensures.value in
+    (omega only (ap length le),
+     subst (λ l. ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id l (Some p.args.target_id)) (sym le) ChainPrefix.empty,
+     λ i j a b lt1 lt2 _ _. absurd (omega only (lt1, lt2, ap length le)),
+     (ap length ve ∙ sym (ap length le), λ i a at. absurd (grind only (le, at))),
+     λ _ _ full ch _ _. (full, sym (ap (◌++ full) le), inr (p.args.target_id, refl, ch)))
+
+pub walk_chain-returns-then-contains_u32-clause-complete {𝓁} : needs.walk_chain-returns-then-contains_u32-clause-complete-goal {𝓁}
+walk_chain-returns-then-contains_u32-clause-complete p hs hu full ch dist bnd =
+    let hit = p.contains_u32.ensures.found p.if-contains_u32.is in
+    let vis_eq = p.deref.ensures.value in
+    let idx = hit.0 in
+    let vm = p.walk.invariant.3 in
+    let split = p.walk.invariant.4 hs hu full ch dist bnd in
+    let rem = split.0 in
+    let full_eq = split.1 in
+    elim split.2 [
+      | inl none_case ↦ absurd (grind only (none_case.0, p.in-Some.is))
+      | inr some_case ↦
+          let id_eq : some_case.0 ≡ p.in-Some.field-0 = grind only (some_case.1, p.in-Some.is) in
+          let idx_lt : idx < length p.walk.links = grind only (hit.1, vis_eq, vm.0) in
+          let at_full_idx = get_elem_append_left p.walk.links rem idx idx_lt in
+          let hd = chain_head some_case.2 in
+          let links_elem = list_get_in_bounds p.walk.links idx idx_lt in
+          let a_id : links_elem.0.0 ≡ p.in-Some.field-0 =
+              let v_at = vm.1 idx links_elem.0 links_elem.1 in
+              grind only (v_at, hit.2, vis_eq) in
+          let at_rem0 = get_elem_append_at_len p.walk.links rem ∙ hd.1 in
+          let len_full = ap length full_eq ∙ len_append p.walk.links rem in
+          absurd (dist idx (length p.walk.links) links_elem.0 hd.0 idx_lt
+            (omega only (len_full, hd.3))
+            (ap (λ l. get_elem? l idx) full_eq ∙ at_full_idx ∙ links_elem.1)
+            (ap (λ l. get_elem? l (length p.walk.links)) full_eq ∙ at_rem0)
+            (a_id ∙ sym (hd.2 ∙ id_eq)))
+    ]
+
+pub walk_chain-returns-then-len-ge64-clause-complete {𝓁} : needs.walk_chain-returns-then-len-ge64-clause-complete-goal {𝓁}
+walk_chain-returns-then-len-ge64-clause-complete p hs hu full ch dist bnd =
+    let split = p.walk.invariant.4 hs hu full ch dist bnd in
+    elim split.2 [
+      | inl none_case ↦ absurd (grind only (none_case.0, p.in-Some.is))
+      | inr some_case ↦
+          let len_full = ap length split.1 ∙ len_append p.walk.links split.0 in
+          let hd = chain_head some_case.2 in
+          absurd (omega only (len_full, hd.3, bnd, p.len.ensures.value, p.if-len-ge64.is))
+    ]
+
+pub walk_chain-returns-in_err-parent_opt-clause-complete {𝓁} : needs.walk_chain-returns-in_err-parent_opt-clause-complete-goal {𝓁}
+walk_chain-returns-in_err-parent_opt-clause-complete p hs hu full ch dist bnd =
+    let split = p.walk.invariant.4 hs hu full ch dist bnd in
+    elim split.2 [
+      | inl none_case ↦ absurd (grind only (none_case.0, p.in-Some.is))
+      | inr some_case ↦
+          let id_eq : some_case.0 ≡ p.in-Some.field-0 = grind only (some_case.1, p.in-Some.is) in
+          let call_lp : (po : Option ℕ) (ax : ℕ) → LocalPlacementAt p.args.bytes.now p.args.rows.now p.in-Some.field-0 po ax → ⊥ =
+              λ po ax lp.
+                let ok = p.read_local_placement-parent_opt.ensures.complete hs hu po ax
+                    lp.0 lp.1 lp.2 lp.3 lp.4 lp.5 lp.6 lp.7 lp.8
+                    lp.9 lp.10 lp.11 lp.12 lp.13 lp.14 lp.15 lp.16 lp.17 lp.18 lp.19 in
+                grind only (ok, p.in_err-parent_opt.is) in
+          elim (chain_step_lp some_case.2) [
+            | inl rt ↦ absurd (call_lp None rt.0 (subst (λ x. LocalPlacementAt p.args.bytes.now p.args.rows.now x None rt.0) id_eq rt.2))
+            | inr cd ↦ absurd (call_lp (Some cd.0) cd.1 (subst (λ x. LocalPlacementAt p.args.bytes.now p.args.rows.now x (Some cd.0) cd.1) id_eq cd.4))
+          ]
+    ]
+
+pub walk_chain-walk-preserved {𝓁} : needs.walk_chain-walk-preserved-goal {𝓁}
+walk_chain-walk-preserved p =
+    let id = p.in-Some.field-0 in
+    let p_opt = p.in_ok-parent_opt.field-0.0 in
+    let rel_id = p.in_ok-parent_opt.field-0.1 in
+    let lp = p.read_local_placement-parent_opt.ensures.sound p_opt rel_id p.in_ok-parent_opt.is in
+    let old_links = p.walk.links in
+    let new_links = p.borrow-push-2.new in
+    let lpush : new_links ≡ old_links ++ [ (id, rel_id) ] = p.push-2.ensures.value in
+    let old_vis = p.walk.visited in
+    let new_vis = p.borrow-push.new in
+    let vpush : new_vis ≡ old_vis ++ [ id ] = p.push.ensures.value in
+    let len_new = ap length lpush ∙ len_snoc old_links (id, rel_id) in
+    let pref_old : ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id old_links (Some id) =
+        subst (ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id old_links) p.in-Some.is p.walk.invariant.1 in
+    let pref_new : ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id new_links p_opt =
+        subst (λ l. ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id l p_opt) (sym lpush)
+              (ChainPrefix.snoc old_links id rel_id p_opt pref_old lp) in
+    let absent = p.contains_u32.ensures.absent (grind only (p.if-contains_u32.is)) in
+    let vm_old = p.walk.invariant.3 in
+    let dist_new : DistinctLinks new_links =
+        λ i j a b lt1 lt2 ati atj.
+          let j_cases : (j < length old_links) ⊎ (j ≡ length old_links) = omega only (lt2, len_new) in
+          elim j_cases [
+            | inl j_old ↦
+                let eqi = get_elem_append_left old_links [ (id, rel_id) ] i omega in
+                let eqj = get_elem_append_left old_links [ (id, rel_id) ] j j_old in
+                p.walk.invariant.2 i j a b lt1 j_old
+                  (sym eqi ∙ ap (λ l. get_elem? l i) (sym lpush) ∙ ati)
+                  (sym eqj ∙ ap (λ l. get_elem? l j) (sym lpush) ∙ atj)
+            | inr j_end ↦
+                let eqi = get_elem_append_left old_links [ (id, rel_id) ] i (omega only (lt1, j_end)) in
+                let eqj = get_elem_append_right old_links (id, rel_id) j j_end in
+                let a_old = sym eqi ∙ ap (λ l. get_elem? l i) (sym lpush) ∙ ati in
+                let b_is : b ≡ (id, rel_id) = grind only (eqj, lpush, atj) in
+                let v_at = vm_old.1 i a a_old in
+                λ same_id.
+                  absent i (grind only (lt1, j_end, vm_old.0, p.deref.ensures.value))
+                    (grind only (v_at, same_id, b_is, p.deref.ensures.value))
+          ] in
+    let vm_new : VisitedMatches new_links new_vis =
+        (ap length vpush ∙ len_snoc old_vis id ∙ ap (◌+ 1) vm_old.0 ∙ sym len_new,
+         λ i a ati.
+           let i_lt = get_elem_some_lt new_links i a ati in
+           let ic : (i < length old_links) ⊎ (i ≡ length old_links) = omega only (i_lt, len_new) in
+           elim ic [
+             | inl ilt ↦
+                 let eqi = get_elem_append_left old_links [ (id, rel_id) ] i ilt in
+                 let eqv = get_elem_append_left old_vis [ id ] i (omega only (ilt, vm_old.0)) in
+                 ap (λ l. get_elem? l i) vpush ∙ eqv ∙ vm_old.1 i a (sym eqi ∙ ap (λ l. get_elem? l i) (sym lpush) ∙ ati)
+             | inr iend ↦
+                 let eqi = get_elem_append_right old_links (id, rel_id) i iend in
+                 let eqv = get_elem_append_right old_vis id i (iend ∙ sym vm_old.0) in
+                 let a_eq : a ≡ (id, rel_id) = grind only (eqi, lpush, ati) in
+                 ap (λ l. get_elem? l i) vpush ∙ eqv ∙ ap Some (sym (ap (λ x. x.0) a_eq))
+           ]) in
+    let comp_new : (p.args.sorted ≡ true → SortedRows p.args.rows.now (length p.args.rows.now)) →
+        UniqueRows p.args.rows.now →
+        (full : List (ℕ × ℕ)) → Chain p.args.bytes.now p.args.rows.now p.args.target_id full →
+        DistinctLinks full → length full ≤ 64 →
+        (rem : List (ℕ × ℕ)) × (full ≡ new_links ++ rem) ×
+        (((p_opt ≡ None) × (rem ≡ []))
+         ⊎ ((nid : ℕ) × (p_opt ≡ Some nid) × Chain p.args.bytes.now p.args.rows.now nid rem)) =
+        λ hs hu full ch dist bnd.
+          let split = p.walk.invariant.4 hs hu full ch dist bnd in
+          elim split.2 [
+            | inl none_c ↦ absurd (grind only (none_c.0, p.in-Some.is))
+            | inr some_c ↦
+                let id_eq : some_c.0 ≡ id = grind only (some_c.1, p.in-Some.is) in
+                elim (chain_step_lp some_c.2) [
+                  | inl rt ↦
+                      let rlp = subst (λ x. LocalPlacementAt p.args.bytes.now p.args.rows.now x None rt.0) id_eq rt.2 in
+                      let ok = p.read_local_placement-parent_opt.ensures.complete hs hu None rt.0
+                          rlp.0 rlp.1 rlp.2 rlp.3 rlp.4 rlp.5 rlp.6 rlp.7 rlp.8
+                          rlp.9 rlp.10 rlp.11 rlp.12 rlp.13 rlp.14 rlp.15 rlp.16 rlp.17 rlp.18 rlp.19 in
+                      let peq : p_opt ≡ None = grind only (ok, p.in_ok-parent_opt.is) in
+                      let aeq : rel_id ≡ rt.0 = grind only (ok, p.in_ok-parent_opt.is) in
+                      ([],
+                       split.1 ∙ ap (old_links ++◌) (rt.1 ∙ λ t. [ (id_eq t, sym aeq t) ]) ∙ sym lpush ∙ sym (append-nil new_links),
+                       inl (peq, refl))
+                  | inr cd ↦
+                      let clp = subst (λ x. LocalPlacementAt p.args.bytes.now p.args.rows.now x (Some cd.0) cd.1) id_eq cd.4 in
+                      let ok = p.read_local_placement-parent_opt.ensures.complete hs hu (Some cd.0) cd.1
+                          clp.0 clp.1 clp.2 clp.3 clp.4 clp.5 clp.6 clp.7 clp.8
+                          clp.9 clp.10 clp.11 clp.12 clp.13 clp.14 clp.15 clp.16 clp.17 clp.18 clp.19 in
+                      let peq : p_opt ≡ Some cd.0 = grind only (ok, p.in_ok-parent_opt.is) in
+                      let aeq : rel_id ≡ cd.1 = grind only (ok, p.in_ok-parent_opt.is) in
+                      (cd.2,
+                       split.1
+                       ∙ ap (old_links ++◌) (cd.3 ∙ λ t. (id_eq t, sym aeq t) ∷ cd.2)
+                       ∙ sym (append_assoc old_links [ (id, rel_id) ] cd.2)
+                       ∙ ap (◌++ cd.2) (sym lpush),
+                       inr (cd.0, peq, cd.5))
+                ]
+          ] in
+    (omega only (len_new, p.len.ensures.value, p.if-len-ge64.is), pref_new, dist_new, vm_new, comp_new)
+
+pub walk_chain-returns-clause-sound {𝓁} : needs.walk_chain-returns-clause-sound-goal {𝓁}
+walk_chain-returns-clause-sound p xs eq =
+    let pref_none : ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id p.walk.links None =
+        subst (ChainPrefix p.args.bytes.now p.args.rows.now p.args.target_id p.walk.links) p.in-None.is p.walk.invariant.1 in
+    let ch = prefix_to_chain pref_none in
+    (grind only (ch, eq), grind only (p.walk.invariant.2, eq),
+     grind only (p.len-2.ensures.value, p.if-len-eq0.is, eq),
+     grind only (p.walk.invariant.0, eq))
+
+pub walk_chain-returns-clause-complete {𝓁} : needs.walk_chain-returns-clause-complete-goal {𝓁}
+walk_chain-returns-clause-complete p hs hu xs ch dist bnd =
+    let split = p.walk.invariant.4 hs hu xs ch dist bnd in
+    elim split.2 [
+      | inl nc ↦
+          let same : xs ≡ p.walk.links = split.1 ∙ ap (p.walk.links ++◌) nc.1 ∙ append-nil p.walk.links in
+          ap Ok (sym same)
+      | inr sc ↦ absurd (grind only (sc.1, p.in-None.is))
+    ]
+
+-- 12. evaluate_loaded (H1 full-chain evaluation + C1 binding + V1 unit completeness)
+pub evaluate_loaded-eval-preserved {𝓁} : needs.evaluate_loaded-eval-preserved-goal {𝓁}
+evaluate_loaded-eval-preserved p =
+    let i = p.eval.i in
+    let depth = p.len-depth.result in
+    let links = p.in_ok-links.field-0 in
+    let lp_id = p.element-value.value.0 in
+    let axis_id = p.element-value.value.1 in
+    let ev = p.in_ok-dim.field-0 in
+    let dim = ev.0 in
+    let local_res = ev.1 in
+    let ev_at = p.eval_axis_placement-dim.ensures.sound ev p.in_ok-dim.is in
+    let old_dims = p.eval.dims in
+    let new_dims = p.borrow-push.new in
+    let dpush : new_dims ≡ old_dims ++ [ dim ] = p.push.ensures.value in
+    let len_old_d : length old_dims ≡ i = p.eval.invariant.1 in
+    let count : p.i.result ≡ i + 1 = grind only (p.i.is) in
+    let len_new_d : length new_dims ≡ p.i.result =
+        ap length dpush ∙ len_snoc old_dims dim ∙ ap (◌+ 1) len_old_d ∙ sym count in
+    let wr21_new : WR21Chain new_dims (i + 1) =
+        λ j lt bad.
+          let jc : (j + 1 < i) ⊎ (j + 1 ≡ i) = omega in
+          elim jc [
+            | inl earlier ↦
+                let eq0 = get_elem_append_left old_dims [ dim ] j (omega only (earlier, len_old_d)) in
+                let eq1 = get_elem_append_left old_dims [ dim ] (j + 1) (omega only (earlier, len_old_d)) in
+                p.eval.invariant.2 j earlier
+                  (sym eq0 ∙ ap (λ l. get_elem? l j) (sym dpush) ∙ bad.0,
+                   sym eq1 ∙ ap (λ l. get_elem? l (j + 1)) (sym dpush) ∙ bad.1)
+            | inr last ↦
+                let eq0 = get_elem_append_left old_dims [ dim ] j (omega only (last, len_old_d)) in
+                let eq1 = get_elem_append_right old_dims dim (j + 1) (last ∙ sym len_old_d) in
+                let prev_at = p.eval.invariant.3 (omega only (last)) in
+                let j_eq : j ≡ i - 1 = omega only (last) in
+                let prev_is3 : p.eval.prev_dim ≡ 3 =
+                    grind only (prev_at, j_eq, eq0, dpush, bad.0) in
+                let cur_is2 : dim ≡ 2 = grind only (eq1, dpush, bad.1) in
+                elim p.not-then-prev_dim-eq3.branch [
+                  | inl n3 ↦ absurd (grind only (prev_is3, n3.if-prev_dim-eq3.is))
+                  | inr y3 ↦ absurd (grind only (cur_is2, y3.if-dim-eq2.is))
+                ]
+          ] in
+    let last_dim : 0 < p.i.result → get_elem? new_dims (p.i.result - 1) ≡ Some dim =
+        λ _.
+          let idx_eq : p.i.result - 1 ≡ length old_dims = omega only (count, len_old_d) in
+          ap (λ l. get_elem? l (p.i.result - 1)) dpush ∙ get_elem_append_right old_dims dim (p.i.result - 1) idx_eq in
+    let all_valid : (j lp ax d : ℕ) → j < i + 1 →
+        get_elem? links j ≡ Some (lp, ax) → get_elem? new_dims j ≡ Some d →
+        ((f : ScaledFrame) × LocalRationalAt p.args.bytes.now p.args.rows.now ax d f)
+        ⊎ ((loc : IrrationalLocal) × LocalIrrationalAt p.args.bytes.now p.args.rows.now ax d loc) =
+        λ j lp ax d lt at_l at_d.
+          let jc : (j < i) ⊎ (j ≡ i) = omega in
+          elim jc [
+            | inl earlier ↦
+                let eq_d = get_elem_append_left old_dims [ dim ] j (omega only (earlier, len_old_d)) in
+                p.eval.invariant.4 j lp ax d earlier at_l (sym eq_d ∙ ap (λ l. get_elem? l j) (sym dpush) ∙ at_d)
+            | inr last ↦
+                let ax_eq : ax ≡ axis_id = grind only (last, at_l, p.element-value.is, p.deref-lp_id.ensures.value) in
+                let d_eq : d ≡ dim = grind only (last, len_old_d, dpush, get_elem_append_right old_dims dim j (last ∙ sym len_old_d), at_d) in
+                elim p.match-local_res.branch [
+                  | inl w_ok ↦
+                      inl (w_ok.in-Ok.field-0,
+                           subst (λ a. LocalRationalAt p.args.bytes.now p.args.rows.now a d w_ok.in-Ok.field-0) (sym ax_eq)
+                                 (subst (λ dm. LocalRationalAt p.args.bytes.now p.args.rows.now axis_id dm w_ok.in-Ok.field-0) (sym d_eq)
+                                        (ev_at.1 w_ok.in-Ok.field-0 w_ok.in-Ok.is)))
+                  | inr w_err ↦
+                      inr (w_err.in-Err.field-0,
+                           subst (λ a. LocalIrrationalAt p.args.bytes.now p.args.rows.now a d w_err.in-Err.field-0) (sym ax_eq)
+                                 (subst (λ dm. LocalIrrationalAt p.args.bytes.now p.args.rows.now axis_id dm w_err.in-Err.field-0) (sym d_eq)
+                                        (ev_at.2 w_err.in-Err.field-0 w_err.in-Err.is)))
+                ]
+          ] in
+    let no_irr_branch : p.match-local_res.first_irr ≡ None →
+        (length p.match-local_res.steps ≡ p.i.result) ×
+        ValidSteps p.match-local_res.steps p.i.result ×
+        ((j lp ax d : ℕ) (f : ScaledFrame) → j < p.i.result →
+          get_elem? links j ≡ Some (lp, ax) → get_elem? new_dims j ≡ Some d →
+          get_elem? p.match-local_res.steps j ≡ Some f →
+          LocalRationalAt p.args.bytes.now p.args.rows.now ax d f) =
+        λ is_none.
+          elim p.match-local_res.branch [
+            | inl w_ok ↦
+                elim w_ok.if-is_none.branch [
+                  | inl was_none ↦
+                      let prev = p.eval.invariant.5 (grind only (w_ok.is_none.ensures.value, was_none.if-is_none.is)) in
+                      let frame = w_ok.in-Ok.field-0 in
+                      let lr = ev_at.1 frame w_ok.in-Ok.is in
+                      let vf : ValidFrame frame.0 frame.1 =
+                          elim lr [ inl r3 ↦ r3.9.7 | inr r2 ↦ r2.9.7 ] in
+                      let spush : p.match-local_res.steps ≡ p.eval.steps ++ [ frame ] =
+                          w_ok.steps-is ∙ was_none.steps-is ∙ was_none.push-then-is_none.ensures.value in
+                      let len_s : length p.match-local_res.steps ≡ p.i.result =
+                          ap length spush ∙ len_snoc p.eval.steps frame ∙ ap (◌+ 1) prev.0 ∙ sym count in
+                      let vs_new : ValidSteps p.match-local_res.steps p.i.result =
+                          λ j lt f at_s.
+                            let jc : (j < i) ⊎ (j ≡ i) = omega only (lt, count) in
+                            elim jc [
+                              | inl earlier ↦
+                                  let eqs = get_elem_append_left p.eval.steps [ frame ] j (omega only (earlier, prev.0)) in
+                                  prev.1 j earlier f (sym eqs ∙ ap (λ l. get_elem? l j) (sym spush) ∙ at_s)
+                              | inr last ↦
+                                  let eqs = get_elem_append_right p.eval.steps frame j (last ∙ sym prev.0) in
+                                  let same : f ≡ frame = grind only (eqs, spush, at_s) in
+                                  subst (λ x. ValidFrame x.0 x.1) (sym same) vf
+                            ] in
+                      let all_r : (j lp ax d : ℕ) (f : ScaledFrame) → j < p.i.result →
+                          get_elem? links j ≡ Some (lp, ax) → get_elem? new_dims j ≡ Some d →
+                          get_elem? p.match-local_res.steps j ≡ Some f →
+                          LocalRationalAt p.args.bytes.now p.args.rows.now ax d f =
+                          λ j lp ax d f lt at_l at_d at_s.
+                            let jc : (j < i) ⊎ (j ≡ i) = omega only (lt, count) in
+                            elim jc [
+                              | inl earlier ↦
+                                  let eqd = get_elem_append_left old_dims [ dim ] j (omega only (earlier, len_old_d)) in
+                                  let eqs = get_elem_append_left p.eval.steps [ frame ] j (omega only (earlier, prev.0)) in
+                                  prev.2 j lp ax d f earlier at_l
+                                    (sym eqd ∙ ap (λ l. get_elem? l j) (sym dpush) ∙ at_d)
+                                    (sym eqs ∙ ap (λ l. get_elem? l j) (sym spush) ∙ at_s)
+                              | inr last ↦
+                                  let ax_eq : ax ≡ axis_id = grind only (last, at_l, p.element-value.is, p.deref-lp_id.ensures.value) in
+                                  let d_eq : d ≡ dim = grind only (last, len_old_d, dpush, get_elem_append_right old_dims dim j (last ∙ sym len_old_d), at_d) in
+                                  let f_eq : f ≡ frame = grind only (last, prev.0, spush, get_elem_append_right p.eval.steps frame j (last ∙ sym prev.0), at_s) in
+                                  subst (λ a. LocalRationalAt p.args.bytes.now p.args.rows.now a d f) (sym ax_eq)
+                                    (subst (λ dm. LocalRationalAt p.args.bytes.now p.args.rows.now axis_id dm f) (sym d_eq)
+                                      (subst (λ fr. LocalRationalAt p.args.bytes.now p.args.rows.now axis_id dim fr) (sym f_eq) lr))
+                            ] in
+                      (len_s, vs_new, all_r)
+                  | inr had_irr ↦
+                      absurd (grind only (w_ok.is_none.ensures.value, had_irr.if-is_none.is, w_ok.first_irr-is, is_none))
+                ]
+            | inr w_err ↦
+                elim w_err.if-is_none-in-Err.branch [
+                  | inl was_none ↦
+                      absurd (grind only (was_none.first_irr-is, w_err.first_irr-is, is_none))
+                  | inr had_irr ↦
+                      absurd (grind only (w_err.is_none-in-Err.ensures.value, had_irr.if-is_none-in-Err.is, had_irr.first_irr-is, w_err.first_irr-is, is_none))
+                ]
+          ] in
+    let some_irr_branch : (w : IrrationalBasis) → p.match-local_res.first_irr ≡ Some w →
+        (w.2 ≡ depth) × NotSquare w.4 w.5 × OrthogonalBasis w.6 w.7 w.8 × (pos 0 <ℤ w.10) ×
+        ((k d : ℕ) × (k < p.i.result) ×
+         (get_elem? links k ≡ Some (w.0, w.1)) ×
+         (get_elem? new_dims k ≡ Some d) ×
+         LocalIrrationalAt p.args.bytes.now p.args.rows.now w.1 d (w.3, w.4, w.5, w.6, w.7, w.8, w.9, w.10)) =
+        λ w eq_w.
+          elim p.match-local_res.branch [
+            | inl w_ok ↦
+                let prev = p.eval.invariant.6 w (sym w_ok.first_irr-is ∙ eq_w) in
+                let eqd = get_elem_append_left old_dims [ dim ] prev.4.0 (omega only (prev.4.2, len_old_d)) in
+                (prev.0, prev.1, prev.2, prev.3,
+                 (prev.4.0, prev.4.1, omega only (prev.4.2, count), prev.4.3,
+                  ap (λ l. get_elem? l prev.4.0) dpush ∙ eqd ∙ prev.4.4, prev.4.5))
+            | inr w_err ↦
+                elim w_err.if-is_none-in-Err.branch [
+                  | inl was_none ↦
+                      let loc = w_err.in-Err.field-0 in
+                      let li = ev_at.2 loc w_err.in-Err.is in
+                      let props : NotSquare loc.1 loc.2 × OrthogonalBasis loc.3 loc.4 loc.5 × (pos 0 <ℤ loc.7) =
+                          elim li [
+                            | inl i3 ↦ (i3.4.3, i3.4.4, i3.3.28.31.5)
+                            | inr i2 ↦ (i2.4.5, i2.4.6, i2.3.22.31.5)
+                          ] in
+                      let w_is : w ≡ (lp_id, axis_id, depth, loc.0, loc.1, loc.2, loc.3, loc.4, loc.5, loc.6, loc.7) =
+                          grind only (eq_w, w_err.first_irr-is, was_none.first_irr-is) in
+                      let at_d : get_elem? new_dims i ≡ Some dim =
+                          ap (λ l. get_elem? l i) dpush ∙ get_elem_append_right old_dims dim i (sym len_old_d) in
+                      let at_l : get_elem? links i ≡ Some (lp_id, axis_id) =
+                          grind only (p.element-value.is, p.deref-lp_id.ensures.value) in
+                      (grind only (w_is), grind only (w_is, props.0), grind only (w_is, props.1), grind only (w_is, props.2),
+                       (i, dim, omega only (count), grind only (w_is, at_l), at_d, grind only (w_is, li)))
+                  | inr had_irr ↦
+                      let prev = p.eval.invariant.6 w (sym had_irr.first_irr-is ∙ sym w_err.first_irr-is ∙ eq_w) in
+                      let eqd = get_elem_append_left old_dims [ dim ] prev.4.0 (omega only (prev.4.2, len_old_d)) in
+                      (prev.0, prev.1, prev.2, prev.3,
+                       (prev.4.0, prev.4.1, omega only (prev.4.2, count), prev.4.3,
+                        ap (λ l. get_elem? l prev.4.0) dpush ∙ eqd ∙ prev.4.4, prev.4.5))
+                ]
+          ] in
+    let unit_step : ((j lp ax : ℕ) → get_elem? links j ≡ Some (lp, ax) → UnitAxis3DAt p.args.bytes.now p.args.rows.now ax) →
+        (p.args.sorted ≡ true → SortedRows p.args.rows.now (length p.args.rows.now)) →
+        UniqueRows p.args.rows.now →
+        (p.match-local_res.first_irr ≡ None) × ((0 < p.i.result) → dim ≡ 3) ×
+        IdentitySteps p.match-local_res.steps p.i.result =
+        λ hu_all hs hu.
+          let prev_u = p.eval.invariant.7 hu_all hs hu in
+          let u_cur = hu_all i lp_id axis_id (grind only (p.element-value.is, p.deref-lp_id.ensures.value)) in
+          let ev_is = p.eval_axis_placement-dim.ensures.unit hs hu
+              u_cur.0 u_cur.1 u_cur.2 u_cur.3 u_cur.4 u_cur.5 u_cur.6 u_cur.7 u_cur.8 u_cur.9
+              u_cur.10 u_cur.11 u_cur.12 u_cur.13 u_cur.14 u_cur.15 u_cur.16 u_cur.17 u_cur.18 u_cur.19
+              u_cur.20 u_cur.21 u_cur.22 u_cur.23 u_cur.24 u_cur.25 u_cur.26
+              u_cur.27 u_cur.28 u_cur.29 u_cur.30 u_cur.31 u_cur.32 u_cur.33 u_cur.34 u_cur.35 u_cur.36
+              u_cur.37 u_cur.38 u_cur.39 u_cur.40 u_cur.41 u_cur.42 u_cur.43 u_cur.44 u_cur.45 u_cur.46
+              u_cur.47 u_cur.48 u_cur.49 u_cur.50 u_cur.51 u_cur.52 u_cur.53 u_cur.54 u_cur.55 u_cur.56
+              u_cur.57 in
+          let dim3 : dim ≡ 3 = grind only (ev_is, p.in_ok-dim.is) in
+          let lr_ok : local_res ≡ Ok (identity, pos 1) = grind only (ev_is, p.in_ok-dim.is) in
+          elim p.match-local_res.branch [
+            | inl w_ok ↦
+                let f_id : w_ok.in-Ok.field-0 ≡ (identity, pos 1) = grind only (lr_ok, w_ok.in-Ok.is) in
+                elim w_ok.if-is_none.branch [
+                  | inl was_none ↦
+                      let prev_r = p.eval.invariant.5 prev_u.0 in
+                      let spush : p.match-local_res.steps ≡ p.eval.steps ++ [ w_ok.in-Ok.field-0 ] =
+                          w_ok.steps-is ∙ was_none.steps-is ∙ was_none.push-then-is_none.ensures.value in
+                      let id_steps : IdentitySteps p.match-local_res.steps p.i.result =
+                          λ j lt.
+                            let jc : (j < i) ⊎ (j ≡ i) = omega only (lt, count) in
+                            elim jc [
+                              | inl earlier ↦
+                                  let eqs = get_elem_append_left p.eval.steps [ w_ok.in-Ok.field-0 ] j (omega only (earlier, prev_r.0)) in
+                                  ap (λ l. get_elem? l j) spush ∙ eqs ∙ prev_u.2 j earlier
+                              | inr last ↦
+                                  let eqs = get_elem_append_right p.eval.steps w_ok.in-Ok.field-0 j (last ∙ sym prev_r.0) in
+                                  ap (λ l. get_elem? l j) spush ∙ eqs ∙ ap Some f_id
+                            ] in
+                      (w_ok.first_irr-is ∙ prev_u.0, λ _. dim3, id_steps)
+                  | inr had_irr ↦
+                      absurd (grind only (w_ok.is_none.ensures.value, had_irr.if-is_none.is, prev_u.0))
+                ]
+            | inr w_err ↦ absurd (grind only (lr_ok, w_err.in-Err.is))
+          ] in
+    (omega only (count, p.eval-test.is),
+     len_new_d,
+     subst (WR21Chain new_dims) (sym count) wr21_new,
+     last_dim,
+     subst (λ n. (j lp ax d : ℕ) → j < n → get_elem? links j ≡ Some (lp, ax) → get_elem? new_dims j ≡ Some d →
+                 ((f : ScaledFrame) × LocalRationalAt p.args.bytes.now p.args.rows.now ax d f)
+                 ⊎ ((loc : IrrationalLocal) × LocalIrrationalAt p.args.bytes.now p.args.rows.now ax d loc))
+           (sym count) all_valid,
+     no_irr_branch,
+     some_irr_branch,
+     unit_step)
+
+pub evaluate_loaded-returns-in_err-dim-clause-complete_unit {𝓁} : needs.evaluate_loaded-returns-in_err-dim-clause-complete_unit-goal {𝓁}
+evaluate_loaded-returns-in_err-dim-clause-complete_unit p hs hu links uc =
+    let l_eq : p.in_ok-links.field-0 ≡ links =
+        grind only (p.walk_chain-links.ensures.complete hs hu links uc.0 uc.1 uc.3, p.in_ok-links.is) in
+    let u_cur = uc.4 p.eval.i p.element-value.value.0 p.element-value.value.1
+        (grind only (l_eq, p.element-value.is, p.deref-lp_id.ensures.value)) in
+    let ev_is = p.eval_axis_placement-dim.ensures.unit hs hu
+        u_cur.0 u_cur.1 u_cur.2 u_cur.3 u_cur.4 u_cur.5 u_cur.6 u_cur.7 u_cur.8 u_cur.9
+        u_cur.10 u_cur.11 u_cur.12 u_cur.13 u_cur.14 u_cur.15 u_cur.16 u_cur.17 u_cur.18 u_cur.19
+        u_cur.20 u_cur.21 u_cur.22 u_cur.23 u_cur.24 u_cur.25 u_cur.26
+        u_cur.27 u_cur.28 u_cur.29 u_cur.30 u_cur.31 u_cur.32 u_cur.33 u_cur.34 u_cur.35 u_cur.36
+        u_cur.37 u_cur.38 u_cur.39 u_cur.40 u_cur.41 u_cur.42 u_cur.43 u_cur.44 u_cur.45 u_cur.46
+        u_cur.47 u_cur.48 u_cur.49 u_cur.50 u_cur.51 u_cur.52 u_cur.53 u_cur.54 u_cur.55 u_cur.56
+        u_cur.57 in
+    absurd (grind only (ev_is, p.in_err-dim.is))
+
+pub evaluate_loaded-returns-then-dim-eq2-clause-complete_unit {𝓁} : needs.evaluate_loaded-returns-then-dim-eq2-clause-complete_unit-goal {𝓁}
+evaluate_loaded-returns-then-dim-eq2-clause-complete_unit p hs hu links uc =
+    let l_eq : p.in_ok-links.field-0 ≡ links =
+        grind only (p.walk_chain-links.ensures.complete hs hu links uc.0 uc.1 uc.3, p.in_ok-links.is) in
+    let u_cur = uc.4 p.eval.i p.element-value.value.0 p.element-value.value.1
+        (grind only (l_eq, p.element-value.is, p.deref-lp_id.ensures.value)) in
+    let ev_is = p.eval_axis_placement-dim.ensures.unit hs hu
+        u_cur.0 u_cur.1 u_cur.2 u_cur.3 u_cur.4 u_cur.5 u_cur.6 u_cur.7 u_cur.8 u_cur.9
+        u_cur.10 u_cur.11 u_cur.12 u_cur.13 u_cur.14 u_cur.15 u_cur.16 u_cur.17 u_cur.18 u_cur.19
+        u_cur.20 u_cur.21 u_cur.22 u_cur.23 u_cur.24 u_cur.25 u_cur.26
+        u_cur.27 u_cur.28 u_cur.29 u_cur.30 u_cur.31 u_cur.32 u_cur.33 u_cur.34 u_cur.35 u_cur.36
+        u_cur.37 u_cur.38 u_cur.39 u_cur.40 u_cur.41 u_cur.42 u_cur.43 u_cur.44 u_cur.45 u_cur.46
+        u_cur.47 u_cur.48 u_cur.49 u_cur.50 u_cur.51 u_cur.52 u_cur.53 u_cur.54 u_cur.55 u_cur.56
+        u_cur.57 in
+    absurd (grind only (ev_is, p.in_ok-dim.is, p.if-dim-eq2.is))
+
+pub evaluate_loaded-returns-in-Some-clause-irrational {𝓁} : needs.evaluate_loaded-returns-in-Some-clause-irrational-goal {𝓁}
+evaluate_loaded-returns-in-Some-clause-irrational p w eq =
+    let links = p.in_ok-links.field-0 in
+    let dims = p.eval.dims in
+    let wc = p.walk_chain-links.ensures.sound links p.in_ok-links.is in
+    let i_eq : p.eval.i ≡ p.len-depth.result = omega only (p.eval.invariant.0, p.eval-test.is) in
+    let d_eq : p.len-depth.result ≡ length links = p.len-depth.ensures.value in
+    let irr = p.eval.invariant.6 p.in-Some.field-0 p.in-Some.is in
+    let ev_irr : EvalIrrationalChain p.args.bytes.now p.args.rows.now links dims p.in-Some.field-0 =
+        (p.eval.invariant.1 ∙ i_eq ∙ d_eq,
+         subst (WR21Chain dims) (i_eq ∙ d_eq) p.eval.invariant.2,
+         subst (λ n. (j lp ax d : ℕ) → j < n → get_elem? links j ≡ Some (lp, ax) → get_elem? dims j ≡ Some d →
+                     ((f : ScaledFrame) × LocalRationalAt p.args.bytes.now p.args.rows.now ax d f)
+                     ⊎ ((loc : IrrationalLocal) × LocalIrrationalAt p.args.bytes.now p.args.rows.now ax d loc))
+               (i_eq ∙ d_eq) p.eval.invariant.4,
+         (irr.4.0, irr.4.1, omega only (irr.4.2, i_eq, d_eq), irr.4.3, irr.4.4, irr.4.5)) in
+    (links, dims, wc.0, wc.1,
+     grind only (irr.0, d_eq, eq),
+     grind only (irr.0, d_eq, wc.2, eq),
+     grind only (irr.0, d_eq, wc.3, eq),
+     grind only (ev_irr, eq),
+     grind only (irr.1, eq),
+     grind only (irr.2, eq),
+     grind only (irr.3, eq))
+
+pub evaluate_loaded-returns-clause-rational {𝓁} : needs.evaluate_loaded-returns-clause-rational-goal {𝓁}
+evaluate_loaded-returns-clause-rational p res eq =
+    let depth = p.len-depth.result in
+    let links = p.in_ok-links.field-0 in
+    let dims = p.eval.dims in
+    let steps = p.deref.result.now in
+    let deref_eq : steps ≡ p.eval.steps = p.deref.ensures.value in
+    let i_eq : p.eval.i ≡ depth = omega only (p.eval.invariant.0, p.eval-test.is) in
+    let d_eq : depth ≡ length links = p.len-depth.ensures.value in
+    let wc = p.walk_chain-links.ensures.sound links p.in_ok-links.is in
+    let no_irr = p.eval.invariant.5 p.in-None.is in
+    let comp = p.compose_steps-mat.ensures.sound p.in-Some-compose_steps.field-0 p.in-Some-compose_steps.is in
+    let len_s_d : length steps ≡ depth = ap length deref_eq ∙ no_irr.0 ∙ i_eq in
+    let ev_rat : EvalRationalChain p.args.bytes.now p.args.rows.now links dims steps =
+        (p.eval.invariant.1 ∙ i_eq ∙ d_eq,
+         len_s_d ∙ d_eq,
+         subst (WR21Chain dims) (i_eq ∙ d_eq) p.eval.invariant.2,
+         λ j lp ax d f lt at_l at_d at_s.
+           no_irr.2 j lp ax d f (omega only (lt, i_eq, d_eq)) at_l at_d
+             (ap (λ l. get_elem? l j) (sym deref_eq) ∙ at_s)) in
+    let acts : ScaledActs steps depth p.in-Some-compose_steps.field-0.0 p.in-Some-compose_steps.field-0.1 =
+        subst (λ n. ScaledActs steps n p.in-Some-compose_steps.field-0.0 p.in-Some-compose_steps.field-0.1) len_s_d comp.1 in
+    (links, dims, steps, wc.0, wc.1,
+     grind only (d_eq, eq),
+     grind only (d_eq, wc.2, eq),
+     grind only (d_eq, wc.3, eq),
+     ev_rat,
+     grind only (comp.0, eq),
+     grind only (acts, eq))
+
+-- 13. load & evaluate (kills V1 via complete_unit)
+pub load-returns-then-is_some-clause-refused {𝓁} : needs.load-returns-then-is_some-clause-refused-goal {𝓁}
+load-returns-then-is_some-clause-refused p _ chk =
+    grind only (p.parse-rows.ensures.complete chk.0 None chk.2, p.is_some.ensures.value, p.if-is_some.is)
+
+pub load-returns-then-is_some-clause-complete {𝓁} : needs.load-returns-then-is_some-clause-complete-goal {𝓁}
+load-returns-then-is_some-clause-complete p rs cw =
+    grind only (p.parse-rows.ensures.complete rs None cw.1, p.is_some.ensures.value, p.if-is_some.is)
+
+pub load-returns-then-not-unique-clause-refused {𝓁} : needs.load-returns-then-not-unique-clause-refused-goal {𝓁}
+load-returns-then-not-unique-clause-refused p _ chk =
+    let rp = p.parse-rows.ensures.complete chk.0 None chk.2 in
+    let ip = p.index-declared.ensures.complete chk.1 (grind only (rp.0, chk.3, p.deref.ensures.value)) in
+    absurd (p.unique.ensures.refused (grind only (p.if-not-unique.is)) (grind only (ip, chk.4, p.deref-2.ensures.value)))
+
+pub load-returns-then-not-unique-clause-complete {𝓁} : needs.load-returns-then-not-unique-clause-complete-goal {𝓁}
+load-returns-then-not-unique-clause-complete p rs cw =
+    let rp = p.parse-rows.ensures.complete rs None cw.1 in
+    let ip = p.index-declared.ensures.complete cw.0 (grind only (rp.0, cw.2, p.deref.ensures.value)) in
+    absurd (p.unique.ensures.refused (grind only (p.if-not-unique.is)) (grind only (ip, cw.3, p.deref-2.ensures.value)))
+
+pub load-returns-then-not-links-clause-refused {𝓁} : needs.load-returns-then-not-links-clause-refused-goal {𝓁}
+load-returns-then-not-links-clause-refused p _ chk =
+    let rp = p.parse-rows.ensures.complete chk.0 None chk.2 in
+    let ip = p.index-declared.ensures.complete chk.1 (grind only (rp.0, chk.3, p.deref.ensures.value)) in
+    absurd (p.links.ensures.refused (grind only (p.if-not-links.is))
+      (grind only (rp.0, ip, chk.5, p.deref-3.ensures.value, p.deref-4.ensures.value)))
+
+pub load-returns-then-not-links-clause-complete {𝓁} : needs.load-returns-then-not-links-clause-complete-goal {𝓁}
+load-returns-then-not-links-clause-complete p rs cw =
+    let rp = p.parse-rows.ensures.complete rs None cw.1 in
+    let ip = p.index-declared.ensures.complete cw.0 (grind only (rp.0, cw.2, p.deref.ensures.value)) in
+    absurd (p.links.ensures.refused (grind only (p.if-not-links.is))
+      (grind only (rp.0, ip, cw.4, p.deref-3.ensures.value, p.deref-4.ensures.value)))
+
+pub load-returns-clause-complete {𝓁} : needs.load-returns-clause-complete-goal {𝓁}
+load-returns-clause-complete p rs cw =
+    let rp = p.parse-rows.ensures.complete rs None cw.1 in
+    ap Some rp.0
+
+pub evaluate-returns {𝓁} : needs.evaluate-returns-goal {𝓁}
+evaluate-returns p =
+    let rows = p.in-Some.field-0 in
+    let cw = p.load-rows.ensures.sound rows p.in-Some.is in
+    let hs : p.is_sorted_rows-sorted.result ≡ true → SortedRows p.deref-2.result.now (length p.deref-2.result.now) =
+        λ t. subst (λ r. SortedRows r (length r)) (p.deref.ensures.value ∙ sym p.deref-2.ensures.value)
+                   (p.is_sorted_rows-sorted.ensures.sound t) in
+    let rat : (res : RationalFrame) → p.evaluate_loaded.result ≡ Ok (Ok res) → _ =
+        λ res eq.
+          let ok = p.evaluate_loaded.ensures.rational res eq in
+          let r_eq : p.deref-2.result.now ≡ rows = p.deref-2.ensures.value in
+          (rows, cw, ok.0, ok.1, ok.2,
+           subst (λ r. Chain p.args.bytes.now r p.args.target_id ok.0) r_eq ok.3,
+           ok.4, ok.5, ok.6, ok.7,
+           subst (λ r. EvalRationalChain p.args.bytes.now r ok.0 ok.1 ok.2) r_eq ok.8,
+           ok.9, ok.10) in
+    let irr : (w : IrrationalBasis) → p.evaluate_loaded.result ≡ Ok (Err w) → _ =
+        λ w eq.
+          let ok = p.evaluate_loaded.ensures.irrational w eq in
+          let r_eq : p.deref-2.result.now ≡ rows = p.deref-2.ensures.value in
+          (rows, cw, ok.0, ok.1,
+           subst (λ r. Chain p.args.bytes.now r p.args.target_id ok.0) r_eq ok.2,
+           ok.3, ok.4, ok.5, ok.6,
+           subst (λ r. EvalIrrationalChain p.args.bytes.now r ok.0 ok.1 w) r_eq ok.7,
+           ok.8, ok.9, ok.10) in
+    let err : (code : ℕ) → p.evaluate_loaded.result ≡ Err code → (1 ≤ code) × (code ≤ 9) × (code ≡ 1 → ¬ Checked p.args.bytes.now) =
+        λ code eq.
+          let eb = p.evaluate_loaded.ensures.err code eq in
+          (omega eb.0, eb.1, λ is1. absurd (omega only (eb.0, is1))) in
+    let comp : (rs : List Row) (links : List (ℕ × ℕ)) →
+        CheckedWith p.args.bytes.now rs → UniqueRows rs → UnitChain p.args.bytes.now rs p.args.target_id links →
+        (res : RationalFrame) × (p.evaluate_loaded.result ≡ Ok (Ok res)) =
+        λ rs links cw' hu uc.
+          let rs_eq : rows ≡ rs = grind only (p.load-rows.ensures.complete rs cw', p.in-Some.is) in
+          let d_eq : p.deref-2.result.now ≡ rs = p.deref-2.ensures.value ∙ rs_eq in
+          p.evaluate_loaded.ensures.complete_unit hs
+            (subst UniqueRows (sym d_eq) hu)
+            links
+            (subst (λ r. UnitChain p.args.bytes.now r p.args.target_id links) (sym d_eq) uc) in
+    (rat, irr, err, comp)

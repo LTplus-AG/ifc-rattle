@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.binding.specs use Cursor, Progress
+from Rattle.binding.crate.given use project-given, cells-given
+
+abbrev pub project {𝓁} : project-given {𝓁, _}
+project = record {
+  loop-row = λ p. Cursor p.bytes.now p.table.now p.rows.now p.nodes p.row-iterator;
+}
+
+abbrev pub cells {𝓁} : cells-given {𝓁, _}
+cells = record {
+  loop-span = λ p. Progress p.bytes.now p.base p.slots.now p.spans.now p.output p.span-iterator;
+}

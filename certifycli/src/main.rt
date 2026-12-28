@@ -1,0 +1,105 @@
+//! Unified verified IFC certification CLI (`ifc-certify`).
+//!
+//! Stdin framing:
+//!   - `C4\n<ifc_bytes>` / `C3\n<ifc_bytes>`:
+//!       Compact certification (summary + all violations & irrational placement witnesses).
+//!       A string that breaks ISO 10303-21 gives an `X <id> <start> <end>` line.
+//!   - `F4\n<ifc_bytes>` / `F3\n<ifc_bytes>`:
+//!       Full certification (summary + full ledger, inverse, unique, WR11, placement records).
+//!       Malformed strings change only the exit code: readers of this report refuse unknown lines.
+//!   - `E\n<exp_len>\n<exp_bytes><ifc_bytes>`:
+//!       Dynamic EXPRESS `.exp` certification (`expschema` + `project` + `placement`).
+//!
+//! Exit codes:
+//!   0 = clean (zero violations)
+//!   1 = violations found (valid IFC file & schema, rule findings present)
+//!   2 = refusal (syntax, graph, header/schema mismatch, or malformed .exp)
+//!   3 = bad stdin framing
+//!   4 = I/O error
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+mod ifc4;
+mod ifc4x3;
+mod relations4;
+mod relations4x3;
+
+fn parse_exp_frame(input: &[u8]) -> Option<(&[u8], &[u8])> {
+    if input.len() < 4 || input[0] != b'E' || input[1] != b'\n' {
+        return None;
+    }
+    let mut i: usize = 2;
+    let mut n: usize = 0;
+    while i < input.len() && input[i] != b'\n' {
+        let b = input[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        let d = (b - b'0') as usize;
+        if n > (usize::MAX - d) / 10 {
+            return None;
+        }
+        n = n * 10 + d;
+        i += 1;
+    }
+    if i == 2 || i >= input.len() {
+        return None;
+    }
+    i += 1;
+    if n > input.len() - i {
+        return None;
+    }
+    let rest = input.split_at(i).1;
+    Some(rest.split_at(n))
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() {
+        return 4;
+    }
+    if input.len() == 0 {
+        return 3;
+    }
+    let result = if input[0] == b'E' {
+        let Some((exp_bytes, ifc_bytes)) = parse_exp_frame(&input) else {
+            return 3;
+        };
+        certify::certify_dynamic(exp_bytes, ifc_bytes)
+    } else if input[0] == b'C' || input[0] == b'F' {
+        if input.len() < 3 || input[2] != b'\n' {
+            return 3;
+        }
+        let mode = input[1];
+        if mode != b'4' && mode != b'3' {
+            return 3;
+        }
+        let full = input[0] == b'F';
+        let four = (
+            ifc4::table(),
+            relations4::parents(),
+            relations4::inverses(),
+            relations4::uniques(),
+        );
+        let three = (
+            ifc4x3::table(),
+            relations4x3::parents(),
+            relations4x3::inverses(),
+            relations4x3::uniques(),
+        );
+        certify::certify_pinned(input.split_at(3).1, mode, full, four, three)
+    } else {
+        return 3;
+    };
+
+    let Some((report, violated)) = result else {
+        return 2;
+    };
+    let mut out = io::stdout().lock();
+    if out.write_all(&report).is_err() || out.flush().is_err() {
+        return 4;
+    }
+    if violated { 1 } else { 0 }
+}

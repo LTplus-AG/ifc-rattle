@@ -1,0 +1,1063 @@
+{
+ "format": 1,
+ "tool": "scoreboard/audit_schemas.py",
+ "classes": {
+  "error": "refers to something that does not exist, or can never do what it says",
+  "suspicious": "legal but very likely unintended",
+  "info": "dead text, redundancy or an open point of ISO 10303-11"
+ },
+ "mutationControls": 32,
+ "checks": {
+  "undeclared-name-in-typeof": "error",
+  "undeclared-role-in-usedin": "error",
+  "wrong-schema-prefix": "error",
+  "typeof-literal-not-uppercase": "error",
+  "typeof-test-never-true": "error",
+  "undeclared-identifier": "error",
+  "undeclared-function": "error",
+  "undeclared-type": "error",
+  "undeclared-attribute": "error",
+  "undeclared-enumeration-item": "error",
+  "wrong-argument-count": "error",
+  "invalid-group-qualifier": "error",
+  "enumeration-type-mismatch": "error",
+  "duplicate-rule-label": "error",
+  "broken-inverse": "error",
+  "broken-unique": "error",
+  "broken-redeclaration": "error",
+  "subtype-list-mismatch": "error",
+  "index-out-of-bounds": "error",
+  "query-variable-unused": "suspicious",
+  "loop-variable-unused": "suspicious",
+  "not-applied-to-non-logical": "error",
+  "incompatible-comparison": "error",
+  "duplicate-case-label": "error",
+  "type-name-differs-from-owner": "suspicious",
+  "inverted-quantifier": "suspicious",
+  "parameter-never-used": "info",
+  "duplicate-operand": "suspicious",
+  "missing-rule-label": "suspicious",
+  "unlisted-subtype": "suspicious",
+  "attribute-only-in-subtypes": "info",
+  "group-qualified-inherited-attribute": "info",
+  "rule-unreachable": "info",
+  "abstract-without-instances": "info",
+  "function-never-called": "info",
+  "type-never-used": "info",
+  "duplicate-list-entry": "info"
+ },
+ "schemas": {
+  "IFC2X3_TC1": {
+   "file": "IFC2X3_TC1.exp",
+   "sha256": "d4754a640a48ca2b452667b8da15996806ed4bc503113e2aa8a4119cbfbc2c32",
+   "schemaName": "IFC2X3",
+   "typeofPrefix": "IFC2X3",
+   "counts": {
+    "entities": 653,
+    "types": 327,
+    "functions": 38,
+    "globalRules": 2,
+    "entityWhereRules": 339,
+    "typeWhereRules": 24,
+    "inverseAttributes": 115,
+    "uniqueRules": 17,
+    "derivedAttributes": 55
+   },
+   "upstream": {
+    "url": "https://standards.buildingsmart.org/IFC/RELEASE/IFC2x3/TC1/EXPRESS/IFC2X3_TC1.exp",
+    "sha256": "bf89eda341bccec041df37dffb79f0b8d4e3d5411d07541560d05bf69d53fc3a",
+    "schemaName": "IFC2X3",
+    "byteIdentical": false,
+    "identicalExceptSchemaNameAndComments": true
+   },
+   "findingCounts": {
+    "byClass": {
+     "error": 1,
+     "info": 6
+    },
+    "byCheck": {
+     "attribute-only-in-subtypes": 5,
+     "function-never-called": 1,
+     "invalid-group-qualifier": 1
+    }
+   },
+   "findings": [
+    {
+     "check": "invalid-group-qualifier",
+     "class": "error",
+     "line": 7009,
+     "declaration": "IFCSERVICELIFEFACTOR",
+     "rule": "WR31",
+     "token": "IFCOBJECT",
+     "message": "SELF\\IFCOBJECT: IFCOBJECT is neither a supertype nor a subtype of IFCSERVICELIFEFACTOR",
+     "source": "OR EXISTS(SELF\\IfcObject.ObjectType);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 5751,
+     "declaration": "IFCPOINTONSURFACE",
+     "rule": "DIM",
+     "token": "BASISSURFACE.DIM",
+     "message": "DIM is not declared for IFCSURFACE, only for subtypes (IFCCURVEBOUNDEDPLANE, IFCELEMENTARYSURFACE, IFCRECTANGULARTRIMMEDSURFACE, IFCSWEPTSURFACE)",
+     "source": "Dim : IfcDimensionCount := BasisSurface.Dim;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 6326,
+     "declaration": "IFCRECTANGULARTRIMMEDSURFACE",
+     "rule": "DIM",
+     "token": "BASISSURFACE.DIM",
+     "message": "DIM is not declared for IFCSURFACE, only for subtypes (IFCCURVEBOUNDEDPLANE, IFCELEMENTARYSURFACE, IFCRECTANGULARTRIMMEDSURFACE, IFCSWEPTSURFACE)",
+     "source": "Dim : IfcDimensionCount := BasisSurface.Dim;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 8187,
+     "declaration": "IFCWALLSTANDARDCASE",
+     "rule": "WR1",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC2X3.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 8617,
+     "declaration": "IFCCORRECTLOCALPLACEMENT",
+     "rule": null,
+     "token": "RELPLACEMENT.RELATIVEPLACEMENT",
+     "message": "RELATIVEPLACEMENT is not declared for IFCOBJECTPLACEMENT, only for subtypes (IFCLOCALPLACEMENT)",
+     "source": "IF (RelPlacement.RelativePlacement.Dim = 3) THEN"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 9258,
+     "declaration": "IFCSHAPEREPRESENTATIONTYPES",
+     "rule": null,
+     "token": "TEMP.DIM",
+     "message": "DIM is not declared for IFCREPRESENTATIONITEM, only for subtypes (IFCBOOLEANRESULT, IFCBOUNDINGBOX, IFCCARTESIANPOINT, IFCCARTESIANTRANSFORMATIONOPERATOR)",
+     "source": "AND (temp.Dim = 2)));"
+    },
+    {
+     "check": "function-never-called",
+     "class": "info",
+     "line": 9489,
+     "declaration": "IFCVECTORSUM",
+     "rule": null,
+     "token": "IFCVECTORSUM",
+     "message": "no rule, derivation or function calls it",
+     "source": "FUNCTION IfcVectorSum"
+    }
+   ]
+  },
+  "IFC4_ADD2_TC1": {
+   "file": "IFC4_ADD2_TC1.exp",
+   "sha256": "e0c50ac913c8617090dda3f7e24203ff0e13b30ec5fe2575941839a6edf3ac1c",
+   "schemaName": "IFC4_ADD2_TC1",
+   "typeofPrefix": "IFC4",
+   "counts": {
+    "entities": 776,
+    "types": 397,
+    "functions": 47,
+    "globalRules": 2,
+    "entityWhereRules": 652,
+    "typeWhereRules": 25,
+    "inverseAttributes": 153,
+    "uniqueRules": 4,
+    "derivedAttributes": 62
+   },
+   "upstream": {
+    "url": "https://standards.buildingsmart.org/IFC/RELEASE/IFC4/ADD2_TC1/EXPRESS/IFC4.exp",
+    "sha256": "a3e46d39a85c2b683e7167572165d74b4ff6f8ef7e7c1e7f314a4980a63c9edb",
+    "schemaName": "IFC4",
+    "byteIdentical": false,
+    "identicalExceptSchemaNameAndComments": true
+   },
+   "findingCounts": {
+    "byClass": {
+     "error": 2,
+     "suspicious": 2,
+     "info": 10
+    },
+    "byCheck": {
+     "attribute-only-in-subtypes": 9,
+     "function-never-called": 1,
+     "inverted-quantifier": 1,
+     "loop-variable-unused": 1,
+     "undeclared-name-in-typeof": 2
+    }
+   },
+   "findings": [
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 3688,
+     "declaration": "IFCBOOLEANCLIPPINGRESULT",
+     "rule": "FirstOperandType",
+     "token": "IFC4.IFCSWEPTDISCSOLID",
+     "message": "'IFC4.IFCSWEPTDISCSOLID': IFCSWEPTDISCSOLID is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4.IFCSWEPTDISCSOLID' IN TYPEOF(FirstOperand)) OR",
+     "suggestion": "IFCSWEPTDISKSOLID"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 10311,
+     "declaration": "IFCTRANSFORMER",
+     "rule": "CorrectTypeAssigned",
+     "token": "IFC4.IFCTRANFORMERTYPE",
+     "message": "'IFC4.IFCTRANFORMERTYPE': IFCTRANFORMERTYPE is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4.IFCTRANFORMERTYPE' IN TYPEOF(SELF\\IfcObject.IsTypedBy[1].RelatingType));",
+     "suggestion": "IFCTRANSFORMERTYPE"
+    },
+    {
+     "check": "inverted-quantifier",
+     "class": "suspicious",
+     "line": 3252,
+     "declaration": "IFCADVANCEDBREPWITHVOIDS",
+     "rule": "VoidsHaveAdvancedFaces",
+     "token": "NOT ('IFC4.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "message": "the rule holds only if no VSH in VOIDS has the property for all of its elements; it is violated when every AFS satisfies ('IFC4.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "source": ")) = 0;"
+    },
+    {
+     "check": "loop-variable-unused",
+     "class": "suspicious",
+     "line": 11553,
+     "declaration": "IFCGETBASISSURFACE",
+     "rule": null,
+     "token": "I",
+     "message": "the body of REPEAT I := 2 TO N never uses I, so every round computes the same values",
+     "source": "REPEAT i := 2 TO N;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3637,
+     "declaration": "IFCBEAMSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3705,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "FirstOperandClosed",
+     "token": "FIRSTOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "FirstOperandClosed : NOT('IFC4.IFCTESSELLATEDFACESET' IN TYPEOF(FirstOperand)) OR (EXISTS(FirstOperand.Closed) AND FirstOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3706,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "SecondOperandClosed",
+     "token": "SECONDOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "SecondOperandClosed : NOT('IFC4.IFCTESSELLATEDFACESET' IN TYPEOF(SecondOperand)) OR (EXISTS(SecondOperand.Closed) AND SecondOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 4268,
+     "declaration": "IFCCOLUMNSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 6940,
+     "declaration": "IFCMEMBERSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 7413,
+     "declaration": "IFCPLATESTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 9122,
+     "declaration": "IFCSLABSTANDARDCASE",
+     "rule": "HasMaterialLayerSetusage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 9905,
+     "declaration": "IFCSWEPTDISKSOLIDPOLYGONAL",
+     "rule": "DirectrixIsPolyline",
+     "token": "SELF\\IFCSWEPTDISKSOLID.DIRECTRIX.SEGMENTS",
+     "message": "SEGMENTS is not declared for IFCCURVE, only for subtypes (IFCCOMPOSITECURVE, IFCINDEXEDPOLYCURVE)",
+     "source": "(('IFC4.IFCINDEXEDPOLYCURVE' IN TYPEOF(SELF\\IfcSweptDiskSolid.Directrix)) AND NOT(EXISTS(SELF\\IfcSweptDiskSolid.Directrix.Segments)));"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10611,
+     "declaration": "IFCWALLSTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "function-never-called",
+     "class": "info",
+     "line": 12318,
+     "declaration": "IFCVECTORSUM",
+     "rule": null,
+     "token": "IFCVECTORSUM",
+     "message": "no rule, derivation or function calls it",
+     "source": "FUNCTION IfcVectorSum"
+    }
+   ]
+  },
+  "IFC4X1": {
+   "file": "IFC4X1.exp",
+   "sha256": "c925161d130bf6d41c81bdab4fca25c959be91593b8a35c6d75d665df79b61d1",
+   "schemaName": "IFC4X1",
+   "typeofPrefix": "IFC4X1",
+   "counts": {
+    "entities": 801,
+    "types": 400,
+    "functions": 47,
+    "globalRules": 2,
+    "entityWhereRules": 658,
+    "typeWhereRules": 25,
+    "inverseAttributes": 158,
+    "uniqueRules": 4,
+    "derivedAttributes": 62
+   },
+   "upstream": {
+    "url": "https://standards.buildingsmart.org/IFC/RELEASE/IFC4_1/FINAL/EXPRESS/IFC4x1.exp",
+    "sha256": "29015743562212b0ead10f2536af125bc46510fd3bf2f4b9998dfbcc464490f5",
+    "schemaName": "IFC4X1",
+    "byteIdentical": false,
+    "identicalExceptSchemaNameAndComments": true
+   },
+   "findingCounts": {
+    "byClass": {
+     "error": 4,
+     "suspicious": 2,
+     "info": 10
+    },
+    "byCheck": {
+     "attribute-only-in-subtypes": 9,
+     "function-never-called": 1,
+     "inverted-quantifier": 1,
+     "loop-variable-unused": 1,
+     "typeof-literal-not-uppercase": 2,
+     "undeclared-name-in-typeof": 2
+    }
+   },
+   "findings": [
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 7780,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X1.IfcGeometricRepresentationItem",
+     "message": "'IFC4X1.IfcGeometricRepresentationItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X1.IfcGeometricRepresentationItem','IFC4X1.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 7780,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X1.IfcMappedItem",
+     "message": "'IFC4X1.IfcMappedItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X1.IfcGeometricRepresentationItem','IFC4X1.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 3785,
+     "declaration": "IFCBOOLEANCLIPPINGRESULT",
+     "rule": "FirstOperandType",
+     "token": "IFC4X1.IFCSWEPTDISCSOLID",
+     "message": "'IFC4X1.IFCSWEPTDISCSOLID': IFCSWEPTDISCSOLID is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4X1.IFCSWEPTDISCSOLID' IN TYPEOF(FirstOperand)) OR",
+     "suggestion": "IFCSWEPTDISKSOLID"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 10515,
+     "declaration": "IFCTRANSFORMER",
+     "rule": "CorrectTypeAssigned",
+     "token": "IFC4X1.IFCTRANFORMERTYPE",
+     "message": "'IFC4X1.IFCTRANFORMERTYPE': IFCTRANFORMERTYPE is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4X1.IFCTRANFORMERTYPE' IN TYPEOF(SELF\\IfcObject.IsTypedBy[1].RelatingType));",
+     "suggestion": "IFCTRANSFORMERTYPE"
+    },
+    {
+     "check": "inverted-quantifier",
+     "class": "suspicious",
+     "line": 3275,
+     "declaration": "IFCADVANCEDBREPWITHVOIDS",
+     "rule": "VoidsHaveAdvancedFaces",
+     "token": "NOT ('IFC4X1.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "message": "the rule holds only if no VSH in VOIDS has the property for all of its elements; it is violated when every AFS satisfies ('IFC4X1.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "source": ")) = 0;"
+    },
+    {
+     "check": "loop-variable-unused",
+     "class": "suspicious",
+     "line": 11784,
+     "declaration": "IFCGETBASISSURFACE",
+     "rule": null,
+     "token": "I",
+     "message": "the body of REPEAT I := 2 TO N never uses I, so every round computes the same values",
+     "source": "REPEAT i := 2 TO N;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3734,
+     "declaration": "IFCBEAMSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3802,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "FirstOperandClosed",
+     "token": "FIRSTOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "FirstOperandClosed : NOT('IFC4X1.IFCTESSELLATEDFACESET' IN TYPEOF(FirstOperand)) OR (EXISTS(FirstOperand.Closed) AND FirstOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3803,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "SecondOperandClosed",
+     "token": "SECONDOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "SecondOperandClosed : NOT('IFC4X1.IFCTESSELLATEDFACESET' IN TYPEOF(SecondOperand)) OR (EXISTS(SecondOperand.Closed) AND SecondOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 4375,
+     "declaration": "IFCCOLUMNSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 7086,
+     "declaration": "IFCMEMBERSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 7579,
+     "declaration": "IFCPLATESTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 9325,
+     "declaration": "IFCSLABSTANDARDCASE",
+     "rule": "HasMaterialLayerSetusage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10109,
+     "declaration": "IFCSWEPTDISKSOLIDPOLYGONAL",
+     "rule": "DirectrixIsPolyline",
+     "token": "SELF\\IFCSWEPTDISKSOLID.DIRECTRIX.SEGMENTS",
+     "message": "SEGMENTS is not declared for IFCCURVE, only for subtypes (IFCCOMPOSITECURVE, IFCINDEXEDPOLYCURVE)",
+     "source": "(('IFC4X1.IFCINDEXEDPOLYCURVE' IN TYPEOF(SELF\\IfcSweptDiskSolid.Directrix)) AND NOT(EXISTS(SELF\\IfcSweptDiskSolid.Directrix.Segments)));"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10833,
+     "declaration": "IFCWALLSTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X1.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "function-never-called",
+     "class": "info",
+     "line": 12549,
+     "declaration": "IFCVECTORSUM",
+     "rule": null,
+     "token": "IFCVECTORSUM",
+     "message": "no rule, derivation or function calls it",
+     "source": "FUNCTION IfcVectorSum"
+    }
+   ]
+  },
+  "IFC4X2": {
+   "file": "IFC4X2.exp",
+   "sha256": "b3d4ae9aab3123b25d0344bef05222e7545a1f2f2debcb274283e7571c7ea6e6",
+   "schemaName": "IFC4X2",
+   "typeofPrefix": "IFC4X2",
+   "counts": {
+    "entities": 816,
+    "types": 407,
+    "functions": 47,
+    "globalRules": 2,
+    "entityWhereRules": 672,
+    "typeWhereRules": 25,
+    "inverseAttributes": 160,
+    "uniqueRules": 4,
+    "derivedAttributes": 62
+   },
+   "upstream": {
+    "url": "https://standards.buildingsmart.org/IFC/RELEASE/IFC4_2/FINAL/EXPRESS/IFC4x2.exp",
+    "sha256": "b3d4ae9aab3123b25d0344bef05222e7545a1f2f2debcb274283e7571c7ea6e6",
+    "schemaName": "IFC4X2",
+    "byteIdentical": true,
+    "identicalExceptSchemaNameAndComments": true
+   },
+   "findingCounts": {
+    "byClass": {
+     "error": 4,
+     "suspicious": 2,
+     "info": 11
+    },
+    "byCheck": {
+     "attribute-only-in-subtypes": 9,
+     "function-never-called": 1,
+     "inverted-quantifier": 1,
+     "loop-variable-unused": 1,
+     "type-never-used": 1,
+     "typeof-literal-not-uppercase": 2,
+     "undeclared-name-in-typeof": 2
+    }
+   },
+   "findings": [
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 7985,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X2.IfcGeometricRepresentationItem",
+     "message": "'IFC4X2.IfcGeometricRepresentationItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X2.IfcGeometricRepresentationItem','IFC4X2.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 7985,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X2.IfcMappedItem",
+     "message": "'IFC4X2.IfcMappedItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X2.IfcGeometricRepresentationItem','IFC4X2.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 3924,
+     "declaration": "IFCBOOLEANCLIPPINGRESULT",
+     "rule": "FirstOperandType",
+     "token": "IFC4X2.IFCSWEPTDISCSOLID",
+     "message": "'IFC4X2.IFCSWEPTDISCSOLID': IFCSWEPTDISCSOLID is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4X2.IFCSWEPTDISCSOLID' IN TYPEOF(FirstOperand)) OR",
+     "suggestion": "IFCSWEPTDISKSOLID"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 10751,
+     "declaration": "IFCTRANSFORMER",
+     "rule": "CorrectTypeAssigned",
+     "token": "IFC4X2.IFCTRANFORMERTYPE",
+     "message": "'IFC4X2.IFCTRANFORMERTYPE': IFCTRANFORMERTYPE is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4X2.IFCTRANFORMERTYPE' IN TYPEOF(SELF\\IfcObject.IsTypedBy[1].RelatingType));",
+     "suggestion": "IFCTRANSFORMERTYPE"
+    },
+    {
+     "check": "inverted-quantifier",
+     "class": "suspicious",
+     "line": 3395,
+     "declaration": "IFCADVANCEDBREPWITHVOIDS",
+     "rule": "VoidsHaveAdvancedFaces",
+     "token": "NOT ('IFC4X2.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "message": "the rule holds only if no VSH in VOIDS has the property for all of its elements; it is violated when every AFS satisfies ('IFC4X2.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "source": ")) = 0;"
+    },
+    {
+     "check": "loop-variable-unused",
+     "class": "suspicious",
+     "line": 12039,
+     "declaration": "IFCGETBASISSURFACE",
+     "rule": null,
+     "token": "I",
+     "message": "the body of REPEAT I := 2 TO N never uses I, so every round computes the same values",
+     "source": "REPEAT i := 2 TO N;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3854,
+     "declaration": "IFCBEAMSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3941,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "FirstOperandClosed",
+     "token": "FIRSTOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "FirstOperandClosed : NOT('IFC4X2.IFCTESSELLATEDFACESET' IN TYPEOF(FirstOperand)) OR (EXISTS(FirstOperand.Closed) AND FirstOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 3942,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "SecondOperandClosed",
+     "token": "SECONDOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "SecondOperandClosed : NOT('IFC4X2.IFCTESSELLATEDFACESET' IN TYPEOF(SecondOperand)) OR (EXISTS(SecondOperand.Closed) AND SecondOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 4547,
+     "declaration": "IFCCOLUMNSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 7290,
+     "declaration": "IFCMEMBERSTANDARDCASE",
+     "rule": "HasMaterialProfileSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALPROFILESETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 7783,
+     "declaration": "IFCPLATESTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 9542,
+     "declaration": "IFCSLABSTANDARDCASE",
+     "rule": "HasMaterialLayerSetusage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10326,
+     "declaration": "IFCSWEPTDISKSOLIDPOLYGONAL",
+     "rule": "DirectrixIsPolyline",
+     "token": "SELF\\IFCSWEPTDISKSOLID.DIRECTRIX.SEGMENTS",
+     "message": "SEGMENTS is not declared for IFCCURVE, only for subtypes (IFCCOMPOSITECURVE, IFCINDEXEDPOLYCURVE)",
+     "source": "(('IFC4X2.IFCINDEXEDPOLYCURVE' IN TYPEOF(SELF\\IfcSweptDiskSolid.Directrix)) AND NOT(EXISTS(SELF\\IfcSweptDiskSolid.Directrix.Segments)));"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 11088,
+     "declaration": "IFCWALLSTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X2.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "function-never-called",
+     "class": "info",
+     "line": 12804,
+     "declaration": "IFCVECTORSUM",
+     "rule": null,
+     "token": "IFCVECTORSUM",
+     "message": "no rule, derivation or function calls it",
+     "source": "FUNCTION IfcVectorSum"
+    },
+    {
+     "check": "type-never-used",
+     "class": "info",
+     "line": 666,
+     "declaration": "IFCBEARINGTYPEDISPLACEMENTENUM",
+     "rule": null,
+     "token": "IFCBEARINGTYPEDISPLACEMENTENUM",
+     "message": "no attribute, type or expression refers to it",
+     "source": "TYPE IfcBearingTypeDisplacementEnum = ENUMERATION OF"
+    }
+   ]
+  },
+  "IFC4X3": {
+   "file": "IFC4X3.exp",
+   "sha256": "f0e4d923af6e7a8be5490742c11662e48e1fd5dc1bf761f967cb5a62aa458555",
+   "schemaName": "IFC4X3_DEV_923b0514",
+   "typeofPrefix": "IFC4X3_DEV_923b0514",
+   "counts": {
+    "entities": 876,
+    "types": 436,
+    "functions": 48,
+    "globalRules": 2,
+    "entityWhereRules": 752,
+    "typeWhereRules": 25,
+    "inverseAttributes": 165,
+    "uniqueRules": 4,
+    "derivedAttributes": 60
+   },
+   "upstream": {
+    "url": "https://standards.buildingsmart.org/IFC/RELEASE/IFC4_3/HTML/IFC4X3_ADD2.exp",
+    "sha256": "f67c8762b13a099c28082061e6f16b9ef1284ceec34069792afc702725675860",
+    "schemaName": "IFC4X3_ADD2",
+    "byteIdentical": false,
+    "identicalExceptSchemaNameAndComments": true
+   },
+   "findingCounts": {
+    "byClass": {
+     "error": 4,
+     "suspicious": 1,
+     "info": 8
+    },
+    "byCheck": {
+     "attribute-only-in-subtypes": 7,
+     "function-never-called": 1,
+     "inverted-quantifier": 1,
+     "typeof-literal-not-uppercase": 2,
+     "undeclared-name-in-typeof": 2
+    }
+   },
+   "findings": [
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 8792,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X3_DEV_923b0514.IfcGeometricRepresentationItem",
+     "message": "'IFC4X3_DEV_923b0514.IfcGeometricRepresentationItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X3_DEV_923b0514.IfcGeometricRepresentationItem','IFC4X3_DEV_923b0514.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "typeof-literal-not-uppercase",
+     "class": "error",
+     "line": 8792,
+     "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+     "rule": "ApplicableOnlyToItems",
+     "token": "IFC4X3_DEV_923b0514.IfcMappedItem",
+     "message": "'IFC4X3_DEV_923b0514.IfcMappedItem': TYPEOF returns names in upper case, so this never matches",
+     "source": "ApplicableOnlyToItems : SIZEOF(QUERY(temp <* AssignedItems | (SIZEOF(TYPEOF(temp) * ['IFC4X3_DEV_923b0514.IfcGeometricRepresentationItem','IFC4X3_DEV_923b0514.IfcMappedItem']) >= 1))) = SIZEOF(AssignedItems);"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 4352,
+     "declaration": "IFCBOOLEANCLIPPINGRESULT",
+     "rule": "FirstOperandType",
+     "token": "IFC4X3_DEV_923b0514.IFCSWEPTDISCSOLID",
+     "message": "'IFC4X3_DEV_923b0514.IFCSWEPTDISCSOLID': IFCSWEPTDISCSOLID is not declared in this schema, so the test can never be TRUE",
+     "source": "('IFC4X3_DEV_923b0514.IFCSWEPTDISCSOLID' IN TYPEOF(FirstOperand)) OR",
+     "suggestion": "IFCSWEPTDISKSOLID"
+    },
+    {
+     "check": "undeclared-name-in-typeof",
+     "class": "error",
+     "line": 12816,
+     "declaration": "IFCCURVEDIM",
+     "rule": null,
+     "token": "IFC4X3_DEV_923b0514.IFCCURVESEGMENT2D",
+     "message": "'IFC4X3_DEV_923b0514.IFCCURVESEGMENT2D': IFCCURVESEGMENT2D is not declared in this schema, so the test can never be TRUE",
+     "source": "IF ('IFC4X3_DEV_923b0514.IFCCURVESEGMENT2D' IN TYPEOF(Curve))",
+     "suggestion": "IFCCURVESEGMENT"
+    },
+    {
+     "check": "inverted-quantifier",
+     "class": "suspicious",
+     "line": 3830,
+     "declaration": "IFCADVANCEDBREPWITHVOIDS",
+     "rule": "VoidsHaveAdvancedFaces",
+     "token": "NOT ('IFC4X3_DEV_923b0514.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "message": "the rule holds only if no VSH in VOIDS has the property for all of its elements; it is violated when every AFS satisfies ('IFC4X3_DEV_923b0514.IFCADVANCEDFACE' IN TYPEOF(AFS))",
+     "source": ")) = 0;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 4368,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "FirstOperandClosed",
+     "token": "FIRSTOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "FirstOperandClosed : NOT('IFC4X3_DEV_923b0514.IFCTESSELLATEDFACESET' IN TYPEOF(FirstOperand)) OR (EXISTS(FirstOperand.Closed) AND FirstOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 4370,
+     "declaration": "IFCBOOLEANRESULT",
+     "rule": "SecondOperandClosed",
+     "token": "SECONDOPERAND.CLOSED",
+     "message": "CLOSED is not declared for IFCBOOLEANOPERAND, only for subtypes (IFCPOLYGONALFACESET, IFCTRIANGULATEDFACESET)",
+     "source": "SecondOperandClosed : NOT('IFC4X3_DEV_923b0514.IFCTESSELLATEDFACESET' IN TYPEOF(SecondOperand)) OR (EXISTS(SecondOperand.Closed) AND SecondOperand.Closed);"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10281,
+     "declaration": "IFCSECTIONEDSOLIDHORIZONTAL",
+     "rule": "NoLongitudinalOffsets",
+     "token": "TEMP.LOCATION.OFFSETLONGITUDINAL",
+     "message": "OFFSETLONGITUDINAL is not declared for IFCPOINT, only for subtypes (IFCPOINTBYDISTANCEEXPRESSION)",
+     "source": "NoLongitudinalOffsets : SIZEOF(QUERY(temp <* CrossSectionPositions | EXISTS(temp.Location.OffsetLongitudinal))) = 0;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10306,
+     "declaration": "IFCSECTIONEDSURFACE",
+     "rule": "NoOffsets",
+     "token": "TEMP.LOCATION.OFFSETLATERAL",
+     "message": "OFFSETLATERAL is not declared for IFCPOINT, only for subtypes (IFCPOINTBYDISTANCEEXPRESSION)",
+     "source": "NoOffsets : SIZEOF(QUERY(temp <* CrossSectionPositions | EXISTS(temp.Location.OffsetLateral) OR EXISTS(temp.Location.OffsetVertical) OR EXISTS(temp.Location.OffsetLongitudinal))) = 0;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10306,
+     "declaration": "IFCSECTIONEDSURFACE",
+     "rule": "NoOffsets",
+     "token": "TEMP.LOCATION.OFFSETVERTICAL",
+     "message": "OFFSETVERTICAL is not declared for IFCPOINT, only for subtypes (IFCPOINTBYDISTANCEEXPRESSION)",
+     "source": "NoOffsets : SIZEOF(QUERY(temp <* CrossSectionPositions | EXISTS(temp.Location.OffsetLateral) OR EXISTS(temp.Location.OffsetVertical) OR EXISTS(temp.Location.OffsetLongitudinal))) = 0;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 10306,
+     "declaration": "IFCSECTIONEDSURFACE",
+     "rule": "NoOffsets",
+     "token": "TEMP.LOCATION.OFFSETLONGITUDINAL",
+     "message": "OFFSETLONGITUDINAL is not declared for IFCPOINT, only for subtypes (IFCPOINTBYDISTANCEEXPRESSION)",
+     "source": "NoOffsets : SIZEOF(QUERY(temp <* CrossSectionPositions | EXISTS(temp.Location.OffsetLateral) OR EXISTS(temp.Location.OffsetVertical) OR EXISTS(temp.Location.OffsetLongitudinal))) = 0;"
+    },
+    {
+     "check": "attribute-only-in-subtypes",
+     "class": "info",
+     "line": 12137,
+     "declaration": "IFCWALLSTANDARDCASE",
+     "rule": "HasMaterialLayerSetUsage",
+     "token": "TEMP.RELATINGMATERIAL",
+     "message": "RELATINGMATERIAL is not declared for IFCRELASSOCIATES, only for subtypes (IFCRELASSOCIATESMATERIAL)",
+     "source": "('IFC4X3_DEV_923b0514.IFCMATERIALLAYERSETUSAGE' IN TYPEOF(temp.RelatingMaterial))"
+    },
+    {
+     "check": "function-never-called",
+     "class": "info",
+     "line": 13901,
+     "declaration": "IFCVECTORSUM",
+     "rule": null,
+     "token": "IFCVECTORSUM",
+     "message": "no rule, derivation or function calls it",
+     "source": "FUNCTION IfcVectorSum"
+    }
+   ]
+  }
+ },
+ "acrossSchemas": [
+  {
+   "check": "invalid-group-qualifier",
+   "class": "error",
+   "declaration": "IFCSERVICELIFEFACTOR",
+   "rule": "WR31",
+   "token": "IFCOBJECT",
+   "lines": {
+    "IFC2X3_TC1": 7009
+   },
+   "present": [
+    "IFC2X3_TC1"
+   ]
+  },
+  {
+   "check": "inverted-quantifier",
+   "class": "suspicious",
+   "declaration": "IFCADVANCEDBREPWITHVOIDS",
+   "rule": "VoidsHaveAdvancedFaces",
+   "token": "NOT ('IFCADVANCEDFACE' IN TYPEOF(AFS))",
+   "lines": {
+    "IFC4_ADD2_TC1": 3252,
+    "IFC4X1": 3275,
+    "IFC4X2": 3395,
+    "IFC4X3": 3830
+   },
+   "present": [
+    "IFC4_ADD2_TC1",
+    "IFC4X1",
+    "IFC4X2",
+    "IFC4X3"
+   ]
+  },
+  {
+   "check": "loop-variable-unused",
+   "class": "suspicious",
+   "declaration": "IFCGETBASISSURFACE",
+   "rule": null,
+   "token": "I",
+   "lines": {
+    "IFC4_ADD2_TC1": 11553,
+    "IFC4X1": 11784,
+    "IFC4X2": 12039
+   },
+   "present": [
+    "IFC4_ADD2_TC1",
+    "IFC4X1",
+    "IFC4X2"
+   ]
+  },
+  {
+   "check": "typeof-literal-not-uppercase",
+   "class": "error",
+   "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+   "rule": "ApplicableOnlyToItems",
+   "token": "IfcGeometricRepresentationItem",
+   "lines": {
+    "IFC4X1": 7780,
+    "IFC4X2": 7985,
+    "IFC4X3": 8792
+   },
+   "present": [
+    "IFC4X1",
+    "IFC4X2",
+    "IFC4X3"
+   ]
+  },
+  {
+   "check": "typeof-literal-not-uppercase",
+   "class": "error",
+   "declaration": "IFCPRESENTATIONLAYERWITHSTYLE",
+   "rule": "ApplicableOnlyToItems",
+   "token": "IfcMappedItem",
+   "lines": {
+    "IFC4X1": 7780,
+    "IFC4X2": 7985,
+    "IFC4X3": 8792
+   },
+   "present": [
+    "IFC4X1",
+    "IFC4X2",
+    "IFC4X3"
+   ]
+  },
+  {
+   "check": "undeclared-name-in-typeof",
+   "class": "error",
+   "declaration": "IFCBOOLEANCLIPPINGRESULT",
+   "rule": "FirstOperandType",
+   "token": "IFCSWEPTDISCSOLID",
+   "lines": {
+    "IFC4_ADD2_TC1": 3688,
+    "IFC4X1": 3785,
+    "IFC4X2": 3924,
+    "IFC4X3": 4352
+   },
+   "present": [
+    "IFC4_ADD2_TC1",
+    "IFC4X1",
+    "IFC4X2",
+    "IFC4X3"
+   ]
+  },
+  {
+   "check": "undeclared-name-in-typeof",
+   "class": "error",
+   "declaration": "IFCCURVEDIM",
+   "rule": null,
+   "token": "IFCCURVESEGMENT2D",
+   "lines": {
+    "IFC4X3": 12816
+   },
+   "present": [
+    "IFC4X3"
+   ]
+  },
+  {
+   "check": "undeclared-name-in-typeof",
+   "class": "error",
+   "declaration": "IFCTRANSFORMER",
+   "rule": "CorrectTypeAssigned",
+   "token": "IFCTRANFORMERTYPE",
+   "lines": {
+    "IFC4_ADD2_TC1": 10311,
+    "IFC4X1": 10515,
+    "IFC4X2": 10751
+   },
+   "present": [
+    "IFC4_ADD2_TC1",
+    "IFC4X1",
+    "IFC4X2"
+   ]
+  }
+ ]
+}

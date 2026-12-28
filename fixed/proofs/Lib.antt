@@ -1,0 +1,102 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.fixed.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, length, ◌≤◌, ◌<◌, ◌≡◌, inl, inr, ◌⊎◌, refl
+from Rattle.scanner.specs.Grammar.Digits use empty
+from Rattle.scanner.specs.Numbers use digits_unique, no_number_clash
+from Rattle.scanner.specs use NotClass, digit, Digits
+from Rattle.fixed.specs use Run, Fraction, Magnitude, Sign
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub run-returns-then-bytes-eq46-clause-sound {𝓁} : needs.run-returns-then-bytes-eq46-clause-sound-goal {𝓁}
+run-returns-then-bytes-eq46-clause-sound p n j eq =
+    let first : Digits p.args.bytes.now p.args.start p.args.start 0 = empty in
+    grind first
+
+pub magnitude-returns-clause-sound {𝓁} : needs.magnitude-returns-clause-sound-goal {𝓁}
+magnitude-returns-clause-sound p m eq =
+    let w = p.in_ok-whole.field-0 in
+    let digits = p.run-whole.ensures.sound w.0 w.1 p.in_ok-whole.is in
+    (w.1, w.0, p.in_ok-f.field-0, digits, grind, p.fraction-f.ensures.sound _ p.in_ok-f.is, grind, grind)
+
+stop : {bs : List ℕ} {s j n : ℕ} → Run bs s j n → NotClass digit bs j
+stop run =
+    elim run.3 [
+      | inl done ↦ inl done
+      | inr dot ↦ inr (46, dot, refl)
+    ]
+
+same : {bs : List ℕ} {s i j m n : ℕ} →
+    Digits bs s i m → NotClass digit bs i → Run bs s j n → (i ≡ j) × (m ≡ n)
+same a last b = digits_unique a b.2 last (stop b)
+
+pub run-returns-then-bytes-eq46-clause-complete {𝓁} : needs.run-returns-then-bytes-eq46-clause-complete-goal {𝓁}
+run-returns-then-bytes-eq46-clause-complete p n j run bound =
+    let first : Digits p.args.bytes.now p.args.start p.args.start 0 = empty in
+    let last : NotClass digit p.args.bytes.now p.args.start = grind in
+    grind (same first last run)
+
+pub run-returns-in_err-n-clause-complete {𝓁} : needs.run-returns-in_err-n-clause-complete-goal {𝓁}
+run-returns-in_err-n-clause-complete p n j run bound =
+    absurd (no_number_clash (p.number-n.ensures.refused p.in_err-n.is) run.2 (grind) bound (stop run))
+
+pub run-returns-then-bytes-ne46-clause-complete {𝓁} : needs.run-returns-then-bytes-ne46-clause-complete-goal {𝓁}
+run-returns-then-bytes-ne46-clause-complete p n j run bound =
+    let pair = p.in_ok-n.field-0 in
+    let ds = p.number-n.ensures.value pair.0 pair.1 p.in_ok-n.is in
+    let last = p.number-n.ensures.maximal pair.0 pair.1 p.in_ok-n.is in
+    grind (same ds.2 last run)
+
+pub run-returns-clause-complete {𝓁} : needs.run-returns-clause-complete-goal {𝓁}
+run-returns-clause-complete p n j run bound =
+    let pair = p.in_ok-n.field-0 in
+    let ds = p.number-n.ensures.value pair.0 pair.1 p.in_ok-n.is in
+    let last = p.number-n.ensures.maximal pair.0 pair.1 p.in_ok-n.is in
+    grind (same ds.2 last run)
+
+pub fraction-returns-clause-complete {𝓁} : needs.fraction-returns-clause-complete-goal {𝓁}
+fraction-returns-clause-complete p f fraction =
+    elim fraction [
+      | inl eof ↦ absurd grind
+      | inr tail ↦
+        let found = p.run-raw.ensures.complete tail.0 (length p.args.bytes.now) tail.2 (grind) in
+        p.pad.ensures.complete f (grind found)
+    ]
+
+pub magnitude-returns-in_err-f-clause-complete {𝓁} : needs.magnitude-returns-in_err-f-clause-complete-goal {𝓁}
+magnitude-returns-in_err-f-clause-complete p m good =
+    let whole = p.run-whole.ensures.complete good.1 good.0 good.3 (grind) in
+    let tail = p.fraction-f.ensures.complete good.2 (grind whole) in
+    grind (whole, tail)
+
+pub magnitude-returns-then-m-gt1000000000-clause-complete {𝓁} : needs.magnitude-returns-then-m-gt1000000000-clause-complete-goal {𝓁}
+magnitude-returns-then-m-gt1000000000-clause-complete p m good =
+    let whole = p.run-whole.ensures.complete good.1 good.0 good.3 (grind) in
+    let tail = p.fraction-f.ensures.complete good.2 (grind whole) in
+    grind (whole, tail)
+
+pub magnitude-returns-clause-complete {𝓁} : needs.magnitude-returns-clause-complete-goal {𝓁}
+magnitude-returns-clause-complete p m good =
+    let whole = p.run-whole.ensures.complete good.1 good.0 good.3 (grind) in
+    let tail = p.fraction-f.ensures.complete good.2 (grind whole) in
+    grind (whole, tail)
+
+pub parse-returns-in_err-m-clause-complete {𝓁} : needs.parse-returns-in_err-m-clause-complete-goal {𝓁}
+parse-returns-in_err-m-clause-complete p v good =
+    let sign = p.sign-start.ensures.complete good.0 good.1 good.3 in
+    let m = p.magnitude-m.ensures.complete good.2 (grind sign) in
+    grind (sign, m)
+
+pub parse-returns-then-negative-clause-complete {𝓁} : needs.parse-returns-then-negative-clause-complete-goal {𝓁}
+parse-returns-then-negative-clause-complete p v good =
+    let sign = p.sign-start.ensures.complete good.0 good.1 good.3 in
+    let m = p.magnitude-m.ensures.complete good.2 (grind sign) in
+    grind (sign, m)
+
+pub parse-returns-clause-complete {𝓁} : needs.parse-returns-clause-complete-goal {𝓁}
+parse-returns-clause-complete p v good =
+    let sign = p.sign-start.ensures.complete good.0 good.1 good.3 in
+    let m = p.magnitude-m.ensures.complete good.2 (grind sign) in
+    grind (sign, m)

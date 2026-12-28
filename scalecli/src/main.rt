@@ -1,0 +1,154 @@
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+mod raw;
+
+fn number(bytes: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
+    let mut end = start;
+    while end < bytes.len() && bytes[end] >= b'0' && bytes[end] <= b'9' {
+        end += 1;
+    }
+    if start == end {
+        return None;
+    }
+    let mut digits = Vec::new();
+    let mut i = end;
+    while i > start {
+        i -= 1;
+        digits.push(bytes[i] - b'0');
+    }
+    Some((digits, end))
+}
+
+fn emit(output: &mut Vec<u8>, negative: bool, digits: &[u8]) {
+    let mut i = digits.len();
+    while i > 0 && digits[i - 1] == 0 {
+        i -= 1;
+    }
+    if i == 0 {
+        output.push(b'0');
+    } else if negative {
+        output.push(b'-');
+    }
+    while i > 0 {
+        i -= 1;
+        output.push(b'0' + digits[i]);
+    }
+}
+
+fn signed(bytes: &[u8], start: usize, sep: u8) -> Option<(Vec<u8>, bool, usize)> {
+    let neg = start < bytes.len() && bytes[start] == b'-';
+    let (digits, end) = number(bytes, if neg { start + 1 } else { start })?;
+    if end == bytes.len() || bytes[end] != sep { return None; }
+    Some((digits, neg, end + 1))
+}
+
+fn shift(bytes: &[u8], start: usize, sep: u8) -> Option<(usize, usize)> {
+    let mut n: usize = 0;
+    let mut i = start;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        n = n * 10 + (bytes[i] - b'0') as usize;
+        if n > 1000000 { return None; }
+        i += 1;
+    }
+    if i == start || i == bytes.len() || bytes[i] != sep { return None; }
+    Some((n, i + 1))
+}
+
+fn exponent(bytes: &[u8], start: usize, sep: u8) -> Option<(i32, usize)> {
+    if start >= bytes.len() { return None; }
+    let negative = bytes[start] == b'-';
+    let begin = if negative { start + 1 } else { start };
+    let mut i = begin;
+    let mut n: i64 = 0;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        n = n * 10 + (bytes[i] - b'0') as i64;
+        if n > 2147483648 { return None; }
+        i += 1;
+    }
+    if i == begin || i == bytes.len() || bytes[i] != sep { return None; }
+    if !negative && n == 2147483648 { return None; }
+    let exp = if negative { -n } else { n };
+    Some((exp as i32, i + 1))
+}
+
+fn emit_exponent(out: &mut Vec<u8>, exp: i64) {
+    out.push(b' ');
+    if exp < 0 {
+        out.push(b'-');
+        precise::number(out, (-(exp as i128)) as u128);
+    } else {
+        precise::number(out, exp as u128);
+    }
+    out.push(b'\n');
+}
+
+fn at(bytes: &[u8], start: usize, out: &mut Vec<u8>) -> Option<usize> {
+    let op = bytes[start];
+    let (a, sa, i) = signed(bytes, start + 2, b' ')?;
+    let (x, j) = exponent(bytes, i, b' ')?;
+    let (b, sb, k) = signed(bytes, j, b' ')?;
+    let (y, end) = exponent(bytes, k, b'\n')?;
+    if !bignat::valid(&a) || !bignat::valid(&b) { return None; }
+    if op == b'M' {
+        let (e, neg, c) = scale::product_at(&a, sa, x, &b, sb, y);
+        emit(out, neg, &c);
+        emit_exponent(out, e);
+    } else {
+        let (e, _, _, neg, c) = scale::sum_at(op == b'S', &a, sa, x, &b, sb, y)?;
+        emit(out, neg, &c);
+        emit_exponent(out, e as i64);
+    }
+    Some(end)
+}
+
+fn row(bytes: &[u8], start: usize, out: &mut Vec<u8>) -> Option<usize> {
+    if bytes.len() - start < 2 || bytes[start + 1] != b' ' { return None; }
+    let op = bytes[start];
+    if op == b'D' {
+        let ((sign, digits, minus, power), end) = raw::row(bytes, start + 2)?;
+        if digits.len() == 0 {
+            out.push(b'0');
+        } else {
+            emit(out, sign, &digits);
+            let mut n = power.len();
+            while n > 0 && power[n - 1] == 0 { n -= 1; }
+            if n > 0 {
+                out.push(b'E');
+                emit(out, minus, &power);
+            }
+        }
+        out.push(b'\n');
+        return Some(end);
+    }
+    if op == b'A' || op == b'S' || op == b'M' { return at(bytes, start, out); }
+    let (a, sa, i) = signed(bytes, start + 2, b' ')?;
+    let (x, j) = shift(bytes, i, b' ')?;
+    let (b, sb, k) = signed(bytes, j, b' ')?;
+    let (y, end) = shift(bytes, k, b'\n')?;
+    if !bignat::valid(&a) || !bignat::valid(&b) { return None; }
+    if op == b'+' || op == b'-' {
+        let (neg, c) = scale::shifted(op == b'-', &a, sa, x, &b, sb, y)?;
+        emit(out, neg, &c);
+    } else if op == b'*' && x == 0 && y == 0 {
+        let (_, neg, c) = scale::product_at(&a, sa, 0, &b, sb, 0);
+        emit(out, neg, &c);
+    } else {
+        return None;
+    }
+    out.push(b'\n');
+    Some(end)
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        let Some(end) = row(&input, i, &mut out) else { return 1; };
+        i = end;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

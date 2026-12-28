@@ -1,0 +1,92 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.ledger.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, length, ◌≡◌, refl
+from Rattle.ledger.specs use Cell, Node, Item, Items, Line, Rows
+from Rattle.ledger.specs.Items use begin, append
+from Rattle.ledger.specs.Rows use empty, add
+from Rattle.wire.specs use Number, Field
+from Rattle.wire.specs.Number use one, more
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub cells-loop-i-init {𝓁} : needs.cells-loop-i-init-goal {𝓁}
+cells-loop-i-init p = (omega, begin)
+
+pub cells-loop-i-preserved {𝓁} : needs.cells-loop-i-preserved-goal {𝓁}
+cells-loop-i-preserved p =
+    let step = append p.loop-i.i p.element-cs.value p.loop-i.out p.borrow-cell.new
+        p.loop-i.invariant.1 p.element-cs.is p.cell.ensures.value in
+    (grind, grind step)
+
+pub records-loop-i-init {𝓁} : needs.records-loop-i-init-goal {𝓁}
+records-loop-i-init p = (omega, rw p.new-out.ensures.value empty)
+
+pub records-loop-i-preserved {𝓁} : needs.records-loop-i-preserved-goal {𝓁}
+records-loop-i-preserved p =
+    let step = add p.loop-i.i p.element-nodes.value p.loop-i.out p.row-out.result
+        p.loop-i.invariant.1 p.element-nodes.is p.row-out.ensures.value in
+    (grind, grind step)
+
+-- Lift the canonical decimal argument of wire/proofs through every cell
+-- and row, including the actual count of cells when arity is wrong.
+
+number_unique : {before : List ℕ} {n m : ℕ} {a b : List ℕ}
+    → Number before n a → Number before m b → n ≡ m → a ≡ b
+number_unique (one d lo) (one e hi) eq = grind
+number_unique (one d lo) (more p e text pos hi prev) eq = absurd omega
+number_unique (more p d text pos lo prev) (one e hi) eq = absurd omega
+number_unique (more p d x pos lo prev) (more q e y nz hi other) eq =
+    grind (number_unique prev other omega)
+
+field_unique : {a b x y : List ℕ} {n : ℕ}
+    → Field a n x → Field b n y → a ≡ b → x ≡ y
+field_unique p q eq = number_unique p (rw eq q) refl
+
+item_unique : {a b x y : List ℕ} {c : Cell}
+    → Item a c x → Item b c y → a ≡ b → x ≡ y
+item_unique p q eq =
+    let start = field_unique p.3 q.3 eq in
+    let stop = field_unique p.4 q.4 start in
+    let code = field_unique p.5 q.5 stop in
+    field_unique p.6 q.6 code
+
+items_unique : {before : List ℕ} {cs : List Cell} {i j : ℕ} {x y : List ℕ}
+    → Items before cs i x → Items before cs j y → i ≡ j → x ≡ y
+items_unique begin begin eq = refl
+items_unique begin (append j c a b prev at item) eq = absurd omega
+items_unique (append i c a b prev at item) begin eq = absurd omega
+items_unique (append i c a b prev at item) (append j t d e other hit next) eq =
+    let same : c ≡ t = grind in
+    item_unique {b = d} item (rw same next) (items_unique prev other omega)
+
+line_unique : {a b x y : List ℕ} {n : Node}
+    → Line a n x → Line b n y → a ≡ b → x ≡ y
+line_unique p q eq =
+    let id = field_unique p.5 q.5 (grind) in
+    let table = field_unique p.6 q.6 id in
+    let arity = field_unique p.7 q.7 table in
+    let verdict = field_unique p.8 q.8 arity in
+    let body = items_unique {y = q.4} p.9 (rw verdict q.9) refl in
+    grind
+
+rows_unique : {ns : List Node} {i j : ℕ} {x y : List ℕ}
+    → Rows ns i x → Rows ns j y → i ≡ j → x ≡ y
+rows_unique empty empty eq = refl
+rows_unique empty (add j r a b prev at line) eq = absurd omega
+rows_unique (add i r a b prev at line) empty eq = absurd omega
+rows_unique (add i r a b prev at line) (add j t c d other hit next) eq =
+    let same : r ≡ t = grind in
+    line_unique {b = c} line (rw same next) (rows_unique prev other omega)
+
+pub render-returns-clause-sound {𝓁} : needs.render-returns-clause-sound-goal {𝓁}
+render-returns-clause-sound p text eq =
+    let payload = p.in_ok-_rows.field-0 in
+    (payload.0, payload.1, p.load-_rows.ensures.sound payload.0 payload.1 p.in_ok-_rows.is,
+        grind p.records.ensures.value)
+
+pub render-returns-clause-complete {𝓁} : needs.render-returns-clause-complete-goal {𝓁}
+render-returns-clause-complete p text ledger =
+    let loaded = p.load-_rows.ensures.complete ledger.0 ledger.1 ledger.2 in
+    let same = rows_unique {i = length ledger.1} {x = p.records.result} (grind loaded) ledger.3 refl in
+    grind same

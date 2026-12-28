@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.conformance.specs use Valid, Hit
+from Rattle.conformance.crate.given use valid-given, hit-given, reaches-size-type
+
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+  loop-id = λ p. (Valid p.parents.now p.id-iterator → Valid p.parents.now p.choices.now)
+      × (Valid p.parents.now p.choices.now → Valid p.parents.now p.id-iterator);
+}
+
+abbrev pub hit {𝓁} : hit-given {𝓁, _}
+hit = record {
+  loop-id = λ p. (Hit p.parents.now p.actual p.id-iterator → Hit p.parents.now p.actual p.choices.now)
+      × (Hit p.parents.now p.actual p.choices.now → Hit p.parents.now p.actual p.id-iterator);
+}
+
+abbrev pub reaches-size {𝓁} : reaches-size-type {𝓁}
+reaches-size parents a b limit = limit

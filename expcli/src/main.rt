@@ -1,0 +1,48 @@
+//! stdin: mode LF decimal-schema-length LF schema [IFC]
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn dump(schema: &[u8]) -> Option<Vec<u8>> {
+    let (entries, parents) = expschema::compile(schema)?;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < entries.len() {
+        out.extend_from_slice(b"E ");
+        out.extend_from_slice(&entries[i].0);
+        wire::field(&mut out, if entries[i].2 { 1 } else { 0 });
+        wire::field(&mut out, parents[i + 1] as usize);
+        out.push(b' ');
+        out.extend_from_slice(&entries[i].1);
+        out.push(b'\n');
+        i += 1;
+    }
+    Some(out)
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    if input.len() < 4 || input[1] != b'\n' || (input[0] != b'T' && input[0] != b'L') { return 2; }
+    let mut i = 2;
+    let mut n = 0usize;
+    while i < input.len() && input[i] != b'\n' {
+        let b = input[i];
+        if b < b'0' || b > b'9' || n > input.len() / 10 { return 2; }
+        n = n * 10 + (b - b'0') as usize;
+        i += 1;
+    }
+    if i == 2 || i == input.len() { return 2; }
+    i += 1;
+    if n > input.len() - i { return 2; }
+    let schema = &input[i..i+n];
+    let report = if input[0] == b'T' {
+        if i + n != input.len() { return 2; }
+        dump(schema)
+    } else {
+        expschema::compile_and_render(schema, &input[i+n..])
+    };
+    let Some(bytes) = report else { return 1; };
+    let mut out = io::stdout().lock();
+    if out.write_all(&bytes).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

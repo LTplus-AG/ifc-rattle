@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+from Rattle.layout.specs use Prefix, Gap, Rows
+from Rattle.layout.crate.given use first_error-given, seek-given, batch-given
+
+abbrev pub first_error {𝓁} : first_error-given {𝓁, _}
+first_error = record {
+  loop-i = λ p. Prefix p.slots.now p.actual.now p.i;
+  loop-i-measure = λ p. length p.slots - p.i;
+}
+
+abbrev pub seek {𝓁} : seek-given {𝓁, _}
+seek = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × Gap p.bytes.now p.start p.i p.token;
+  loop-i-measure = λ p. p.end - p.i;
+}
+
+abbrev pub batch {𝓁} : batch-given {𝓁, _}
+batch = record {
+  loop-pos = λ p. (p.pos ≤ length p.bytes.now) × Rows p.bytes.now p.pos p.out;
+  loop-pos-measure = λ p. length p.bytes - p.pos;
+}

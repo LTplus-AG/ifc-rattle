@@ -1,0 +1,552 @@
+from RattleGenerated.Prelude use ◌⊎◌, inl, inr, ⊤, ◌<◌, ◌/◌, ◌%◌, List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌*◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false, refl
+from native.List use get_elem?
+from Prim.Native.Nat use zero, suc
+from std.Path use subst
+use Rattle.core.specs.Traits.Cmp as cmp
+pub from Rattle.explex.specs use Word, Statement
+from Rattle.expsign.specs use at, has, same
+pub from Rattle.reftypes.specs use Table, Entry, Domain, DomainAt, HasAt, Name, Tables, Report, CellResult, Checked
+pub from Rattle.expheader.specs use SchemaMatches
+use Rattle.expdecl.specs as D
+use Rattle.expflat.specs as F
+from Rattle.explex.specs use lex
+from Rattle.wire.specs use Field
+
+abbrev pub Def : Type 0
+Def = Word × Statement
+abbrev pub Change : Type 0
+Change = Word × Word × Statement
+abbrev pub Own : Type 0
+Own = Word × List Def × List Change
+-- The declared types, and the WHERE rules with the names of their types.
+abbrev pub Types : Type 0
+Types = List Def × List Def
+abbrev pub Source : Type 0
+Source = Types × List Own
+abbrev pub Slot : Type 0
+Slot = Word × Word × Statement
+abbrev pub Memo : Type 0
+Memo = List (Statement × ℕ)
+abbrev pub State : Type 0
+State = List Domain × Memo
+abbrev pub Limits : Type 0
+Limits = ℕ × ℕ × Bool
+abbrev pub Scan : Type 0
+Scan = ℕ × ℕ × Own × Source
+
+-- Opaque, so that proofs don't unfold 128 levels of a recursion.
+unfoldable pub depth : ℕ
+depth = 128
+
+abbrev pub tail : Statement → ℕ → Statement
+tail s n = cond (ltb (length s) n) [] (drop n s)
+
+-- ---- Declarations
+
+abbrev pub section : Statement → ℕ → ℕ
+section s old = cond (has s 0 [ 68, 69, 82, 73, 86, 69 ]) 1
+    (cond (has s 0 [ 73, 78, 86, 69, 82, 83, 69 ] || has s 0 [ 85, 78, 73, 81, 85, 69 ] || has s 0 [ 87, 72, 69, 82, 69 ]) 2 old)
+
+abbrev pub member : Own → ℕ → Statement → Own
+member o sec s = let i = cond (has s 0 [ 68, 69, 82, 73, 86, 69 ]) 1 0 in
+    cond (eqb sec 0) (o.0, o.1 ++ [ (at s 0, tail s (cond (has s 2 [ 79, 80, 84, 73, 79, 78, 65, 76 ]) 3 2)) ], o.2)
+   (cond (eqb sec 1 && has s i [ 83, 69, 76, 70 ])
+        (o.0, o.1, o.2 ++ [ (at s (i + 2), at s (i + 4), [ at s (i + 6) ]) ]) o)
+
+abbrev pub condition : Statement → Statement
+condition s = tail s (cond (has s 0 [ 87, 72, 69, 82, 69 ]) 3 2)
+
+abbrev pub start : Source → Own → Statement → Scan
+start src o s =
+    cond (has s 0 [ 84, 89, 80, 69 ]) (1, 0, (at s 1, [], []), ((src.0.0 ++ [ (at s 1, tail s 3) ], src.0.1), src.1))
+   (cond (has s 0 [ 69, 78, 84, 73, 84, 89 ]) (2, 0, (at s 1, [], []), src)
+   (cond (has s 0 [ 70, 85, 78, 67, 84, 73, 79, 78 ]) (3, 0, o, src)
+   (cond (has s 0 [ 82, 85, 76, 69 ]) (4, 0, o, src) (0, 0, o, src))))
+
+abbrev pub step : Scan → Statement → Scan
+step st s = let m = st.0 in let o = st.2 in let src = st.3 in
+    cond (eqb m 0) (start src o s)
+   (cond (eqb m 2)
+        (cond (eqb (length s) 1 && has s 0 [ 69, 78, 68, 95, 69, 78, 84, 73, 84, 89 ]) (0, 0, ([], [], []), (src.0, src.1 ++ [ o ]))
+            (let next = section s st.1 in (2, next, member o next s, src)))
+        (cond (eqb (length s) 1 && ((eqb m 1 && has s 0 [ 69, 78, 68, 95, 84, 89, 80, 69 ]) || (eqb m 3 && has s 0 [ 69, 78, 68, 95, 70, 85, 78, 67, 84, 73, 79, 78 ])
+            || (eqb m 4 && has s 0 [ 69, 78, 68, 95, 82, 85, 76, 69 ]))) (0, 0, o, src)
+            (cond (eqb m 1) (m, st.1, o, ((src.0.0, src.0.1 ++ [ (o.0, condition s) ]), src.1)) st)))
+
+abbrev pub run : Scan → List Statement → Source
+run st [] = st.3
+run st (s ∷ ss) = run (step st s) ss
+
+abbrev pub collect : List Statement → Source
+collect = run (0, 0, ([], [], []), (([], []), []))
+
+-- ---- Names
+
+abbrev pub alike : Statement → Statement → Bool
+alike = cmp.list_eq same
+
+abbrev pub class_from : Table → Word → ℕ → ℕ
+class_from [] k i = 0
+class_from (e ∷ es) k i = cond (leb 4294967295 i) 0 (cond (same e.0 k) (i + 1) (class_from es k (i + 1)))
+
+-- One-based, as in `reftypes`. Zero is no class.
+abbrev pub class : Table → Word → ℕ
+class t k = class_from t k 0
+
+abbrev pub find : List Def → Word → Option Statement
+find [] k = None
+find (d ∷ ds) k = cond (same d.0 k) (Some d.1) (find ds k)
+
+abbrev pub unwrap : List Def → Statement → ℕ → Option Statement
+unwrap ds e zero = cond (eqb (length e) 1) (elim (find ds (at e 0)) [ None ↦ Some e | Some _ ↦ None ]) (Some e)
+unwrap ds e (suc n) = cond (eqb (length e) 1)
+    (elim (find ds (at e 0)) [ None ↦ Some e | Some rhs ↦ unwrap ds rhs n ]) (Some e)
+
+abbrev pub listed : Statement → Statement
+listed [] = []
+listed (w ∷ ws) = cond (same w [ 44 ] || same w [ 41 ]) (listed ws) (w ∷ listed ws)
+
+abbrev pub slot : List Word → Word → ℕ → Option ℕ
+slot [] k i = Some i
+slot (w ∷ ws) k i = cond (same w k) None
+    (cond (cmp.is_gt (cmp.list_partial_cmp (λ x y. Some (cmp.nat_cmp x y)) w k)) (Some i) (slot ws k (i + 1)))
+
+abbrev pub insert : List Word → Word → List Word
+insert ws k = elim (slot ws k 0) [ None ↦ ws | Some i ↦ take i ws ++ (k ∷ drop i ws) ]
+
+abbrev pub Gather : Type 0
+Gather = Statement → List Word → Option (List Word)
+
+abbrev pub walk : Gather → List Def → Statement → List Word → Option (List Word)
+walk inner ds [] acc = Some acc
+walk inner ds (w ∷ ws) acc = elim (unwrap ds [ w ] depth) [
+    | None ↦ None
+    | Some b ↦ cond (has b 0 [ 83, 69, 76, 69, 67, 84 ])
+        (elim (inner (listed (tail b 2)) acc) [ None ↦ None | Some more ↦ walk inner ds ws more ])
+        (walk inner ds ws (insert acc w))
+    ]
+
+abbrev pub gather : List Def → ℕ → Gather
+gather ds zero ws acc = None
+gather ds (suc n) ws acc = walk (gather ds n) ds ws acc
+
+-- ---- Domains
+
+abbrev pub number : Word → ℕ → Option ℕ
+number [] n = Some n
+number (b ∷ bs) n = cond (leb 48 b && leb b 57 && leb n 429496728) (number bs (n * 10 + (b - 48))) None
+
+abbrev pub limits : Statement → Option Limits
+limits s =
+    elim (number (at s 2) 0) [
+      | None ↦ None
+      | Some lo ↦ elim (cond (has s 4 [ 63 ]) (Some 4294967295) (number (at s 4) 0)) [
+          | None ↦ None
+          | Some hi ↦ let u = has s 0 [ 83, 69, 84 ] || has s 7 [ 85, 78, 73, 81, 85, 69 ] in
+              cond (ltb hi lo) None
+             (cond (has s 0 [ 65, 82, 82, 65, 89 ])
+                (cond (has s 4 [ 63 ] || leb 4294967295 (hi - lo)) None (Some (hi - lo + 1, hi - lo + 1, u)))
+                (Some (lo, hi, u)))
+        ]
+    ]
+
+-- What `limits` says about these types, by computation.
+
+-- SET [1:?] OF REAL
+pub set_from_one : limits [ [ 83, 69, 84 ], [ 91 ], [ 49 ], [ 58 ], [ 63 ], [ 93 ], [ 79, 70 ], [ 82, 69, 65, 76 ] ] ≡ Some (1, 4294967295, true)
+set_from_one = refl
+
+-- LIST [2:4] OF UNIQUE REAL
+pub unique_list : limits [ [ 76, 73, 83, 84 ], [ 91 ], [ 50 ], [ 58 ], [ 52 ], [ 93 ], [ 79, 70 ], [ 85, 78, 73, 81, 85, 69 ], [ 82, 69, 65, 76 ] ] ≡ Some (2, 4, true)
+unique_list = refl
+
+-- LIST [2:4] OF REAL
+pub plain_list : limits [ [ 76, 73, 83, 84 ], [ 91 ], [ 50 ], [ 58 ], [ 52 ], [ 93 ], [ 79, 70 ], [ 82, 69, 65, 76 ] ] ≡ Some (2, 4, false)
+plain_list = refl
+
+-- ARRAY [1:3] OF REAL has three elements, and so has ARRAY [0:2] OF REAL.
+pub array_from_one : limits [ [ 65, 82, 82, 65, 89 ], [ 91 ], [ 49 ], [ 58 ], [ 51 ], [ 93 ], [ 79, 70 ], [ 82, 69, 65, 76 ] ] ≡ Some (3, 3, false)
+array_from_one = refl
+
+pub array_from_zero : limits [ [ 65, 82, 82, 65, 89 ], [ 91 ], [ 48 ], [ 58 ], [ 50 ], [ 93 ], [ 79, 70 ], [ 82, 69, 65, 76 ] ] ≡ Some (3, 3, false)
+array_from_zero = refl
+
+-- ARRAY [1:?] OF REAL has no length.
+pub open_array : limits [ [ 65, 82, 82, 65, 89 ], [ 91 ], [ 49 ], [ 58 ], [ 63 ], [ 93 ], [ 79, 70 ], [ 82, 69, 65, 76 ] ] ≡ None
+open_array = refl
+
+abbrev pub scalar : Word → Option ℕ
+scalar w = cond (same w [ 66, 79, 79, 76, 69, 65, 78 ]) (Some 5) (cond (same w [ 76, 79, 71, 73, 67, 65, 76 ]) (Some 6)
+    (cond (same w [ 83, 84, 82, 73, 78, 71 ]) (Some 7) (cond (same w [ 73, 78, 84, 69, 71, 69, 82 ]) (Some 8)
+    (cond (same w [ 82, 69, 65, 76 ]) (Some 9) (cond (same w [ 66, 73, 78, 65, 82, 89 ]) (Some 10)
+    (cond (same w [ 78, 85, 77, 66, 69, 82 ]) (Some 11) None))))))
+
+-- ---- Bounds of numeric types
+
+-- Digits, then perhaps a point and zeros.
+abbrev pub literal : Word → ℕ → Bool → Option ℕ
+literal [] n dot = Some n
+literal (b ∷ bs) n true = cond (eqb b 48) (literal bs n true) None
+literal (b ∷ bs) n false = cond (eqb b 46) (literal bs n true)
+    (cond (leb 48 b && leb b 57 && leb n 107374181) (literal bs (n * 10 + (b - 48)) false) None)
+
+-- 0 for >, 1 for >=, 2 for < and 3 for <=, as in `reftypes`, and the index of the next token.
+abbrev pub relation : Statement → ℕ → Option (ℕ × ℕ)
+relation s i = cond (has s i [ 62 ]) (cond (has s (i + 1) [ 61 ]) (Some (1, i + 2)) (Some (0, i + 1)))
+    (cond (has s i [ 60 ]) (cond (has s (i + 1) [ 61 ]) (Some (3, i + 2)) (Some (2, i + 1))) None)
+
+abbrev pub comparison : Statement → Option ℕ
+comparison s = cond (has s 0 [ 83, 69, 76, 70 ])
+    (elim (relation s 1) [
+      | None ↦ None
+      | Some r ↦ cond (eqb (length s) (r.1 + 1)) (elim (literal (at s r.1) 0 false) [ None ↦ None | Some n ↦ Some (n * 4 + r.0) ]) None
+    ]) None
+
+abbrev pub interval : Statement → Option (ℕ × ℕ)
+interval s = cond (has s 0 [ 123 ])
+    (elim (literal (at s 1) 0 false) [
+      | None ↦ None
+      | Some lo ↦ elim (relation s 2) [
+          | None ↦ None
+          | Some p ↦ cond (leb 2 p.0 && has s p.1 [ 83, 69, 76, 70 ])
+              (elim (relation s (p.1 + 1)) [
+                | None ↦ None
+                | Some q ↦ cond (leb 2 q.0 && has s (q.1 + 1) [ 125 ] && eqb (length s) (q.1 + 2))
+                    (elim (literal (at s q.1) 0 false) [ None ↦ None | Some hi ↦ Some (lo * 4 + (p.0 - 2), hi * 4 + q.0) ]) None
+              ]) None
+        ]
+    ]) None
+
+abbrev pub bound : Statement → List ℕ
+bound s = elim (comparison s) [
+    | Some c ↦ [ c ]
+    | None ↦ elim (interval s) [ Some r ↦ [ r.0, r.1 ] | None ↦ [] ]
+    ]
+
+-- What `bound` says about these rules, by computation. A code is 4 * limit + relation.
+
+-- SELF > 0.
+pub above_zero : bound [ [ 83, 69, 76, 70 ], [ 62 ], [ 48, 46 ] ] ≡ [ 0 ]
+above_zero = refl
+
+-- SELF >= 0.
+pub from_zero : bound [ [ 83, 69, 76, 70 ], [ 62 ], [ 61 ], [ 48, 46 ] ] ≡ [ 1 ]
+from_zero = refl
+
+-- { 0.0 <= SELF <= 1.0 }
+pub zero_to_one : bound [ [ 123 ], [ 48, 46, 48 ], [ 60 ], [ 61 ], [ 83, 69, 76, 70 ], [ 60 ], [ 61 ], [ 49, 46, 48 ], [ 125 ] ] ≡ [ 1, 7 ]
+zero_to_one = refl
+
+-- { 0. <= SELF < 60. }
+pub zero_to_sixty : bound [ [ 123 ], [ 48, 46 ], [ 60 ], [ 61 ], [ 83, 69, 76, 70 ], [ 60 ], [ 54, 48, 46 ], [ 125 ] ] ≡ [ 1, 242 ]
+zero_to_sixty = refl
+
+-- SELF > 0.5 isn't a bound that a domain can hold.
+pub fraction : bound [ [ 83, 69, 76, 70 ], [ 62 ], [ 48, 46, 53 ] ] ≡ []
+fraction = refl
+
+abbrev pub stated : List Def → Word → List ℕ
+stated [] k = []
+stated (r ∷ rs) k = cond (same r.0 k) (bound r.1 ++ stated rs k) (stated rs k)
+
+-- The bounds of a type and of all types that it is defined by.
+abbrev pub bounds : Types → Statement → ℕ → List ℕ
+bounds ts e zero = cond (eqb (length e) 1) (elim (find ts.0 (at e 0)) [ None ↦ [] | Some _ ↦ stated ts.1 (at e 0) ]) []
+bounds ts e (suc n) = cond (eqb (length e) 1)
+    (elim (find ts.0 (at e 0)) [ None ↦ [] | Some rhs ↦ stated ts.1 (at e 0) ++ bounds ts rhs n ]) []
+
+abbrev pub spellings : Statement → List Name
+spellings [] = []
+spellings (w ∷ ws) = ([ 46 ] ++ w ++ [ 46 ], 0) ∷ spellings ws
+
+abbrev pub known : Memo → Statement → Option ℕ
+known [] e = None
+known (m ∷ ms) e = cond (alike m.0 e) (Some m.1) (known ms e)
+
+abbrev pub store : State → Statement → Domain → Option (State × ℕ)
+store st e d = cond (leb 4294967295 (length st.0)) None
+    (Some ((st.0 ++ [ d ], st.1 ++ [ (e, length st.0) ]), length st.0))
+
+abbrev pub is_aggregate : Statement → Bool
+is_aggregate s = has s 0 [ 83, 69, 84 ] || has s 0 [ 76, 73, 83, 84 ] || has s 0 [ 65, 82, 82, 65, 89 ] || has s 0 [ 66, 65, 71 ]
+
+abbrev pub leaf : Table → Statement → Option Domain
+leaf t s = let id = class t (at s 0) in
+    cond (eqb id 0)
+      (cond (has s 0 [ 69, 78, 85, 77, 69, 82, 65, 84, 73, 79, 78 ])
+        (Some (4, [], spellings (listed (tail s 3)), (0, 0, false)))
+        (elim (scalar (at s 0)) [ None ↦ None | Some k ↦ Some (k, [], [], (0, 0, false)) ]))
+      (Some (1, [ id ], [], (0, 0, false)))
+
+-- The domain of type `e`, whose alias chain ends at `b`. Only scalars have bounds.
+abbrev pub limited : Types → Table → Statement → Statement → Option Domain
+limited ts t e b = elim (leaf t b) [
+    | None ↦ None
+    | Some d ↦ cond (ltb d.0 5) (Some d) (Some (d.0, bounds ts e depth, d.2, d.3))
+    ]
+
+abbrev pub Lower : Type 0
+Lower = Statement → State → Option (State × ℕ)
+
+-- The members of a SELECT, split into classes and wrappers.
+abbrev pub members : Lower → Table → List Word → State → List ℕ → List Name → Option (State × List ℕ × List Name)
+members inner t [] st ids names = Some (st, ids, names)
+members inner t (w ∷ ws) st ids names = cond (eqb (class t w) 0)
+    (elim (inner [ w ] st) [ None ↦ None | Some r ↦ members inner t ws r.0 ids (names ++ [ (w, r.1) ]) ])
+    (members inner t ws st (ids ++ [ class t w ]) names)
+
+abbrev pub shape : Lower → Types → Table → Statement → Statement → State → Option (State × ℕ)
+shape inner ds t e b st =
+    cond (is_aggregate b)
+      (elim (limits b) [
+        | None ↦ None
+        | Some lim ↦ elim (inner (tail b (cond (has b 7 [ 85, 78, 73, 81, 85, 69 ]) 8 7)) st) [
+            | None ↦ None
+            | Some r ↦ store r.0 e (2, [ r.1 ], [], lim)
+            ]
+        ])
+   (cond (has b 0 [ 83, 69, 76, 69, 67, 84 ])
+      (elim (gather ds.0 depth (listed (tail b 2)) []) [
+        | None ↦ None
+        | Some ws ↦ elim (members inner t ws st [] []) [
+            | None ↦ None
+            | Some r ↦ store r.0 e (cond (eqb (length r.2) 0) 1 3, r.1, r.2, (0, 0, false))
+            ]
+        ])
+      (elim (limited ds t e b) [ None ↦ None | Some d ↦ store st e d ]))
+
+abbrev pub lower : Types → Table → ℕ → Lower
+lower ds t zero e st = None
+lower ds t (suc n) e st = elim (known st.1 e) [
+    | Some id ↦ Some (st, id)
+    | None ↦ elim (unwrap ds.0 e depth) [ None ↦ None | Some b ↦ shape (lower ds t n) ds t e b st ]
+    ]
+
+-- ---- Slots
+
+abbrev pub own_of : List Own → Word → Option Own
+own_of [] k = None
+own_of (o ∷ os) k = cond (same o.0 k) (Some o) (own_of os k)
+
+abbrev pub retype : Slot → List Change → Slot
+retype s [] = s
+retype s (c ∷ cs) = cond (same s.0 c.0 && same s.1 c.1) (s.0, s.1, c.2) (retype s cs)
+
+abbrev pub retyped : List Slot → List Change → List Slot
+retyped [] cs = []
+retyped (s ∷ ss) cs = retype s cs ∷ retyped ss cs
+
+abbrev pub added : Word → List Def → List Slot
+added k [] = []
+added k (d ∷ ds) = (k, d.0, d.1) ∷ added k ds
+
+abbrev pub extend : List Slot → Own → List Slot
+extend ss o = retyped ss o.2 ++ added o.0 o.1
+
+abbrev pub flatten : List Own → Table → List ℕ → ℕ → ℕ → Option (List Slot)
+flatten os t ps zero id = cond (eqb id 0) (Some []) None
+flatten os t ps (suc n) id = cond (eqb id 0) (Some [])
+    (cond (ltb id (length ps) && leb id (length t))
+      (elim (get_elem? ps id) [
+        | None ↦ None
+        | Some p ↦ elim (flatten os t ps n p) [
+            | None ↦ None
+            | Some ss ↦ elim (get_elem? t (id - 1)) [
+                | None ↦ None
+                | Some e ↦ elim (own_of os e.0) [ None ↦ None | Some o ↦ Some (extend ss o) ]
+                ]
+            ]
+        ]) None)
+
+abbrev pub row : Types → Table → List Slot → State → List ℕ → Option (State × List ℕ)
+row ds t [] st ids = Some (st, ids)
+row ds t (s ∷ ss) st ids = elim (lower ds t depth s.2 st) [
+    | None ↦ None
+    | Some r ↦ row ds t ss r.0 (ids ++ [ r.1 ])
+    ]
+
+abbrev pub entry : Source → Table → List ℕ → ℕ → State → Option (State × List ℕ)
+entry src t ps id st = elim (flatten src.1 t ps depth id) [ None ↦ None | Some ss ↦ row src.0 t ss st [] ]
+
+abbrev pub rows_from : Source → Table → List ℕ → Table → State → List (List ℕ) → Option (State × List (List ℕ))
+rows_from src t ps [] st out = Some (st, out)
+rows_from src t ps (_ ∷ es) st out = elim (entry src t ps (length out + 1) st) [
+    | None ↦ None
+    | Some r ↦ rows_from src t ps es r.0 (out ++ [ r.1 ])
+    ]
+
+abbrev pub rows : Source → Table → List ℕ → Option (State × List (List ℕ))
+rows src t ps = rows_from src t ps t ([], []) []
+
+-- ---- Composition
+
+-- Classes, parents, domains and one domain index per slot.
+abbrev pub Schema : Type 0
+Schema = Table × List ℕ × List Domain × List (List ℕ)
+
+abbrev pub read : Word → Option (List Statement × D.Schema)
+read exp = elim (lex exp) [
+    | None ↦ None
+    | Some lines ↦ elim (D.parse lines) [ None ↦ None | Some db ↦ Some (lines, db) ]
+    ]
+
+abbrev pub Built : List Statement → D.Schema → Schema → Type 0
+Built lines db c = F.Compiled db c.0 c.1
+    × ((memo : Memo) × (rows (collect lines) c.0 c.1 ≡ Some ((c.2, memo), c.3)))
+    × Tables c.0 c.1 c.2 c.3
+
+abbrev pub Compiled : Word → Schema → Type 0
+Compiled exp c = (lines : List Statement) × (db : D.Schema) × (read exp ≡ Some (lines, db)) × Built lines db c
+
+-- ---- What the domains mean
+
+-- Either type `e` has domain `id`, or the sorted members of a SELECT split
+-- into class IDs and wrappers.
+abbrev pub Claim : Type 0
+Claim = (Statement × ℕ) ⊎ (List Word × List ℕ × List Name)
+
+abbrev pub child : Statement → Statement
+child b = tail b (cond (has b 7 [ 85, 78, 73, 81, 85, 69 ]) 8 7)
+
+-- This doesn't mention the order of compilation or the table of types that
+-- already have a domain. `prog` is the final list of domains.
+pub data Means (ds : Types) (t : Table) (prog : List Domain) : Claim → Type 0 where
+  plain : (e b : Statement) (d : Domain) (id : ℕ) → unwrap ds.0 e depth ≡ Some b
+      → is_aggregate b ≡ false → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ false → limited ds t e b ≡ Some d
+      → DomainAt prog id d → Means ds t prog (inl (e, id))
+  group : (e b : Statement) (lim : Limits) (kid id : ℕ) → unwrap ds.0 e depth ≡ Some b
+      → is_aggregate b ≡ true → limits b ≡ Some lim → Means ds t prog (inl (child b, kid))
+      → DomainAt prog id (2, [ kid ], [], lim) → Means ds t prog (inl (e, id))
+  select : (e b : Statement) (ws : List Word) (ids : List ℕ) (names : List Name) (id : ℕ) → unwrap ds.0 e depth ≡ Some b
+      → is_aggregate b ≡ false → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ true
+      → gather ds.0 depth (listed (tail b 2)) [] ≡ Some ws → Means ds t prog (inr (ws, ids, names))
+      → DomainAt prog id (cond (eqb (length names) 0) 1 3, ids, names, (0, 0, false)) → Means ds t prog (inl (e, id))
+  done : Means ds t prog (inr ([], [], []))
+  target : (w : Word) (ws : List Word) (ids : List ℕ) (names : List Name) → eqb (class t w) 0 ≡ false
+      → Means ds t prog (inr (ws, ids, names)) → Means ds t prog (inr (w ∷ ws, class t w ∷ ids, names))
+  wrapper : (w : Word) (ws : List Word) (ids : List ℕ) (names : List Name) (id : ℕ) → eqb (class t w) 0 ≡ true
+      → Means ds t prog (inl ([ w ], id)) → Means ds t prog (inr (ws, ids, names))
+      → Means ds t prog (inr (w ∷ ws, ids, (w, id) ∷ names))
+
+abbrev pub Typed : Types → Table → List Domain → List Slot → List ℕ → Type 0
+Typed ds t prog [] [] = ⊤
+Typed ds t prog [] (_ ∷ _) = ⊥
+Typed ds t prog (_ ∷ _) [] = ⊥
+Typed ds t prog (s ∷ ss) (id ∷ ids) = Means ds t prog (inl (s.2, id)) × Typed ds t prog ss ids
+
+-- Each class has one domain per slot, inherited ones first, and it means the declared type.
+abbrev pub Laid : Source → Table → List ℕ → List Domain → List (List ℕ) → Type 0
+Laid src t ps prog layout = (i : ℕ) (ids : List ℕ) → HasAt layout i ids
+    → (ss : List Slot) × (flatten src.1 t ps depth (i + 1) ≡ Some ss) × Typed src.0 t prog ss ids
+
+abbrev pub Faithful : Word → Schema → Type 0
+Faithful exp c = (lines : List Statement) × (db : D.Schema) × (read exp ≡ Some (lines, db))
+    × Laid (collect lines) c.0 c.1 c.2 c.3
+
+-- ---- The wire format of typecli
+
+abbrev pub word32 : ℕ → List ℕ
+word32 n = [ n % 256, n / 256 % 256, n / 65536 % 256, n / 16777216 % 256 ]
+
+abbrev pub text : Word → List ℕ
+text w = word32 (length w) ++ w
+
+abbrev pub words32 : List ℕ → List ℕ
+words32 [] = []
+words32 (n ∷ ns) = word32 n ++ words32 ns
+
+abbrev pub flag : Bool → ℕ
+flag b = cond b 1 0
+
+abbrev pub wire_names : List Name → List ℕ
+wire_names [] = []
+wire_names (n ∷ ns) = text n.0 ++ word32 n.1 ++ wire_names ns
+
+abbrev pub wire_domain : Domain → List ℕ
+wire_domain d = [ d.0 ] ++ word32 (length d.1) ++ words32 d.1 ++ word32 (length d.2) ++ wire_names d.2
+    ++ word32 d.3.0 ++ word32 d.3.1 ++ [ flag d.3.2 ]
+
+abbrev pub wire_domains : List Domain → List ℕ
+wire_domains [] = []
+wire_domains (d ∷ ds) = wire_domain d ++ wire_domains ds
+
+abbrev pub wire_class : Entry → ℕ → List ℕ → List ℕ
+wire_class e parent slots = text e.0 ++ text e.1 ++ [ flag e.2 ] ++ word32 parent ++ words32 slots
+
+abbrev pub wire_classes : Table → List ℕ → List (List ℕ) → ℕ → List ℕ → Option (List ℕ)
+wire_classes [] ps layout i out = Some out
+wire_classes (e ∷ es) ps layout i out = elim (get_elem? layout i) [
+    | None ↦ None
+    | Some slots ↦ elim (get_elem? ps (i + 1)) [
+        | None ↦ None
+        | Some p ↦ wire_classes es ps layout (i + 1) (out ++ wire_class e p slots)
+        ]
+    ]
+
+abbrev pub payload : Bool → Schema → Option (List ℕ)
+payload x3 c = elim (wire_classes c.0 c.1 c.3 0 ([ flag x3 ] ++ word32 (length c.0))) [
+    | None ↦ None
+    | Some out ↦ Some (out ++ word32 (length c.2) ++ wire_domains c.2)
+    ]
+
+abbrev pub typebin : Bool → Schema → Option (List ℕ)
+typebin x3 c = elim (payload x3 c) [
+    | None ↦ None
+    | Some body ↦ cond (leb 4294967296 (length body)) None (Some (text body))
+    ]
+
+abbrev pub is_x3 : Word → Bool
+is_x3 w = leb 6 (length w) && same (take 6 w) [ 73, 70, 67, 52, 88, 51 ]
+    && (eqb (length w) 6 || elim (get_elem? w 6) [ None ↦ false | Some b ↦ eqb b 95 ])
+
+abbrev pub Typebin : Word → List ℕ → Type 0
+Typebin exp out = (lines : List Statement) × (db : D.Schema) × (c : Schema) × (read exp ≡ Some (lines, db))
+    × Built lines db c × (typebin (is_x3 db.2) c ≡ Some out)
+
+-- ---- The report, one line for each row in order
+
+abbrev pub Item : List ℕ → CellResult → List ℕ → Type 0
+Item before c after = (x y z : List ℕ) × Field before c.0 x × Field x c.1 y × Field y c.2 z × Field z (flag c.3) after
+
+pub data Items (before : List ℕ) (cs : List CellResult) : ℕ → List ℕ → Type 0 where
+  begin : Items before cs 0 before
+  append : (i : ℕ) (c : CellResult) (a b : List ℕ) → Items before cs i a
+      → get_elem? cs i ≡ Some c → Item a c b → Items before cs (i + 1) b
+
+abbrev pub Line : List ℕ → Report → List ℕ → Type 0
+Line before r after = (x y head body : List ℕ) × Field (before ++ [ 82 ]) r.0 x × Field x r.1 y × Field y r.2 head
+    × Items head r.3 (length r.3) body × (after ≡ body ++ [ 10 ])
+
+pub data Lines (rs : List Report) : ℕ → List ℕ → Type 0 where
+  empty : Lines rs 0 []
+  add : (i : ℕ) (r : Report) (a b : List ℕ) → Lines rs i a
+      → get_elem? rs i ≡ Some r → Line a r b → Lines rs (i + 1) b
+
+-- The schema and the model are the exact input bytes. The declarations, the
+-- tables and the header match all come from the same parse.
+abbrev pub Reported : Word → Word → List ℕ → Type 0
+Reported exp ifc out = (lines : List Statement) × (db : D.Schema) × (c : Schema) × (rs : List Report)
+    × (read exp ≡ Some (lines, db)) × SchemaMatches db.2 ifc × Built lines db c
+    × Checked ifc c.0 c.1 c.2 c.3 rs × Lines rs (length rs) out
+
+-- ---- Determinism and refusal
+
+pub deterministic : {exp : Word} {c d : Schema} → Compiled exp c → Compiled exp d → c ≡ d
+deterministic {exp} {c} {d} a b =
+    let p : List Statement × D.Schema = (a.0, a.1) in
+    let q : List Statement × D.Schema = (b.0, b.1) in
+    let parsed : p ≡ q = grind only (a.2, b.2) in
+    let layout = F.unique {db = a.1} {u = d.0} {qs = d.1} a.3.0 (grind (parsed, b.3.0)) in
+    let x : State × List (List ℕ) = ((c.2, a.3.1.0), c.3) in
+    let y : State × List (List ℕ) = ((d.2, b.3.1.0), d.3) in
+    let same : x ≡ y = grind (parsed, layout.0, layout.1, a.3.1.1, b.3.1.1) in
+    grind only (layout.0, layout.1, same)
+
+pub malformed : {exp : Word} → read exp ≡ None → (c : Schema) → ¬ Compiled exp c
+malformed bad c ok = grind only (bad, ok.2)
+
+pub schema_mismatch_refused : {exp ifc : Word} {lines : List Statement} {db : D.Schema}
+    → read exp ≡ Some (lines, db) → ¬ SchemaMatches db.2 ifc → (out : List ℕ) → ¬ Reported exp ifc out
+schema_mismatch_refused {ifc = ifc} {db = db} eq bad out ok =
+    let same : ok.1 ≡ db = grind only (eq, ok.4) in
+    bad (subst (λ (x : D.Schema). SchemaMatches x.2 ifc) same ok.5)

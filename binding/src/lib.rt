@@ -1,0 +1,101 @@
+//! A complete field ledger derived from one checked DATA graph and one schema.
+//! No row, entity type, argument offset or comparison operand is supplied by a caller.
+#![targets("x86_64-linux")]
+#![total]
+use parser::Row;
+
+pub type Entry = (Vec<u8>, Vec<u8>, bool);
+pub type Cell = (usize, usize, u8, u8);
+pub type Node = (u32, usize, usize, Vec<Cell>, u8);
+
+fn policy(slots: &[u8], index: usize) -> u8
+    ensures sound { specs.Policy slots.now index result }
+    ensures complete { (code : ℕ) → specs.Policy slots.now index code → result ≡ code }
+{
+    if index >= slots.len() {
+        return 255;
+    }
+    slots[index]
+}
+
+fn cell(bytes: &[u8], base: usize, slots: &[u8], index: usize, span: (usize, usize)) -> Option<Cell>
+    ensures sound { (c : specs.Cell) → result ≡ Some c → specs.Item bytes.now base slots.now index span c }
+    ensures complete { (c : specs.Cell) → specs.Item bytes.now base slots.now index span c → result ≡ Some c }
+{
+    let (a, b) = span;
+    if base > bytes.len() || a >= b || b > bytes.len() - base {
+        return None;
+    }
+    let code = policy(slots, index);
+    let verdict = assessment::assess(bytes, base + a, base + b, code);
+    Some((base + a, base + b, code, verdict))
+}
+
+fn cells(bytes: &[u8], base: usize, slots: &[u8], spans: &[(usize, usize)]) -> Option<Vec<Cell>>
+    ensures sound { (cs : List specs.Cell) → result ≡ Some cs → specs.Cells bytes.now base slots.now 0 spans.now cs }
+    ensures complete { (cs : List specs.Cell) → specs.Cells bytes.now base slots.now 0 spans.now cs → result ≡ Some cs }
+{
+    let mut output = Vec::new();
+    for &span in spans {
+        let index = output.len();
+        output.push(cell(bytes, base, slots, index, span)?);
+    }
+    Some(output)
+}
+
+/// Bit zero flags arity. Bit one flags an abstract declaration.
+fn row_status(is_abstract: bool, declared: usize, supplied: usize) -> u8
+    ensures { result ≡ specs.status is_abstract declared supplied }
+{
+    if is_abstract {
+        if declared == supplied { 2 } else { 3 }
+    } else if declared == supplied { 0 } else { 1 }
+}
+
+fn decode(bytes: &[u8], table: &[Entry], row: Row) -> Option<Node>
+    ensures sound { (n : specs.Node) → result ≡ Some n → specs.Object bytes.now table.now row n }
+    ensures complete { (n : specs.Node) → specs.Object bytes.now table.now row n → result ≡ Some n }
+{
+    let (id, key, h, _, end) = row;
+    if key >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    let index = dispatch::find(bytes.split_at(h).0.split_at(key).1, table)?;
+    let slots = &table[index].1;
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let spans = fields::split(args)?;
+    let data = cells(bytes, h, slots, &spans)?;
+    let status = row_status(table[index].2, slots.len(), data.len());
+    Some((id, index, slots.len(), data, status))
+}
+
+fn project(bytes: &[u8], table: &[Entry], rows: &[Row]) -> Option<Vec<Node>>
+    ensures sound { (ns : List specs.Node) → result ≡ Some ns → specs.Objects bytes.now table.now rows.now ns }
+    ensures complete { (ns : List specs.Node) → specs.Objects bytes.now table.now rows.now ns → result ≡ Some ns }
+{
+    let mut nodes = Vec::new();
+    for &row in rows {
+        nodes.push(decode(bytes, table, row)?);
+    }
+    Some(nodes)
+}
+
+/// Return every source row with its unique ID, table index, expected arity and field ledger.
+pub fn load(bytes: &[u8], table: &[Entry]) -> Option<(Vec<Row>, Vec<Node>)>
+    ensures sound { (rs : List specs.Row) (ns : List specs.Node) → result ≡ Some (rs, ns) → specs.Model bytes.now table.now rs ns }
+    ensures complete { (rs : List specs.Row) (ns : List specs.Node) → specs.Model bytes.now table.now rs ns → result ≡ Some (rs, ns) }
+{
+    let (rows, error) = parser::parse(bytes);
+    if error.is_some() {
+        return None;
+    }
+    let ids = ids::index(&rows);
+    if !ids::unique(&ids) {
+        return None;
+    }
+    if !graph::links(bytes, &rows, &ids) {
+        return None;
+    }
+    let nodes = project(bytes, table, &rows)?;
+    Some((rows, nodes))
+}

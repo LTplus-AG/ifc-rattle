@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.ledger.specs use Rows, Items
+from Rattle.ledger.crate.given use cells-given, records-given
+
+abbrev pub cells {𝓁} : cells-given {𝓁, _}
+cells = record {
+  loop-i = λ p. (p.i ≤ length p.cs.now) × Items p.args.out p.cs.now p.i p.out;
+  loop-i-measure = λ p. length p.cs - p.i;
+}
+
+abbrev pub records {𝓁} : records-given {𝓁, _}
+records = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × Rows p.nodes.now p.i p.out;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}

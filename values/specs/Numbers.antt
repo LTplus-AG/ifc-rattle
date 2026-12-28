@@ -1,0 +1,187 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs use At, Away, NotClass, digit
+from Rattle.scanner.specs.Numbers use class_clash
+from Rattle.values.specs.Grammar use Run, byte_ok, Sign, SignedStart, CompleteExponent, Decimal, BadDecimal, BadExponent, Binary, BadBinary
+from Rattle.values.specs.Grammar.Run use nil, extend
+from Rattle.values.specs.Grammar.Decimal use integer, fraction
+from Rattle.scanner.specs.Records use clash as away_clash
+
+-- Both hexadecimal and decimal runs are maximal at a nonmember.
+run_lo : {bs : List ℕ} {h : Bool} {s i : ℕ} → Run bs s h i → s ≤ i
+run_lo nil = omega
+run_lo (extend i b prev at ok) = omega (run_lo prev)
+
+run_stop : {bs : List ℕ} {h : Bool} {s i j : ℕ}
+    → Run bs s h i → NotClass (byte_ok h) bs j → s ≤ j → i ≤ j
+run_stop nil stop lo = lo
+run_stop {j} (extend i b prev at ok) stop lo =
+    let cases : (i < j) ⊎ (i ≡ j) = omega (run_stop prev stop lo) in
+    elim cases [
+      | inl lt ↦ omega
+      | inr eq ↦ absurd (class_clash {b = b} stop (rw (← eq) at) ok)
+    ]
+
+run_unique : {bs : List ℕ} {s t i j : ℕ} {h : Bool}
+    → Run bs s h i → Run bs t h j → s ≡ t
+    → NotClass (byte_ok h) bs i → NotClass (byte_ok h) bs j → i ≡ j
+run_unique a b eq stop_a stop_b = omega
+    (run_stop a stop_b (omega (run_lo b)), run_stop b stop_a (omega (run_lo a)))
+
+pub binary_unique : {bs : List ℕ} {s i j : ℕ} → Binary bs s i → Binary bs s j → i ≡ j
+binary_unique a b =
+    let eq = run_unique a.5 b.5 refl (inr (34, a.6, refl)) (inr (34, b.6, refl)) in
+    omega (run_lo a.5, run_lo b.5)
+
+pub binary_clash : {bs : List ℕ} {s i : ℕ} → Binary bs s i → BadBinary bs s → ⊥
+binary_clash a (inl bad) = class_clash bad a.1 (grind)
+binary_clash a (inr bad) =
+    let eq = run_unique a.5 bad.5 refl (inr (34, a.6, refl)) bad.6 in
+    elim bad.7 [
+      | inl away ↦ away_clash away (grind eq)
+      | inr padding ↦ grind (a.4, eq)
+    ]
+
+digit_stop : {bs : List ℕ} {i : ℕ} → NotClass digit bs i → NotClass (byte_ok false) bs i
+digit_stop (inl eof) = inl eof
+digit_stop (inr a) = inr (a.0, a.1, grind)
+
+abbrev pub Head : List ℕ → ℕ → Type 0
+Head bs s = (b : ℕ) × At bs s b × (digit b ≡ true)
+
+run_first : {bs : List ℕ} {s i : ℕ} → Run bs s false i → s < i → Head bs s
+run_first nil lt = absurd omega
+run_first {s} (extend i b prev at ok) lt =
+    let cases : (s < i) ⊎ (s ≡ i) = omega in
+    elim cases [
+      | inl less ↦ run_first prev less
+      | inr eq ↦ (b, rw eq at, grind)
+    ]
+
+abbrev Lead : List ℕ → ℕ → Type 0
+Lead bs i = Head bs i ⊎ (At bs i 46 × Head bs (i + 1))
+
+frac_lead : {bs : List ℕ} {i d k : ℕ} → Run bs i false d → At bs d 46
+    → Run bs (d + 1) false k → i + 1 < k → Lead bs i
+frac_lead {i} {d} a dot b lt =
+    let cases : (i < d) ⊎ (i ≡ d) = omega (run_lo a) in
+    elim cases [
+      | inl less ↦ inl (run_first a less)
+      | inr eq ↦ inr (rw eq dot, rw eq (run_first b omega))
+    ]
+
+abbrev pub First : List ℕ → ℕ → Type 0
+First bs s = (b : ℕ) × At bs s b × ((digit b ≡ true) ⊎ (b ≡ 43) ⊎ (b ≡ 45) ⊎ ((b ≡ 46) × Head bs (s + 1)))
+
+leading : {bs : List ℕ} {s i : ℕ} → Sign bs s i → Lead bs i → First bs s
+leading (inl eq) (inl a) = (a.0, rw eq a.1, inl a.2)
+leading (inl eq) (inr a) = (46, rw eq a.0, inr (inr (inr (refl, rw eq a.1))))
+leading (inr sign) lead = elim sign.1 [
+    | inl plus ↦ (43, plus, inr (inl refl))
+    | inr minus ↦ (45, minus, inr (inr (inl refl)))
+  ]
+
+pub decimal_first : {bs : List ℕ} {s i : ℕ} → Decimal bs s i → First bs s
+decimal_first (integer i k j sg a lt nd stop ex) = leading sg (inl (run_first a lt))
+decimal_first (fraction i d k j sg a dot b lt stop ex) = leading sg (frac_lead a dot b lt)
+
+-- A digit or dot cannot be a sign, so a successful sign is maximal.
+signed : {bs : List ℕ} {s i : ℕ} → Sign bs s i → Lead bs i → SignedStart bs s i
+signed sg (inl a) = (sg, λ eq. (inr (λ at. grind), inr (λ at. grind)))
+signed sg (inr a) = (sg, λ eq. (inr (λ at. grind), inr (λ at. grind)))
+
+sign_bound : {bs : List ℕ} {s i j : ℕ} → Sign bs s i → SignedStart bs s j → i ≤ j
+sign_bound (inl eq) a = omega a.0
+sign_bound (inr sg) a = elim a.0 [
+    | inl eq ↦ absurd (elim sg.1 [
+        | inl plus ↦ away_clash (a.1 eq).0 plus
+        | inr minus ↦ away_clash (a.1 eq).1 minus
+      ])
+    | inr consumed ↦ omega
+  ]
+
+sign_unique : {bs : List ℕ} {s i j : ℕ} → SignedStart bs s i → SignedStart bs s j → i ≡ j
+sign_unique a b = omega (sign_bound a.0 b, sign_bound b.0 a)
+
+abbrev ExpView : List ℕ → ℕ → ℕ → Type 0
+ExpView bs s i = ((s ≡ i) × Away bs s 69 × Away bs s 101)
+    ⊎ ((k : ℕ) × (At bs s 69 ⊎ At bs s 101) × SignedStart bs (s + 1) k
+        × (k < i) × Run bs k false i × NotClass digit bs i)
+
+exp_view : {bs : List ℕ} {s i : ℕ} → CompleteExponent bs s i → ExpView bs s i
+exp_view e = elim e.1 [
+    | inl absent ↦ inl absent
+    | inr exists ↦ elim e.0 [
+        | inl eq ↦ absurd omega
+        | inr a ↦ inr (a.0, a.1, signed a.2 (inl (run_first a.4 a.3)), a.3, a.4, exists.1)
+      ]
+  ]
+
+exp_conflict : {bs : List ℕ} {s : ℕ} → Away bs s 69 → Away bs s 101
+    → At bs s 69 ⊎ At bs s 101 → ⊥
+exp_conflict x y (inl a) = away_clash x a
+exp_conflict x y (inr b) = away_clash y b
+
+exp_same : {bs : List ℕ} {s i j : ℕ} → ExpView bs s i → ExpView bs s j → i ≡ j
+exp_same (inl a) (inl b) = omega
+exp_same (inl a) (inr b) = absurd (exp_conflict a.1 a.2 b.1)
+exp_same (inr a) (inl b) = absurd (exp_conflict b.1 b.2 a.1)
+exp_same (inr a) (inr b) =
+    run_unique a.4 b.4 (sign_unique a.2 b.2) (digit_stop a.5) (digit_stop b.5)
+
+exp_unique : {bs : List ℕ} {s t i j : ℕ} → CompleteExponent bs s i
+    → CompleteExponent bs t j → s ≡ t → i ≡ j
+exp_unique a b eq = exp_same (exp_view a) (rw eq (exp_view b))
+
+exp_bad : {bs : List ℕ} {s i : ℕ} → ExpView bs s i → BadExponent bs s → ⊥
+exp_bad (inl a) b = exp_conflict a.1 a.2 b.1
+exp_bad (inr a) b =
+    let eq = sign_unique a.2 b.2 in
+    omega (run_stop a.4 (digit_stop b.3) omega)
+
+exp_clash : {bs : List ℕ} {s t i : ℕ} → CompleteExponent bs s i → BadExponent bs t → s ≡ t → ⊥
+exp_clash a b eq = exp_bad (exp_view a) (rw eq b)
+
+-- Compare the two runs before the decimal point, even when no point is present.
+dot_stop : {bs : List ℕ} {i : ℕ} → At bs i 46 → NotClass digit bs i
+dot_stop dot = inr (46, dot, refl)
+
+pub decimal_unique : {bs : List ℕ} {s i j : ℕ} → Decimal bs s i → Decimal bs s j → i ≡ j
+decimal_unique (integer i k j sg a lt nd stop ex) (integer u v w sg2 b lt2 nd2 stop2 ex2) =
+    let start = sign_unique (signed sg (inl (run_first a lt))) (signed sg2 (inl (run_first b lt2))) in
+    exp_unique ex ex2 (run_unique a b start (digit_stop stop) (digit_stop stop2))
+decimal_unique (integer i k j sg a lt nd stop ex) (fraction u d v w sg2 b dot c lt2 stop2 ex2) =
+    let start = sign_unique (signed sg (inl (run_first a lt))) (signed sg2 (frac_lead b dot c lt2)) in
+    let eq = run_unique a b start (digit_stop stop) (digit_stop (dot_stop dot)) in
+    absurd (away_clash nd (rw eq dot))
+decimal_unique (fraction i d k j sg a dot c lt stop ex) (integer u v w sg2 b lt2 nd stop2 ex2) =
+    let start = sign_unique (signed sg (frac_lead a dot c lt)) (signed sg2 (inl (run_first b lt2))) in
+    let eq = run_unique b a (omega) (digit_stop stop2) (digit_stop (dot_stop dot)) in
+    absurd (away_clash nd (rw eq dot))
+decimal_unique (fraction i d k j sg a dot c lt stop ex) (fraction u p v w sg2 b dot2 e lt2 stop2 ex2) =
+    let start = sign_unique (signed sg (frac_lead a dot c lt)) (signed sg2 (frac_lead b dot2 e lt2)) in
+    let eq = run_unique a b start (digit_stop (dot_stop dot)) (digit_stop (dot_stop dot2)) in
+    exp_unique ex ex2 (run_unique c e omega (digit_stop stop) (digit_stop stop2))
+
+pub decimal_clash : {bs : List ℕ} {s i : ℕ} → Decimal bs s i → BadDecimal bs s → ⊥
+decimal_clash (integer i k j sg a lt nd stop ex) bad =
+    let start = sign_unique (signed sg (inl (run_first a lt))) bad.2 in
+    let eq = run_unique a bad.3 start (digit_stop stop) (digit_stop bad.4) in
+    elim bad.5 [
+      | inl simple ↦ elim simple.1 [
+          | inl no_digits ↦ omega
+          | inr fault ↦ exp_clash ex fault eq
+        ]
+      | inr point ↦ away_clash nd (rw eq point.1)
+    ]
+decimal_clash (fraction i d k j sg a dot c lt stop ex) bad =
+    let start = sign_unique (signed sg (frac_lead a dot c lt)) bad.2 in
+    let eq = run_unique a bad.3 start (digit_stop (dot_stop dot)) (digit_stop bad.4) in
+    elim bad.5 [
+      | inl simple ↦ away_clash simple.0 (rw (← eq) dot)
+      | inr point ↦
+          let same = run_unique c point.2 omega (digit_stop stop) (digit_stop point.3) in
+          elim point.4 [
+            | inl no_digits ↦ omega
+            | inr fault ↦ exp_clash ex fault same
+          ]
+    ]

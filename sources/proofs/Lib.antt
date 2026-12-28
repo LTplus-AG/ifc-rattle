@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.sources.crate.needs as needs
+from RattleGenerated.Prelude use ◌<◌, ◌⊎◌, ◌≡◌, inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub all_refs-loop-i-preserved {𝓁} : needs.all_refs-loop-i-preserved-goal {𝓁}
+all_refs-loop-i-preserved p =
+    let a = p.loop-i in
+    (omega,
+      λ k x y hi at.
+        let cases : (k < a.i) ⊎ (k ≡ a.i) = omega in
+        elim cases [
+          | inl earlier ↦ a.invariant.1 k x y earlier at
+          | inr here ↦ grind
+        ])
+
+pub slot-returns-in_err-spans-clause-complete {𝓁} : needs.slot-returns-in_err-spans-clause-complete-goal {𝓁}
+slot-returns-in_err-spans-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub slot-returns-then-index-len-clause-complete {𝓁} : needs.slot-returns-then-index-len-clause-complete-goal {𝓁}
+slot-returns-then-index-len-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub slot-returns-then-b-len-clause-complete {𝓁} : needs.slot-returns-then-b-len-clause-complete-goal {𝓁}
+slot-returns-then-b-len-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub slot-returns-clause-complete {𝓁} : needs.slot-returns-clause-complete-goal {𝓁}
+slot-returns-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub read-returns-in_err-a-clause-complete {𝓁} : needs.read-returns-in_err-a-clause-complete-goal {𝓁}
+read-returns-in_err-a-clause-complete p ids good =
+    grind (p.slot-a.ensures.complete good.0 good.1 good.2)
+
+pub read-returns-then-not-valid-clause-complete {𝓁} : needs.read-returns-then-not-valid-clause-complete-goal {𝓁}
+read-returns-then-not-valid-clause-complete p ids good =
+    let eq = p.slot-a.ensures.complete good.0 good.1 good.2 in
+    grind (p.valid.ensures.complete (grind (eq, good.3)))
+
+pub read-returns-clause-complete {𝓁} : needs.read-returns-clause-complete-goal {𝓁}
+read-returns-clause-complete p ids good =
+    let eq = p.slot-a.ensures.complete good.0 good.1 good.2 in
+    grind (p.collect.ensures.complete ids (grind (eq, good.4)))
+
+pub classify-returns-in_err-ids-clause-complete {𝓁} : needs.classify-returns-in_err-ids-clause-complete-goal {𝓁}
+classify-returns-in_err-ids-clause-complete p e good =
+    let code = p.role-code.ensures.complete e.1 (grind good.4) in
+    grind (p.links-ids.ensures.complete e.2 (grind (code, good.5)))
+
+pub classify-returns-clause-complete {𝓁} : needs.classify-returns-clause-complete-goal {𝓁}
+classify-returns-clause-complete p e good =
+    let code = p.role-code.ensures.complete e.1 (grind good.4) in
+    let ids = p.links-ids.ensures.complete e.2 (grind (code, good.5)) in
+    grind (code, ids, good.3)
+
+pub valid-returns-else-split-clause-complete {𝓁} : needs.valid-returns-else-split-clause-complete-goal {𝓁}
+valid-returns-else-split-clause-complete p good =
+    elim good [
+      | inl direct ↦ absurd (p.if-code-eq2.is direct.0)
+      | inr many ↦ grind (p.split-spans.ensures.complete many.1 many.2)
+    ]
+
+pub valid-returns-clause-complete {𝓁} : needs.valid-returns-clause-complete-goal {𝓁}
+valid-returns-clause-complete p good =
+    elim good [
+      | inl direct ↦ absurd (p.if-code-eq2.is direct.0)
+      | inr many ↦
+        let eq = p.split-spans.ensures.complete many.1 many.2 in
+        elim p.after-if-len-ne0.branch [
+          | inl ok ↦ ok.value-is
+          | inr failed ↦ elim failed.not-then-len-ne0.branch [
+            | inl without ↦ absurd (grind (eq, many.3))
+            | inr invalid ↦ absurd (grind (invalid.all_refs.ensures.complete (grind (eq, many.4)), invalid.if-all_refs.is))
+          ]
+        ]
+    ]

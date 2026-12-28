@@ -1,0 +1,69 @@
+from RattleGenerated.Prelude use
+    ℕ, Bool, cond, eqb, List, [], ◌++◌, ◌∷◌, ◌≡◌, ◌<◌, ◌≤◌, ◌-◌, ◌+◌, ◌⊎◌, length, take, drop, Some, None, ⊤
+from native.List use get_elem?
+from Rattle.dispatch.specs use First, Entry, Table
+from Rattle.assessment.specs use Verdict
+pub from Rattle.parser.specs use Row
+from Rattle.parser.specs use File
+from Rattle.graph.specs use Linked
+from Rattle.ids.specs use Index, Unique
+from Rattle.fields.specs use Fields, Spans
+
+abbrev pub Cell : Type 0
+Cell = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub Node : Type 0
+Node = ℕ × ℕ × ℕ × List Cell × ℕ
+
+abbrev pub status : Bool → ℕ → ℕ → ℕ
+status abstract declared supplied = cond abstract (cond (eqb declared supplied) 2 3) (cond (eqb declared supplied) 0 1)
+
+-- Policy 255 represents a supplied field beyond the declared arity.
+abbrev pub Policy : List ℕ → ℕ → ℕ → Type 0
+Policy slots i code = ((i < length slots) × (get_elem? slots i ≡ Some code))
+    ⊎ ((length slots ≤ i) × (code ≡ 255))
+
+abbrev pub Item : List ℕ → ℕ → List ℕ → ℕ → (ℕ × ℕ) → Cell → Type 0
+Item bs base slots i s c =
+    (base ≤ length bs) × (s.0 < s.1) × (s.1 ≤ length bs - base)
+    × (c.0 ≡ base + s.0) × (c.1 ≡ base + s.1) × Policy slots i c.2
+    × Verdict bs c.0 c.1 c.2 c.3
+
+abbrev pub Cells : List ℕ → ℕ → List ℕ → ℕ → Spans → List Cell → Type 0
+Cells bs base slots i [] [] = ⊤
+Cells bs base slots i [] (_ ∷ _) = ⊥
+Cells bs base slots i (_ ∷ _) [] = ⊥
+Cells bs base slots i (s ∷ ss) (c ∷ cs) = Item bs base slots i s c × Cells bs base slots (i + 1) ss cs
+
+abbrev pub Progress : List ℕ → ℕ → List ℕ → Spans → List Cell → Spans → Type 0
+Progress bs base slots ss acc pending =
+    ((tail : List Cell) → Cells bs base slots (length acc) pending tail → Cells bs base slots 0 ss (acc ++ tail))
+  × ((all : List Cell) → Cells bs base slots 0 ss all →
+       (tail : List Cell) × (all ≡ acc ++ tail) × Cells bs base slots (length acc) pending tail)
+
+abbrev pub Object : List ℕ → Table → Row → Node → Type 0
+Object bs table r n =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bs) × (r.0 ≡ n.0)
+    × First (drop r.1 (take r.2 bs)) table n.1
+    × (e : Entry) × (get_elem? table n.1 ≡ Some e) × (length e.1 ≡ n.2)
+    × (spans : Spans) × Fields (drop r.2 (take (r.4 - 1) bs)) spans × Cells bs r.2 e.1 0 spans n.3
+    × (n.4 ≡ status e.2 (length e.1) (length n.3))
+
+-- Zipping *both* lists rules out extras, omissions, and reordered rows.
+abbrev pub Objects : List ℕ → Table → List Row → List Node → Type 0
+Objects bs table [] [] = ⊤
+Objects bs table [] (_ ∷ _) = ⊥
+Objects bs table (_ ∷ _) [] = ⊥
+Objects bs table (r ∷ rs) (n ∷ ns) = Object bs table r n × Objects bs table rs ns
+
+abbrev pub Model : List ℕ → Table → List Row → List Node → Type 0
+Model bs table rows nodes =
+    File bs rows None × ((ids : List ℕ) × Index rows ids × Unique ids × Linked bs rows ids (length rows))
+    × Objects bs table rows nodes
+
+-- Relate the remaining rows to the output prefix in both directions.
+abbrev pub Cursor : List ℕ → Table → List Row → List Node → List Row → Type 0
+Cursor bs table rows acc pending =
+    ((tail : List Node) → Objects bs table pending tail → Objects bs table rows (acc ++ tail))
+  × ((all : List Node) → Objects bs table rows all →
+       (tail : List Node) × (all ≡ acc ++ tail) × Objects bs table pending tail)

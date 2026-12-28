@@ -1,0 +1,124 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.wr11.specs use Event, Events, Edge, Row, Cursor, Line, Step, Rows
+from Rattle.roles.specs use unique, Verdict
+from RattleGenerated.Prelude use inl, inr
+from RattleGenerated.Prelude use length, ◌+◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌++◌, ◌≡◌, refl, Some, None
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.wr11.specs.Rows use empty, add
+from Rattle.wire.specs use Number, Field
+from Rattle.wire.specs.Number use one, more
+use Rattle.wr11.crate.needs as needs
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Expose the head of a candidate event list without assuming one exists.
+uncons : {bs : List ℕ} {r : Row} {rs : List Row} {ns : List Edge}
+    → Events bs (r ∷ rs) ns →
+      (n : Edge) × (tail : List Edge) × (ns ≡ n ∷ tail) × Event bs r n × Events bs rs tail
+uncons {ns = []} bad = absurd bad
+uncons {ns = n ∷ ns} pair = (n, ns, refl, pair.0, pair.1)
+
+advance : {bs : List ℕ} {rows pending : List Row} {r : Row} {acc : List Edge} {n : Edge}
+    → Cursor bs rows acc (r ∷ pending)
+    → Event bs r n → ((other : Edge) → Event bs r other → n ≡ other)
+    → Cursor bs rows (acc ++ [ n ]) pending
+advance {pending = pending} {r = r} {n = n} old ok exact =
+    (λ tail rest. grind (old.0 (n ∷ tail) (ok, rest), append_assoc),
+     λ all good.
+       let suffix = old.1 all good in
+       let step = uncons {r = r} {rs = pending} suffix.2 in
+       (step.1, grind (suffix.1, step.2, exact step.0 step.3, append_assoc), step.4))
+
+at_end : {bs : List ℕ} {ns : List Edge} → Events bs [] ns → ns ≡ []
+at_end {ns = []} ok = refl
+at_end {ns = _ ∷ _} bad = absurd bad
+
+pub project-loop-row-init {𝓁} : needs.project-loop-row-init-goal {𝓁}
+project-loop-row-init p =
+    (λ tail ok. grind default_tactic, λ all good. (all, grind default_tactic, grind default_tactic))
+
+pub project-loop-row-preserved {𝓁} : needs.project-loop-row-preserved-goal {𝓁}
+project-loop-row-preserved p =
+    let n = p.in_ok-classify.field-0 in
+    let ok = p.classify.ensures.sound n p.in_ok-classify.is in
+    let step = advance {rows = p.args.rows.now} {pending = p.borrow-next.new} {r = p.in-Some.field-0.now} {acc = p.loop-row.nodes} {n = n} (grind default_tactic) ok
+          (λ other obj. grind (p.classify.ensures.complete other obj, p.in_ok-classify.is)) in
+    grind (step, p.push.ensures.value)
+
+pub project-returns-in_err-classify-clause-complete {𝓁} : needs.project-returns-in_err-classify-clause-complete-goal {𝓁}
+project-returns-in_err-classify-clause-complete p ns good =
+    let suf = p.loop-row.invariant.1 ns good in
+    let step = uncons {bs = p.args.bytes.now} {r = p.in-Some.field-0.now} {rs = p.borrow-next.new}
+          {ns = suf.0} (grind (default_tactic, suf.2)) in
+    grind (p.classify.ensures.complete step.0 step.3)
+
+pub project-returns-clause-sound {𝓁} : needs.project-returns-clause-sound-goal {𝓁}
+project-returns-clause-sound p ns eq =
+    let full = p.loop-row.invariant.0 [] (grind default_tactic) in
+    grind (default_tactic, full)
+
+pub records-loop-i-init {𝓁} : needs.records-loop-i-init-goal {𝓁}
+records-loop-i-init p = (omega, rw p.new-out.ensures.value empty)
+
+pub records-loop-i-preserved {𝓁} : needs.records-loop-i-preserved-goal {𝓁}
+records-loop-i-preserved p =
+    let step = add p.loop-i.i p.element-nodes.value p.loop-i.out p.row-out.result
+        p.loop-i.invariant.1 p.element-nodes.is p.row-out.ensures.value in
+    (grind, grind step)
+
+number_unique : {before : List ℕ} {n m : ℕ} {a b : List ℕ}
+    → Number before n a → Number before m b → n ≡ m → a ≡ b
+number_unique (one d lo) (one e hi) eq = grind
+number_unique (one d lo) (more p e text pos hi prev) eq = absurd omega
+number_unique (more p d text pos lo prev) (one e hi) eq = absurd omega
+number_unique (more p d x pos lo prev) (more q e y nz hi other) eq =
+    grind (number_unique prev other omega)
+
+field_unique : {a b x y : List ℕ} {n : ℕ}
+    → Field a n x → Field b n y → a ≡ b → x ≡ y
+field_unique p q eq = number_unique p (rw eq q) refl
+
+
+line_unique : {a b x y : List ℕ} {t : ℕ} {v : Verdict}
+    → Line a t v x → Line b t v y → a ≡ b → x ≡ y
+line_unique p q eq =
+    let id = field_unique p.5 q.5 (grind) in
+    let prod = field_unique p.6 q.6 id in
+    let maps = field_unique p.7 q.7 prod in
+    let aspects = field_unique p.8 q.8 maps in
+    let bit = field_unique p.9 q.9 aspects in
+    grind
+
+step_unique : {es : List Edge} {e : Edge} {a b x y : List ℕ}
+    → Step es a e x → Step es b e y → a ≡ b → x ≡ y
+step_unique (inl p) (inl q) eq = grind
+step_unique (inl p) (inr q) eq = absurd (p.0 q.0)
+step_unique (inr p) (inl q) eq = absurd (q.0 p.0)
+step_unique (inr p) (inr q) eq = line_unique p.3 (rw (unique p.2 q.2) q.3) eq
+
+rows_unique : {ns : List Edge} {i j : ℕ} {x y : List ℕ}
+    → Rows ns i x → Rows ns j y → i ≡ j → x ≡ y
+rows_unique empty empty eq = refl
+rows_unique empty (add j r a b prev at line) eq = absurd omega
+rows_unique (add i r a b prev at line) empty eq = absurd omega
+rows_unique (add i r a b prev at line) (add j t c d other hit next) eq =
+    let same : r ≡ t = grind in
+    step_unique {e = r} {b = c} line (rw same next) (rows_unique prev other omega)
+
+
+pub render-returns-clause-sound {𝓁} : needs.render-returns-clause-sound-goal {𝓁}
+render-returns-clause-sound p text eq =
+    let payload = p.in_ok-rows.field-0 in
+    let es = p.in_ok-events.field-0 in
+    (payload.0, payload.1, es, p.load-rows.ensures.sound payload.0 payload.1 p.in_ok-rows.is,
+        grind (p.project-events.ensures.sound es p.in_ok-events.is), grind p.records.ensures.value)
+
+pub render-returns-clause-complete {𝓁} : needs.render-returns-clause-complete-goal {𝓁}
+render-returns-clause-complete p text report =
+    let loaded = p.load-rows.ensures.complete report.0 report.1 report.3 in
+    let events = p.project-events.ensures.complete report.2 (grind (loaded, report.4)) in
+    let same = rows_unique {i = length report.2} {x = p.records.result} (grind events) report.5 refl in
+    grind same

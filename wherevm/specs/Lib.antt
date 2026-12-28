@@ -1,0 +1,2465 @@
+from Prim.Native.Nat use zero, suc, ◌^◌
+from RattleGenerated.Prelude use
+    ℕ, ℤ, pos, ◌+ℤ◌, ◌<ℤ◌, Bool, true, false, eqb, ltb, leb, cond, ◌||◌, ◌&&◌,
+    List, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌,
+    Option, inl, inr, Some, None, length, take, drop, ⊤, refl
+from native.List use get_elem?, get_or, set
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.kinds.specs use Exact
+pub from Rattle.fields.specs use Fields, Spans
+from Rattle.refs.specs use Refs
+from Rattle.signs.specs use Class
+from Rattle.stepstr.specs use Decoded
+pub from Rattle.bignat.specs use Digits, value, remaining
+from Rattle.precision.specs use Token
+pub from Rattle.scale.specs use Sum, Excessive, toggle
+from Rattle.conformance.specs use Accepts
+from Rattle.wire.specs use Field
+from Rattle.profile.specs use Matches
+from Rattle.dispatch.specs use Table
+pub from Rattle.binding.specs use Cell, Node, Model
+pub from Rattle.parser.specs use Row
+
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At bs i b = get_elem? bs i ≡ Some b
+
+-- Instruction tuple: (op, a, b, c, d, lit)
+abbrev pub Instr : Type 0
+Instr = ℕ × ℕ × ℕ × ℕ × ℕ × List ℕ
+
+-- Compiled WHERE rule: (rule_id, owner_class_1based, program)
+abbrev pub Rule : Type 0
+Rule = ℕ × ℕ × List Instr
+
+abbrev pub Slice : List ℕ → ℕ → ℕ → List ℕ
+Slice bs a b = drop a (take b bs)
+
+-- 3-valued EXPRESS LOGICAL: 0 = False, 1 = True, 2 = Unknown.
+abbrev pub is_bin : ℕ → Bool
+is_bin op = eqb op 2 || eqb op 3 || eqb op 4
+
+abbrev pub tri_not : ℕ → ℕ
+tri_not x = cond (eqb x 0) 1 (cond (eqb x 1) 0 2)
+
+abbrev pub tri_and : ℕ → ℕ → ℕ
+tri_and x y = cond (eqb x 0 || eqb y 0) 0 (cond (eqb x 2 || eqb y 2) 2 1)
+
+abbrev pub tri_or : ℕ → ℕ → ℕ
+tri_or x y = cond (eqb x 1 || eqb y 1) 1 (cond (eqb x 2 || eqb y 2) 2 0)
+
+abbrev pub tri_xor : ℕ → ℕ → ℕ
+tri_xor x y = cond (eqb x 2 || eqb y 2) 2 (cond (eqb x y) 0 1)
+
+abbrev pub tri_bin : ℕ → ℕ → ℕ → ℕ
+tri_bin op x y = cond (eqb op 2) (tri_and x y)
+    (cond (eqb op 3) (tri_or x y) (tri_xor x y))
+
+-- Explicit 3-valued Kleene truth tables (F=0, U=2, T=1) checked by reduction.
+abbrev TriRow : (ℕ → ℕ) → (ℕ × ℕ × ℕ)
+TriRow f = (f 0, f 2, f 1)
+
+not_table : TriRow tri_not ≡ (1, 2, 0)
+not_table = refl
+
+and_table : (TriRow (tri_bin 2 0) ≡ (0, 0, 0))
+    × (TriRow (tri_bin 2 2) ≡ (0, 2, 2))
+    × (TriRow (tri_bin 2 1) ≡ (0, 2, 1))
+and_table = (refl, refl, refl)
+
+or_table : (TriRow (tri_bin 3 0) ≡ (0, 2, 1))
+    × (TriRow (tri_bin 3 2) ≡ (2, 2, 1))
+    × (TriRow (tri_bin 3 1) ≡ (1, 1, 1))
+or_table = (refl, refl, refl)
+
+xor_table : (TriRow (tri_bin 4 0) ≡ (0, 2, 1))
+    × (TriRow (tri_bin 4 2) ≡ (2, 2, 2))
+    × (TriRow (tri_bin 4 1) ≡ (1, 2, 0))
+xor_table = (refl, refl, refl)
+
+abbrev pub cmp_nat : ℕ → ℕ → ℕ → ℕ
+cmp_nat lhs op rhs =
+    cond (eqb op 0) (cond (eqb lhs rhs) 1 0)
+    (cond (eqb op 1) (cond (ltb lhs rhs) 0 1)
+    (cond (eqb op 2) (cond (ltb rhs lhs) 0 1)
+    (cond (eqb op 3) (cond (ltb rhs lhs) 1 0)
+    (cond (eqb op 4) (cond (ltb lhs rhs) 1 0)
+    (cond (eqb lhs rhs) 0 1)))))
+
+-- Explicit cmp_nat truth tables on (<, =, >) pairs across all 6 operators, checked by refl.
+abbrev CmpNatRow : ℕ → (ℕ × ℕ × ℕ)
+CmpNatRow op = (cmp_nat 1 op 2, cmp_nat 2 op 2, cmp_nat 3 op 2)
+
+cmp_nat_table : (CmpNatRow 0 ≡ (0, 1, 0))
+    × (CmpNatRow 1 ≡ (0, 1, 1))
+    × (CmpNatRow 2 ≡ (1, 1, 0))
+    × (CmpNatRow 3 ≡ (0, 0, 1))
+    × (CmpNatRow 4 ≡ (1, 0, 0))
+    × (CmpNatRow 5 ≡ (1, 0, 1))
+cmp_nat_table = (refl, refl, refl, refl, refl, refl)
+
+-- Ordering result: 0 = Eq, 1 = Lt, 2 = Gt.
+abbrev pub cmp_ord : ℕ → ℕ → ℕ
+cmp_ord ord op =
+    cond (eqb op 0) (cond (eqb ord 0) 1 0)
+    (cond (eqb op 1) (cond (eqb ord 0 || eqb ord 2) 1 0)
+    (cond (eqb op 2) (cond (eqb ord 0 || eqb ord 1) 1 0)
+    (cond (eqb op 3) (cond (eqb ord 2) 1 0)
+    (cond (eqb op 4) (cond (eqb ord 1) 1 0)
+    (cond (eqb ord 0) 0 1)))))
+
+abbrev CmpOrdRow : ℕ → (ℕ × ℕ × ℕ)
+CmpOrdRow op = (cmp_ord 1 op, cmp_ord 0 op, cmp_ord 2 op)
+
+cmp_ord_table : (CmpOrdRow 0 ≡ (0, 1, 0))
+    × (CmpOrdRow 1 ≡ (0, 1, 1))
+    × (CmpOrdRow 2 ≡ (1, 1, 0))
+    × (CmpOrdRow 3 ≡ (0, 0, 1))
+    × (CmpOrdRow 4 ≡ (1, 0, 0))
+    × (CmpOrdRow 5 ≡ (1, 0, 1))
+cmp_ord_table = (refl, refl, refl, refl, refl, refl)
+
+abbrev pub cmp_sign : ℕ → ℕ → ℕ
+cmp_sign s mode =
+    cond (eqb s 0 || ltb 6 s) 2
+    (let neg = eqb s 1 || eqb s 4 in
+     let zero = eqb s 2 || eqb s 5 in
+     let pos = eqb s 3 || eqb s 6 in
+     cond (eqb mode 0) (cond pos 1 0)
+     (cond (eqb mode 1) (cond (zero || pos) 1 0)
+     (cond (eqb mode 2) (cond neg 1 0)
+     (cond (eqb mode 3) (cond zero 1 0)
+     (cond (eqb mode 4) (cond (neg || zero) 1 0)
+     (cond (neg || pos) 1 0))))))
+
+-- Explicit cmp_sign truth tables for signs (0..7) across all 6 modes (0..5), checked by refl.
+abbrev CmpSignRow : ℕ → (ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ)
+CmpSignRow mode =
+    (cmp_sign 0 mode, cmp_sign 1 mode, cmp_sign 2 mode, cmp_sign 3 mode,
+     cmp_sign 4 mode, cmp_sign 5 mode, cmp_sign 6 mode, cmp_sign 7 mode)
+
+cmp_sign_table : (CmpSignRow 0 ≡ (2, 0, 0, 1, 0, 0, 1, 2))
+    × (CmpSignRow 1 ≡ (2, 0, 1, 1, 0, 1, 1, 2))
+    × (CmpSignRow 2 ≡ (2, 1, 0, 0, 1, 0, 0, 2))
+    × (CmpSignRow 3 ≡ (2, 0, 1, 0, 0, 1, 0, 2))
+    × (CmpSignRow 4 ≡ (2, 1, 1, 0, 1, 1, 0, 2))
+    × (CmpSignRow 5 ≡ (2, 1, 0, 1, 1, 0, 1, 2))
+cmp_sign_table = (refl, refl, refl, refl, refl, refl)
+
+abbrev pub class_id : ℕ → ℕ
+class_id idx = cond (ltb idx 4294967295) (idx + 1) 0
+
+abbrev pub MatchesClass : List ℕ → Node → ℕ → Type 0
+MatchesClass ps n target = Accepts ps (class_id n.1) [ target ]
+
+abbrev pub byte_or0 : List ℕ → ℕ → ℕ
+byte_or0 bs i =
+    elim (get_elem? bs i) [
+      | None ↦ 0
+      | Some b ↦ b
+    ]
+
+abbrev pub u16_at : List ℕ → ℕ → ℕ
+u16_at bs off = byte_or0 bs off * 256 + byte_or0 bs (off + 1)
+
+abbrev pub MatchesExtra : List ℕ → Node → List ℕ → Type 0
+MatchesExtra ps n extra =
+    (i : ℕ) × (i + 2 ≤ length extra) × (i % 2 ≡ 0) × MatchesClass ps n (u16_at extra i)
+
+abbrev pub ClearExtra : List ℕ → Node → List ℕ → ℕ → Type 0
+ClearExtra ps n extra end =
+    (j : ℕ) → j < end → j + 2 ≤ length extra → j % 2 ≡ 0 → ¬ MatchesClass ps n (u16_at extra j)
+
+abbrev pub MatchesAnyClass : List ℕ → Node → ℕ → List ℕ → Type 0
+MatchesAnyClass ps n primary extra = MatchesClass ps n primary ⊎ MatchesExtra ps n extra
+
+abbrev pub SlotSpan : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+SlotSpan bs n slot a b =
+    (slot < length n.3) × (c : Cell) × (get_elem? n.3 slot ≡ Some c)
+    × (c.0 ≡ a) × (c.1 ≡ b) × (a < b) × (b ≤ length bs)
+
+-- Both '$' (36) and derived '*' (42) are treated as absent (not supplied).
+abbrev pub IsAbsent : List ℕ → ℕ → ℕ → Type 0
+IsAbsent bs a b = (b - a ≡ 1) × (At bs a 36 ⊎ At bs a 42)
+
+abbrev pub Supplied : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+Supplied bs n slot a b = SlotSpan bs n slot a b × ¬ IsAbsent bs a b
+
+abbrev pub SpanRef : List ℕ → ℕ → ℕ → ℕ → Type 0
+SpanRef bs a b id = (a < b) × (b ≤ length bs) × At bs a 35 × Refs (Slice bs a b) [ id ]
+
+abbrev pub SlotRef : List ℕ → Node → ℕ → ℕ → Type 0
+SlotRef bs n slot id = (a b : ℕ) × Supplied bs n slot a b × SpanRef bs a b id
+
+abbrev pub Found : List Node → ℕ → ℕ → Type 0
+Found ns id i = (i < length ns) × (n : Node) × (get_elem? ns i ≡ Some n) × (n.0 ≡ id)
+
+abbrev pub Before : List Node → ℕ → ℕ → Type 0
+Before ns id end = (j : ℕ) → j < end → Found ns id j → ⊥
+
+abbrev pub DerefNode : List ℕ → List Node → Node → ℕ → ℕ → Type 0
+DerefNode bs ns n slot k = (id : ℕ) × SlotRef bs n slot id × Found ns id k × Before ns id k
+
+abbrev pub ElemDeref : List ℕ → List Node → ℕ → (ℕ × ℕ) → ℕ → Type 0
+ElemDeref bs ns base sp k =
+    (sp.0 < sp.1) × (base + sp.1 ≤ length bs)
+    × (id : ℕ) × SpanRef bs (base + sp.0) (base + sp.1) id × Found ns id k × Before ns id k
+
+abbrev pub ListSpans : List ℕ → Node → ℕ → ℕ → Spans → Type 0
+ListSpans bs n slot a ss = (b : ℕ) × Supplied bs n slot a b × Fields (Slice bs a b) ss
+
+abbrev pub HasRef : List ℕ → ℕ → Type 0
+HasRef ids target = (j : ℕ) × (j < length ids) × (get_elem? ids j ≡ Some target)
+
+abbrev pub ClearRef : List ℕ → ℕ → ℕ → Type 0
+ClearRef ids target end = (j : ℕ) → j < end → get_elem? ids j ≡ Some target → ⊥
+
+pub data CountRef (ids : List ℕ) (target : ℕ) : ℕ → ℕ → Type 0 where
+  c_empty : CountRef ids target 0 0
+  c_hit : (i n : ℕ) → CountRef ids target i n → (get_elem? ids i ≡ Some target)
+      → CountRef ids target (i + 1) (n + 1)
+  c_miss : (i n : ℕ) → CountRef ids target i n → (¬ (get_elem? ids i ≡ Some target))
+      → CountRef ids target (i + 1) n
+
+abbrev pub cap_add : ℕ → ℕ → ℕ
+cap_add total add = cond (ltb add (4294967296 - total)) (total + add) 4294967296
+
+abbrev pub InvRefs : List ℕ → List ℕ → Node → ℕ → ℕ → List ℕ → Type 0
+InvRefs bs ps other ref_class fslot ids =
+    MatchesClass ps other ref_class
+    × (a b : ℕ) × Supplied bs other fslot a b
+    × Refs (Slice bs a b) ids
+
+abbrev pub InvContrib : List ℕ → List ℕ → Node → ℕ → ℕ → Bool → ℕ → ℕ → Type 0
+InvContrib bs ps other ref_class fslot distinct target c =
+    (((ids : List ℕ) → ¬ InvRefs bs ps other ref_class fslot ids) × (c ≡ 0))
+    ⊎ ((ids : List ℕ) × InvRefs bs ps other ref_class fslot ids ×
+        (((distinct ≡ true) × ((HasRef ids target × (c ≡ 1)) ⊎ ((¬ HasRef ids target) × (c ≡ 0))))
+        ⊎ ((distinct ≡ false) × CountRef ids target (length ids) c)))
+
+pub data InvCount (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (ref_class fslot : ℕ) (distinct : Bool) (target : ℕ) : ℕ → ℕ → Type 0 where
+  ic_start : InvCount bs ns ps ref_class fslot distinct target 0 0
+  ic_step : (i total c : ℕ) (other : Node)
+      → InvCount bs ns ps ref_class fslot distinct target i total
+      → get_elem? ns i ≡ Some other
+      → InvContrib bs ps other ref_class fslot distinct target c
+      → InvCount bs ns ps ref_class fslot distinct target (i + 1) (cap_add total c)
+
+abbrev pub InvHit : List ℕ → List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+InvHit bs ps other ref_class fslot target =
+    (ids : List ℕ) × InvRefs bs ps other ref_class fslot ids × HasRef ids target
+
+abbrev pub InvFound : List ℕ → List Node → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+InvFound bs ns ps ref_class fslot target i =
+    (i < length ns) × (other : Node) × (get_elem? ns i ≡ Some other)
+    × InvHit bs ps other ref_class fslot target
+
+abbrev pub InvBefore : List ℕ → List Node → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+InvBefore bs ns ps ref_class fslot target end =
+    (j : ℕ) → j < end → InvFound bs ns ps ref_class fslot target j → ⊥
+
+-- Exact decimal helpers & specs
+
+abbrev pub ZeroPrefix : List ℕ → ℕ → Type 0
+ZeroPrefix ds k = (j : ℕ) → j < k → get_elem? ds j ≡ Some 0
+
+abbrev pub DecExpEq : ℕ → Bool → ℕ → ℤ → Type 0
+DecExpEq frac exp_neg emag e =
+    cond exp_neg (e +ℤ pos frac +ℤ pos emag ≡ pos 0) (e +ℤ pos frac ≡ pos emag)
+
+abbrev pub DecVal : List ℕ → Bool → ℕ → ℤ → Type 0
+DecVal bs s m e =
+    (coeff exp_ds : List ℕ) × (frac : ℕ) × (exp_neg : Bool)
+    × Token bs s coeff frac exp_neg exp_ds
+    × (m ≡ value coeff) × (frac ≤ 1000000) × (value exp_ds ≤ 1000000)
+    × DecExpEq frac exp_neg (value exp_ds) e
+
+abbrev pub SlotDec : List ℕ → Node → ℕ → Bool → ℕ → ℤ → Type 0
+SlotDec bs n slot s m e = (a b : ℕ) × Supplied bs n slot a b × DecVal (Slice bs a b) s m e
+
+abbrev pub diff_ord : Bool → ℕ → ℕ
+diff_ord neg mag = cond (eqb mag 0) 0 (cond neg 1 2)
+
+-- Exact mathematical ordering of (sa, ma * 10^ea) vs (sb, mb * 10^eb) on common grid.
+abbrev pub DecOrd : Bool → ℕ → ℤ → Bool → ℕ → ℤ → ℕ → Type 0
+DecOrd sa ma ea sb mb eb o =
+    (e : ℤ) × (i j : ℕ) × (neg : Bool) × (mag : ℕ)
+    × ((e ≡ ea) ⊎ (e ≡ eb)) × (e +ℤ pos i ≡ ea) × (e +ℤ pos j ≡ eb)
+    × (i ≤ 1000000) × (j ≤ 1000000)
+    × Sum sa (ma * 10 ^ i) (toggle true sb) (mb * 10 ^ j) neg mag
+    × (o ≡ diff_ord neg mag)
+
+-- Exact sum of two scaled decimals on common grid.
+abbrev pub DecSum : Bool → ℕ → ℤ → Bool → ℕ → ℤ → Bool → ℕ → ℤ → Type 0
+DecSum sa ma ea sb mb eb sr mr er =
+    (i j : ℕ) × ((er ≡ ea) ⊎ (er ≡ eb)) × (er +ℤ pos i ≡ ea) × (er +ℤ pos j ≡ eb)
+    × (i ≤ 1000000) × (j ≤ 1000000)
+    × Sum sa (ma * 10 ^ i) sb (mb * 10 ^ j) sr mr
+
+-- Geometric dimension specs
+
+abbrev pub DimEntryAt : List ℕ → Node → List ℕ → ℕ → ℕ → ℕ → Type 0
+DimEntryAt ps n tbl i kind arg =
+    (i + 4 ≤ length tbl) × (i % 4 ≡ 0)
+    × MatchesClass ps n (u16_at tbl i)
+    × At tbl (i + 2) kind × At tbl (i + 3) arg
+
+abbrev pub DimBefore : List ℕ → Node → List ℕ → ℕ → Type 0
+DimBefore ps n tbl end =
+    (j : ℕ) → j < end → j + 4 ≤ length tbl → j % 4 ≡ 0 → ¬ MatchesClass ps n (u16_at tbl j)
+
+abbrev pub DimHit : List ℕ → Node → List ℕ → ℕ → ℕ → Type 0
+DimHit ps n tbl kind arg =
+    (i : ℕ) × DimEntryAt ps n tbl i kind arg × DimBefore ps n tbl i
+
+abbrev pub ListFirstDeref : List ℕ → List Node → Node → ℕ → ℕ → Type 0
+ListFirstDeref bs ns n slot k =
+    (a : ℕ) × (ss : Spans) × (sp : ℕ × ℕ)
+    × ListSpans bs n slot a ss × (get_elem? ss 0 ≡ Some sp) × ElemDeref bs ns a sp k
+
+abbrev pub poly_dim : Option ℕ → ℕ
+poly_dim r =
+    elim r [
+      | None ↦ 3
+      | Some d ↦ cond (eqb d 2) 2 3
+    ]
+
+pub data EntityDim (bs : List ℕ) (ns : List Node) (ps : List ℕ) (tbl : List ℕ)
+    : ℕ → ℕ → Option ℕ → Type 0 where
+  ed_zero : (k : ℕ) → EntityDim bs ns ps tbl 0 k None
+  ed_no_hit : (depth k : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → ((kd ag : ℕ) → ¬ DimHit ps n tbl kd ag)
+      → EntityDim bs ns ps tbl depth k None
+  ed_const : (depth k arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 1 arg
+      → EntityDim bs ns ps tbl depth k (Some arg)
+  ed_len_some : (depth k arg a : ℕ) (n : Node) (ss : Spans) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 2 arg → ListSpans bs n arg a ss
+      → EntityDim bs ns ps tbl depth k (Some (length ss))
+  ed_len_none : (depth k arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 2 arg → ((a : ℕ) (ss : Spans) → ¬ ListSpans bs n arg a ss)
+      → EntityDim bs ns ps tbl depth k None
+  ed_ref_some : (depth k arg next : ℕ) (n : Node) (r : Option ℕ) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 3 arg → DerefNode bs ns n arg next
+      → EntityDim bs ns ps tbl (depth - 1) next r
+      → EntityDim bs ns ps tbl depth k r
+  ed_ref_none : (depth k arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 3 arg → ((next : ℕ) → ¬ DerefNode bs ns n arg next)
+      → EntityDim bs ns ps tbl depth k None
+  ed_first_some : (depth k arg next : ℕ) (n : Node) (r : Option ℕ) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 4 arg → ListFirstDeref bs ns n arg next
+      → EntityDim bs ns ps tbl (depth - 1) next r
+      → EntityDim bs ns ps tbl depth k r
+  ed_first_none : (depth k arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 4 arg → ((next : ℕ) → ¬ ListFirstDeref bs ns n arg next)
+      → EntityDim bs ns ps tbl depth k None
+  ed_poly_z : (depth k arg a b : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 5 arg → Supplied bs n arg a b
+      → EntityDim bs ns ps tbl depth k (Some 3)
+  ed_poly_nop : (depth k arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 5 arg → ((a b : ℕ) → ¬ Supplied bs n arg a b)
+      → ((p : ℕ) → ¬ DerefNode bs ns n 0 p)
+      → EntityDim bs ns ps tbl depth k (Some 3)
+  ed_poly_res : (depth k arg p : ℕ) (n : Node) (r : Option ℕ) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl 5 arg → ((a b : ℕ) → ¬ Supplied bs n arg a b)
+      → DerefNode bs ns n 0 p → EntityDim bs ns ps tbl (depth - 1) p r
+      → EntityDim bs ns ps tbl depth k (Some (poly_dim r))
+  ed_bad_kind : (depth k kd arg : ℕ) (n : Node) → 0 < depth → get_elem? ns k ≡ Some n
+      → DimHit ps n tbl kd arg → ((kd < 1) ⊎ (5 < kd))
+      → EntityDim bs ns ps tbl depth k None
+
+abbrev pub ElemDim : List ℕ → List Node → List ℕ → List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+ElemDim bs ns ps tbl base sp d =
+    (k : ℕ) × ElemDeref bs ns base sp k × EntityDim bs ns ps tbl 8 k (Some d)
+
+-- STEP binary literal specs
+
+abbrev pub is_hex_byte : ℕ → Bool
+is_hex_byte b = (leb 48 b && leb b 57) || (leb 65 b && leb b 70) || (leb 97 b && leb b 102)
+
+abbrev pub AllHex : List ℕ → ℕ → ℕ → Type 0
+AllHex bs start end = (i b : ℕ) → start ≤ i → i < end → At bs i b → is_hex_byte b ≡ true
+
+abbrev pub StepBlength : List ℕ → ℕ → ℕ → ℕ → Type 0
+StepBlength bs a b bits =
+    (3 ≤ b - a) × (b - a ≤ 4294967296) × (b ≤ length bs)
+    × At bs a 34 × At bs (b - 1) 34
+    × (u : ℕ) × At bs (a + 1) u × (48 ≤ u) × (u ≤ 51)
+    × ((3 < b - a) ⊎ (u ≡ 48))
+    × AllHex bs (a + 2) (b - 1)
+    × (bits ≡ (b - a - 3) * 4 - (u - 48))
+
+-- Leaf predicate semantics (Ops 5..39, independent of evaluator control flow).
+
+abbrev pub EvalExists : List ℕ → Node → ℕ → ℕ → Type 0
+EvalExists bs n slot v =
+    (((a b : ℕ) × Supplied bs n slot a b) × (v ≡ 1))
+    ⊎ (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 0))
+
+abbrev pub EvalEnumEq : List ℕ → Node → ℕ → List ℕ → ℕ → Type 0
+EvalEnumEq bs n slot lit v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × Supplied bs n slot a b
+        × ((Exact (Slice bs a b) lit × (v ≡ 1)) ⊎ ((¬ Exact (Slice bs a b) lit) × (v ≡ 0))))
+
+abbrev pub EvalStrNonEmpty : List ℕ → Node → ℕ → ℕ → Type 0
+EvalStrNonEmpty bs n slot v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × Supplied bs n slot a b × ((cps : List ℕ) → Decoded (Slice bs a b) cps → ⊥) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × (cps : List ℕ) × Supplied bs n slot a b × Decoded (Slice bs a b) cps
+        × (((0 < length cps) × (v ≡ 1)) ⊎ ((length cps ≡ 0) × (v ≡ 0))))
+
+abbrev pub EvalStrEq : List ℕ → Node → ℕ → List ℕ → ℕ → Type 0
+EvalStrEq bs n slot lit v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × Supplied bs n slot a b
+        × ((((cps : List ℕ) → Decoded (Slice bs a b) cps → ⊥) ⊎ ((cps : List ℕ) → Decoded lit cps → ⊥)) × (v ≡ 2)
+           ⊎ ((cps : List ℕ) × Decoded (Slice bs a b) cps × Decoded lit cps × (v ≡ 1))
+           ⊎ ((ca cb : List ℕ) × Decoded (Slice bs a b) ca × Decoded lit cb × (ca ≢ cb) × (v ≡ 0))))
+
+abbrev pub EvalSign : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+EvalSign bs n slot mode v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b s : ℕ) × Supplied bs n slot a b × Class bs a b s × (v ≡ cmp_sign s mode))
+
+-- CRITICAL: absent '$' or non-reference inside TYPEOF evaluates to 0 (False), never Unknown.
+abbrev pub EvalTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+EvalTypeOf bs ns ps n slot target_class v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 0))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × ((MatchesClass ps t target_class × (v ≡ 1)) ⊎ ((¬ MatchesClass ps t target_class) × (v ≡ 0))))
+
+abbrev pub EvalDerefExists : List ℕ → List Node → Node → ℕ → ℕ → ℕ → Type 0
+EvalDerefExists bs ns n slot tslot v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 0))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × EvalExists bs t tslot v)
+
+abbrev pub EvalDerefEnumEq : List ℕ → List Node → Node → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalDerefEnumEq bs ns n slot tslot lit v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × EvalEnumEq bs t tslot lit v)
+
+abbrev pub EvalDerefTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalDerefTypeOf bs ns ps n slot tslot target_class v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 0))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × EvalTypeOf bs ns ps t tslot target_class v)
+
+abbrev pub EvalListLen : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalListLen bs n slot cmp_op bound v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss
+        × (v ≡ cmp_nat (length ss) cmp_op bound))
+
+abbrev pub EvalInvCount : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalInvCount bs ns ps n ref_class fslot flags bound v =
+    (flags ≤ 11) ×
+    (((flags < 6) × (total : ℕ) × InvCount bs ns ps ref_class fslot false n.0 (length ns) total
+        × (v ≡ cmp_nat total flags bound))
+    ⊎ ((6 ≤ flags) × (total : ℕ) × InvCount bs ns ps ref_class fslot true n.0 (length ns) total
+        × (v ≡ cmp_nat total (flags - 6) bound)))
+
+abbrev pub EvalSelfTypeOf : List ℕ → Node → ℕ → ℕ → Type 0
+EvalSelfTypeOf ps n target_class v =
+    (MatchesClass ps n target_class × (v ≡ 1))
+    ⊎ ((¬ MatchesClass ps n target_class) × (v ≡ 0))
+
+abbrev pub EvalInvFirstTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalInvFirstTypeOf bs ns ps n ref_class fslot target_class v =
+    (((k : ℕ) → ¬ InvFound bs ns ps ref_class fslot n.0 k) × (v ≡ 0))
+    ⊎ ((k : ℕ) × (t : Node) × InvFound bs ns ps ref_class fslot n.0 k
+        × InvBefore bs ns ps ref_class fslot n.0 k × (get_elem? ns k ≡ Some t)
+        × ((MatchesClass ps t target_class × (v ≡ 1)) ⊎ ((¬ MatchesClass ps t target_class) × (v ≡ 0))))
+
+abbrev pub EvalInvFirstDerefTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalInvFirstDerefTypeOf bs ns ps n ref_class fslot tslot target_class v =
+    (((k : ℕ) → ¬ InvFound bs ns ps ref_class fslot n.0 k) × (v ≡ 0))
+    ⊎ ((k : ℕ) × (t : Node) × InvFound bs ns ps ref_class fslot n.0 k
+        × InvBefore bs ns ps ref_class fslot n.0 k × (get_elem? ns k ≡ Some t)
+        × EvalTypeOf bs ns ps t tslot target_class v)
+
+abbrev pub EvalSlotContainsSelf : List ℕ → Node → ℕ → ℕ → Type 0
+EvalSlotContainsSelf bs n slot v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × Supplied bs n slot a b × ((ids : List ℕ) → ¬ Refs (Slice bs a b) ids) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × (ids : List ℕ) × Supplied bs n slot a b × Refs (Slice bs a b) ids
+        × ((HasRef ids n.0 × (v ≡ 1)) ⊎ ((¬ HasRef ids n.0) × (v ≡ 0))))
+
+abbrev pub EvalRefEq : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+EvalRefEq bs n s1 s2 v =
+    (((id1 : ℕ) → ¬ SlotRef bs n s1 id1) × (v ≡ 2))
+    ⊎ ((id1 : ℕ) × SlotRef bs n s1 id1 × ((id2 : ℕ) → ¬ SlotRef bs n s2 id2) × (v ≡ 2))
+    ⊎ ((id1 id2 : ℕ) × SlotRef bs n s1 id1 × SlotRef bs n s2 id2
+        × (((id1 ≡ id2) × (v ≡ 1)) ⊎ ((¬ (id1 ≡ id2)) × (v ≡ 0))))
+
+-- Op 21: DecCmpConst
+abbrev pub EvalDecCmpConst : List ℕ → Node → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalDecCmpConst bs n slot cmp_op lit v =
+    (((s : Bool) (m : ℕ) (e : ℤ) → ¬ SlotDec bs n slot s m e) × (v ≡ 2))
+    ⊎ ((sa : Bool) × (ma : ℕ) × (ea : ℤ) × SlotDec bs n slot sa ma ea
+        × ((((sb : Bool) (mb : ℕ) (eb : ℤ) → ¬ DecVal lit sb mb eb) × (v ≡ 2))
+           ⊎ ((sb : Bool) × (mb : ℕ) × (eb : ℤ) × DecVal lit sb mb eb
+               × ((Excessive ea eb × (v ≡ 2))
+                  ⊎ ((o : ℕ) × DecOrd sa ma ea sb mb eb o × (v ≡ cmp_ord o cmp_op))))))
+
+-- Op 22: DecCmpScaled
+abbrev pub scale_ka : ℕ → ℕ
+scale_ka mode = cond (eqb mode 1) 2 1
+
+abbrev pub scale_kb : ℕ → ℕ
+scale_kb mode = cond (eqb mode 2) 2 1
+
+abbrev pub EvalDecCmpScaled : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalDecCmpScaled bs n s1 s2 cmp_op smode v =
+    (smode ≤ 2) ×
+    ((((s : Bool) (m : ℕ) (e : ℤ) → ¬ SlotDec bs n s1 s m e) × (v ≡ 2))
+     ⊎ ((sa : Bool) × (ma : ℕ) × (ea : ℤ) × SlotDec bs n s1 sa ma ea
+         × ((((sb : Bool) (mb : ℕ) (eb : ℤ) → ¬ SlotDec bs n s2 sb mb eb) × (v ≡ 2))
+            ⊎ ((sb : Bool) × (mb : ℕ) × (eb : ℤ) × SlotDec bs n s2 sb mb eb
+                × ((Excessive ea eb × (v ≡ 2))
+                   ⊎ ((o : ℕ) × DecOrd sa (ma * scale_ka smode) ea sb (mb * scale_kb smode) eb o
+                       × (v ≡ cmp_ord o cmp_op)))))))
+
+-- Op 23: DecLinear3
+abbrev pub lin3_ka : ℕ → ℕ
+lin3_ka mode = cond (eqb mode 0) 1 2
+
+abbrev pub lin3_kb : ℕ → ℕ
+lin3_kb mode = cond (eqb mode 2) 2 1
+
+abbrev pub EvalDecLinear3 : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalDecLinear3 bs n s1 s2 s3 mc v =
+    (mc ≤ 17) ×
+    (let mode = mc / 6 in
+     let cmp_op = mc % 6 in
+     (((s : Bool) (m : ℕ) (e : ℤ) → ¬ SlotDec bs n s1 s m e) × (v ≡ 2))
+     ⊎ ((sa : Bool) × (ma : ℕ) × (ea : ℤ) × SlotDec bs n s1 sa ma ea
+         × ((((sb : Bool) (mb : ℕ) (eb : ℤ) → ¬ SlotDec bs n s2 sb mb eb) × (v ≡ 2))
+            ⊎ ((sb : Bool) × (mb : ℕ) × (eb : ℤ) × SlotDec bs n s2 sb mb eb
+                × ((((sc : Bool) (mc_ : ℕ) (ec : ℤ) → ¬ SlotDec bs n s3 sc mc_ ec) × (v ≡ 2))
+                   ⊎ ((sc : Bool) × (mc_ : ℕ) × (ec : ℤ) × SlotDec bs n s3 sc mc_ ec
+                       × ((Excessive ea eb × (v ≡ 2))
+                          ⊎ ((sab : Bool) × (mab : ℕ) × (eab : ℤ)
+                              × DecSum sa (ma * lin3_ka mode) ea sb (mb * lin3_kb mode) eb sab mab eab
+                              × ((Excessive eab ec × (v ≡ 2))
+                                 ⊎ ((o : ℕ) × DecOrd sab mab eab sc mc_ ec o × (v ≡ cmp_ord o cmp_op)))))))))))
+
+-- Op 24: ListQueryTypeOf
+abbrev pub ElemTypeOfMatch : List ℕ → List Node → List ℕ → ℕ → (ℕ × ℕ) → ℕ → List ℕ → Type 0
+ElemTypeOfMatch bs ns ps base sp primary extra =
+    (k : ℕ) × (t : Node) × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some t)
+    × MatchesAnyClass ps t primary extra
+
+abbrev pub ElemTypeOfHit : List ℕ → List Node → List ℕ → ℕ → (ℕ × ℕ) → ℕ → List ℕ → Bool → Type 0
+ElemTypeOfHit bs ns ps base sp primary extra inv =
+    cond inv (¬ ElemTypeOfMatch bs ns ps base sp primary extra)
+             (ElemTypeOfMatch bs ns ps base sp primary extra)
+
+pub data CountListTypeOf (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (base : ℕ) (ss : Spans) (primary : ℕ) (extra : List ℕ) (inv : Bool) : ℕ → ℕ → Type 0 where
+  clt_empty : CountListTypeOf bs ns ps base ss primary extra inv 0 0
+  clt_hit : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListTypeOf bs ns ps base ss primary extra inv i n
+      → get_elem? ss i ≡ Some sp
+      → ElemTypeOfHit bs ns ps base sp primary extra inv
+      → CountListTypeOf bs ns ps base ss primary extra inv (i + 1) (n + 1)
+  clt_miss : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListTypeOf bs ns ps base ss primary extra inv i n
+      → get_elem? ss i ≡ Some sp
+      → ¬ ElemTypeOfHit bs ns ps base sp primary extra inv
+      → CountListTypeOf bs ns ps base ss primary extra inv (i + 1) n
+
+abbrev pub EvalListQueryTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalListQueryTypeOf bs ns ps n slot target_class flags bound extra v =
+    (flags ≤ 11) ×
+    ((((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+     ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss ×
+         (((flags < 6) × (c : ℕ) × CountListTypeOf bs ns ps a ss target_class extra false (length ss) c
+             × (v ≡ cmp_nat c flags bound))
+          ⊎ ((6 ≤ flags) × (c : ℕ) × CountListTypeOf bs ns ps a ss target_class extra true (length ss) c
+             × (v ≡ cmp_nat c (flags - 6) bound)))))
+
+-- Op 25: DerefListQueryTypeOf
+abbrev pub EvalDerefListQueryTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalDerefListQueryTypeOf bs ns ps n slot tslot target_class flags_n extra v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × EvalListQueryTypeOf bs ns ps t tslot target_class (flags_n % 12) (flags_n / 12) extra v)
+
+-- Op 26: InvDerefTypeOfCount
+abbrev pub InvDerefTypeOfHit : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+InvDerefTypeOfHit bs ns ps other ref_class fslot tslot target_class self_id =
+    InvHit bs ps other ref_class fslot self_id × EvalTypeOf bs ns ps other tslot target_class 1
+
+pub data CountInvDerefTypeOf (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (ref_class fslot tslot target_class self_id : ℕ) : ℕ → ℕ → Type 0 where
+  cidt_empty : CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class self_id 0 0
+  cidt_hit : (i n : ℕ) (other : Node)
+      → CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class self_id i n
+      → get_elem? ns i ≡ Some other
+      → InvDerefTypeOfHit bs ns ps other ref_class fslot tslot target_class self_id
+      → CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class self_id (i + 1) (n + 1)
+  cidt_miss : (i n : ℕ) (other : Node)
+      → CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class self_id i n
+      → get_elem? ns i ≡ Some other
+      → ¬ InvDerefTypeOfHit bs ns ps other ref_class fslot tslot target_class self_id
+      → CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class self_id (i + 1) n
+
+abbrev pub EvalInvDerefTypeOfCount : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalInvDerefTypeOfCount bs ns ps n ref_class fslot tslot target_class lit v =
+    (length lit ≡ 2) × (op bound : ℕ) × At lit 0 op × At lit 1 bound × (op ≤ 5)
+    × (total : ℕ) × CountInvDerefTypeOf bs ns ps ref_class fslot tslot target_class n.0 (length ns) total
+    × (v ≡ cmp_nat total op bound)
+
+-- Op 27: InvFirstListQueryTypeOf
+abbrev pub EvalInvFirstListQueryTypeOf : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalInvFirstListQueryTypeOf bs ns ps n ref_class fslot tslot target_class extra v =
+    (((k : ℕ) → ¬ InvFound bs ns ps ref_class fslot n.0 k) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (t : Node) × InvFound bs ns ps ref_class fslot n.0 k
+        × InvBefore bs ns ps ref_class fslot n.0 k × (get_elem? ns k ≡ Some t)
+        × EvalListQueryTypeOf bs ns ps t tslot target_class 6 0 extra v)
+
+-- Op 28: DerefDimCmp
+abbrev pub EvalDerefDimCmp : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalDerefDimCmp bs ns ps n slot cmp_op expected tbl v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 2))
+    ⊎ ((k : ℕ) × DerefNode bs ns n slot k
+        × ((EntityDim bs ns ps tbl 8 k None × (v ≡ 2))
+           ⊎ ((d : ℕ) × EntityDim bs ns ps tbl 8 k (Some d) × (v ≡ cmp_nat d cmp_op expected))))
+
+-- Op 29: DerefDimEqSlot
+abbrev pub EvalDerefDimEqSlot : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalDerefDimEqSlot bs ns ps n s1 s2 tbl v =
+    (((k1 : ℕ) → ¬ DerefNode bs ns n s1 k1) × (v ≡ 2))
+    ⊎ ((k1 : ℕ) × DerefNode bs ns n s1 k1
+        × ((((k2 : ℕ) → ¬ DerefNode bs ns n s2 k2) × (v ≡ 2))
+           ⊎ ((k2 : ℕ) × DerefNode bs ns n s2 k2
+               × ((EntityDim bs ns ps tbl 8 k1 None × (v ≡ 2))
+                  ⊎ ((d1 : ℕ) × EntityDim bs ns ps tbl 8 k1 (Some d1)
+                      × ((EntityDim bs ns ps tbl 8 k2 None × (v ≡ 2))
+                         ⊎ ((d2 : ℕ) × EntityDim bs ns ps tbl 8 k2 (Some d2)
+                             × (((d1 ≡ d2) × (v ≡ 1)) ⊎ ((d1 ≢ d2) × (v ≡ 0))))))))))
+
+-- Op 30: ListQueryDimNeq
+abbrev pub ElemDimNeq : List ℕ → List Node → List ℕ → List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+ElemDimNeq bs ns ps tbl base sp want = (d : ℕ) × ElemDim bs ns ps tbl base sp d × (d ≢ want)
+
+pub data CountListDimNeq (bs : List ℕ) (ns : List Node) (ps : List ℕ) (tbl : List ℕ)
+    (base : ℕ) (ss : Spans) (want : ℕ) : ℕ → ℕ → Type 0 where
+  cldn_empty : CountListDimNeq bs ns ps tbl base ss want 0 0
+  cldn_hit : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListDimNeq bs ns ps tbl base ss want i n
+      → get_elem? ss i ≡ Some sp
+      → ElemDimNeq bs ns ps tbl base sp want
+      → CountListDimNeq bs ns ps tbl base ss want (i + 1) (n + 1)
+  cldn_miss : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListDimNeq bs ns ps tbl base ss want i n
+      → get_elem? ss i ≡ Some sp
+      → ¬ ElemDimNeq bs ns ps tbl base sp want
+      → CountListDimNeq bs ns ps tbl base ss want (i + 1) n
+
+abbrev pub EvalListQueryDimNeq : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalListQueryDimNeq bs ns ps n slot expected cmp_op bound tbl v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss ×
+        (((0 < expected) × (c : ℕ) × CountListDimNeq bs ns ps tbl a ss expected (length ss) c
+            × (v ≡ cmp_nat c cmp_op bound))
+         ⊎ ((expected ≡ 0) × (length ss ≡ 0) × (v ≡ cmp_nat 0 cmp_op bound))
+         ⊎ ((expected ≡ 0) × (sp0 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0)
+            × ((d : ℕ) → ¬ ElemDim bs ns ps tbl a sp0 d) × (v ≡ cmp_nat 0 cmp_op bound))
+         ⊎ ((expected ≡ 0) × (sp0 : ℕ × ℕ) × (d0 c : ℕ) × (get_elem? ss 0 ≡ Some sp0)
+            × ElemDim bs ns ps tbl a sp0 d0
+            × CountListDimNeq bs ns ps tbl a ss d0 (length ss) c
+            × (v ≡ cmp_nat c cmp_op bound))))
+
+-- Op 31: SlotContainsRef
+abbrev pub EvalSlotContainsRef : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+EvalSlotContainsRef bs n list_slot ref_slot v =
+    (((id : ℕ) → ¬ SlotRef bs n ref_slot id) × (v ≡ 2))
+    ⊎ ((id : ℕ) × SlotRef bs n ref_slot id
+        × ((((a b : ℕ) → ¬ Supplied bs n list_slot a b) × (v ≡ 2))
+           ⊎ ((a b : ℕ) × Supplied bs n list_slot a b × ((ids : List ℕ) → ¬ Refs (Slice bs a b) ids) × (v ≡ 2))
+           ⊎ ((a b : ℕ) × (ids : List ℕ) × Supplied bs n list_slot a b × Refs (Slice bs a b) ids
+               × ((HasRef ids id × (v ≡ 1)) ⊎ ((¬ HasRef ids id) × (v ≡ 0))))))
+
+-- Op 32: ListLenCmpSlot
+abbrev pub EvalListLenCmpSlot : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalListLenCmpSlot bs n s1 s2 cmp_op off2 v =
+    (((a1 : ℕ) (ss1 : Spans) → ¬ ListSpans bs n s1 a1 ss1) × (v ≡ 2))
+    ⊎ ((a1 : ℕ) × (ss1 : Spans) × ListSpans bs n s1 a1 ss1
+        × ((((a2 : ℕ) (ss2 : Spans) → ¬ ListSpans bs n s2 a2 ss2) × (v ≡ 2))
+           ⊎ ((a2 : ℕ) × (ss2 : Spans) × ListSpans bs n s2 a2 ss2
+               × (((4294967296 < length ss2) × (v ≡ 2))
+                  ⊎ ((length ss2 ≤ 4294967296) × (v ≡ cmp_nat (length ss1) cmp_op (length ss2 + off2)))))))
+
+-- Op 33: DerefListLenCmp
+abbrev pub EvalDerefListLenCmp : List ℕ → List Node → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalDerefListLenCmp bs ns n slot tslot cmp_op bound v =
+    (((k : ℕ) → ¬ DerefNode bs ns n slot k) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some t)
+        × EvalListLen bs t tslot cmp_op bound v)
+
+-- Op 34: ListQuerySign
+abbrev pub ElemSignHit : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+ElemSignHit bs base sp mode =
+    (sp.0 < sp.1) × (base + sp.1 ≤ length bs)
+    × (s : ℕ) × Class bs (base + sp.0) (base + sp.1) s × (cmp_sign s mode ≡ 1)
+
+pub data CountListSign (bs : List ℕ) (base : ℕ) (ss : Spans) (mode : ℕ) : ℕ → ℕ → Type 0 where
+  cls_empty : CountListSign bs base ss mode 0 0
+  cls_hit : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListSign bs base ss mode i n
+      → get_elem? ss i ≡ Some sp
+      → ElemSignHit bs base sp mode
+      → CountListSign bs base ss mode (i + 1) (n + 1)
+  cls_miss : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListSign bs base ss mode i n
+      → get_elem? ss i ≡ Some sp
+      → ¬ ElemSignHit bs base sp mode
+      → CountListSign bs base ss mode (i + 1) n
+
+abbrev pub EvalListQuerySign : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalListQuerySign bs n slot mode cmp_op bound v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss
+        × (c : ℕ) × CountListSign bs a ss mode (length ss) c
+        × (v ≡ cmp_nat c cmp_op bound))
+
+-- Op 35: ListElemSign
+abbrev pub EvalListElemSign : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalListElemSign bs n slot idx mode v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss × (length ss ≤ idx) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × (sp : ℕ × ℕ) × ListSpans bs n slot a ss
+        × (idx < length ss) × (get_elem? ss idx ≡ Some sp)
+        × ((((sp.1 ≤ sp.0) ⊎ (length bs < a + sp.1)) × (v ≡ 2))
+           ⊎ ((sp.0 < sp.1) × (a + sp.1 ≤ length bs)
+               × (s : ℕ) × Class bs (a + sp.0) (a + sp.1) s × (v ≡ cmp_sign s mode))))
+
+-- Op 36: BlengthMod
+abbrev pub EvalBlengthMod : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalBlengthMod bs n slot divisor rem v =
+    (0 < divisor) ×
+    ((((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+     ⊎ ((a b : ℕ) × Supplied bs n slot a b × ((bits : ℕ) → ¬ StepBlength bs a b bits) × (v ≡ 2))
+     ⊎ ((a b bits : ℕ) × Supplied bs n slot a b × StepBlength bs a b bits
+         × (((bits % divisor ≡ rem) × (v ≡ 1)) ⊎ ((bits % divisor ≢ rem) × (v ≡ 0)))))
+
+-- Op 37: ListQueryEnum
+abbrev pub ElemEnumHit : List ℕ → List Node → ℕ → (ℕ × ℕ) → ℕ → List ℕ → Bool → Type 0
+ElemEnumHit bs ns base sp tslot lit want_neq =
+    (k : ℕ) × (t : Node) × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some t)
+    × EvalEnumEq bs t tslot lit (cond want_neq 0 1)
+
+pub data CountListEnum (bs : List ℕ) (ns : List Node)
+    (base : ℕ) (ss : Spans) (tslot : ℕ) (lit : List ℕ) (want_neq : Bool) : ℕ → ℕ → Type 0 where
+  cle_empty : CountListEnum bs ns base ss tslot lit want_neq 0 0
+  cle_hit : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListEnum bs ns base ss tslot lit want_neq i n
+      → get_elem? ss i ≡ Some sp
+      → ElemEnumHit bs ns base sp tslot lit want_neq
+      → CountListEnum bs ns base ss tslot lit want_neq (i + 1) (n + 1)
+  cle_miss : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListEnum bs ns base ss tslot lit want_neq i n
+      → get_elem? ss i ≡ Some sp
+      → ¬ ElemEnumHit bs ns base sp tslot lit want_neq
+      → CountListEnum bs ns base ss tslot lit want_neq (i + 1) n
+
+abbrev pub EvalListQueryEnum : List ℕ → List Node → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalListQueryEnum bs ns n slot tslot cmp_op bound lit v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss ×
+        (((0 < length lit) × (c : ℕ) × CountListEnum bs ns a ss tslot lit false (length ss) c
+            × (v ≡ cmp_nat c cmp_op bound))
+         ⊎ ((length lit ≡ 0) × (length ss ≡ 0) × (v ≡ cmp_nat 0 cmp_op bound))
+         ⊎ ((length lit ≡ 0) × (sp0 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0)
+            × ((k0 : ℕ) → ¬ ElemDeref bs ns a sp0 k0) × (v ≡ cmp_nat 0 cmp_op bound))
+         ⊎ ((length lit ≡ 0) × (sp0 : ℕ × ℕ) × (k0 : ℕ) × (t0 : Node) × (get_elem? ss 0 ≡ Some sp0)
+            × ElemDeref bs ns a sp0 k0 × (get_elem? ns k0 ≡ Some t0)
+            × ((fa fb : ℕ) → ¬ Supplied bs t0 tslot fa fb) × (v ≡ cmp_nat 0 cmp_op bound))
+         ⊎ ((length lit ≡ 0) × (sp0 : ℕ × ℕ) × (k0 fa fb c : ℕ) × (t0 : Node) × (get_elem? ss 0 ≡ Some sp0)
+            × ElemDeref bs ns a sp0 k0 × (get_elem? ns k0 ≡ Some t0)
+            × Supplied bs t0 tslot fa fb
+            × CountListEnum bs ns a ss tslot (Slice bs fa fb) true (length ss) c
+            × (v ≡ cmp_nat c cmp_op bound))))
+
+-- Op 38: SlotEnumEqDeref
+abbrev pub EvalSlotEnumEqDeref : List ℕ → List Node → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalSlotEnumEqDeref bs ns n s1 ref_slot tslot v =
+    (((a1 b1 : ℕ) → ¬ Supplied bs n s1 a1 b1) × (v ≡ 2))
+    ⊎ ((a1 b1 : ℕ) × Supplied bs n s1 a1 b1
+        × ((((k : ℕ) → ¬ DerefNode bs ns n ref_slot k) × (v ≡ 2))
+           ⊎ ((k : ℕ) × (t : Node) × DerefNode bs ns n ref_slot k × (get_elem? ns k ≡ Some t)
+               × EvalEnumEq bs t tslot (Slice bs a1 b1) v)))
+
+-- Op 39: ListQueryTypeOfDiff
+abbrev pub ElemTypeOfDiffHit : List ℕ → List Node → List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → List ℕ → Type 0
+ElemTypeOfDiffHit bs ns ps base sp incl excl extra =
+    (k : ℕ) × (t : Node) × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some t)
+    × MatchesClass ps t incl × ¬ MatchesAnyClass ps t excl extra
+
+pub data CountListTypeOfDiff (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (base : ℕ) (ss : Spans) (incl excl : ℕ) (extra : List ℕ) : ℕ → ℕ → Type 0 where
+  cltd_empty : CountListTypeOfDiff bs ns ps base ss incl excl extra 0 0
+  cltd_hit : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListTypeOfDiff bs ns ps base ss incl excl extra i n
+      → get_elem? ss i ≡ Some sp
+      → ElemTypeOfDiffHit bs ns ps base sp incl excl extra
+      → CountListTypeOfDiff bs ns ps base ss incl excl extra (i + 1) (n + 1)
+  cltd_miss : (i n : ℕ) (sp : ℕ × ℕ)
+      → CountListTypeOfDiff bs ns ps base ss incl excl extra i n
+      → get_elem? ss i ≡ Some sp
+      → ¬ ElemTypeOfDiffHit bs ns ps base sp incl excl extra
+      → CountListTypeOfDiff bs ns ps base ss incl excl extra (i + 1) n
+
+abbrev pub EvalListQueryTypeOfDiff : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalListQueryTypeOfDiff bs ns ps n slot incl excl cmp_op extra v =
+    (((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss) × (v ≡ 2))
+    ⊎ ((a : ℕ) × (ss : Spans) × ListSpans bs n slot a ss
+        × (c : ℕ) × CountListTypeOfDiff bs ns ps a ss incl excl extra (length ss) c
+        × (v ≡ cmp_nat c cmp_op 0))
+
+-- ============================================================================
+-- Wave 1 specs (Ops 40..45): uniqueness, wrapper/TYPEOF, value membership
+-- ============================================================================
+
+abbrev pub upper_byte : ℕ → ℕ
+upper_byte b = cond (leb 97 b && leb b 122) (b - 32) b
+
+abbrev pub EqCiPrefix : List ℕ → List ℕ → ℕ → Type 0
+EqCiPrefix a b k =
+    (i x y : ℕ) → i < k → At a i x → At b i y → upper_byte x ≡ upper_byte y
+
+abbrev pub EqCi : List ℕ → List ℕ → Type 0
+EqCi a b = (length a ≡ length b) × EqCiPrefix a b (length a)
+
+abbrev pub FirstByteBefore : List ℕ → ℕ → ℕ → Type 0
+FirstByteBefore bs target k = (j : ℕ) → j < k → ¬ At bs j target
+
+abbrev pub FirstByte : List ℕ → ℕ → ℕ → Type 0
+FirstByte bs target i = (i < length bs) × At bs i target × FirstByteBefore bs target i
+
+abbrev pub WrapperSpan : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+WrapperSpan bs a b ws we is_ ie =
+    (a < b) × (b ≤ length bs) × At bs (b - 1) 41
+    × (p : ℕ) × FirstByte (Slice bs a b) 40 p × (0 < p) × (p + 2 < b - a)
+    × (ws ≡ a) × (we ≡ a + p) × (is_ ≡ a + p + 1) × (ie ≡ b - 1)
+
+abbrev pub SpanDeref : List ℕ → List Node → ℕ → ℕ → ℕ → Type 0
+SpanDeref bs ns a b k = (id : ℕ) × SpanRef bs a b id × Found ns id k × Before ns id k
+
+abbrev pub HasUsize : List ℕ → ℕ → Type 0
+HasUsize xs val = (j : ℕ) × (j < length xs) × (get_elem? xs j ≡ Some val)
+
+abbrev pub ClearUsize : List ℕ → ℕ → ℕ → Type 0
+ClearUsize xs val end = (j : ℕ) → j < end → get_elem? xs j ≡ Some val → ⊥
+
+abbrev pub AllInBounds : List ℕ → ℕ → ℕ → Type 0
+AllInBounds xs lim k = (j v : ℕ) → j < k → get_elem? xs j ≡ Some v → v < lim
+
+pub data NodeActiveStr (bs : List ℕ) (ps : List ℕ) (n : Node) (name_slot filter_cls : ℕ)
+    : Option (Bool × ℕ × ℕ) → Type 0 where
+  nas_skip : 0 < filter_cls → ¬ MatchesClass ps n filter_cls
+      → NodeActiveStr bs ps n name_slot filter_cls (Some (false, 0, 0))
+  nas_miss : ((filter_cls ≡ 0) ⊎ MatchesClass ps n filter_cls)
+      → ((na nb : ℕ) → ¬ Supplied bs n name_slot na nb)
+      → NodeActiveStr bs ps n name_slot filter_cls None
+  nas_some : (na nb : ℕ) → ((filter_cls ≡ 0) ⊎ MatchesClass ps n filter_cls)
+      → Supplied bs n name_slot na nb
+      → NodeActiveStr bs ps n name_slot filter_cls (Some (true, na, nb))
+
+pub data CheckDupBefore (bs : List ℕ) (ns : List Node) (ps : List ℕ) (idxs : List ℕ)
+    (ai bi name_slot filter_cls : ℕ) : ℕ → ℕ → Type 0 where
+  cdb_empty : CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls 0 1
+  cdb_skip_none : (j k : ℕ) (nj : Node)
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls j 1
+      → get_elem? idxs j ≡ Some k → get_elem? ns k ≡ Some nj
+      → NodeActiveStr bs ps nj name_slot filter_cls None
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls (j + 1) 1
+  cdb_skip_inact : (j k aj bj : ℕ) (nj : Node)
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls j 1
+      → get_elem? idxs j ≡ Some k → get_elem? ns k ≡ Some nj
+      → NodeActiveStr bs ps nj name_slot filter_cls (Some (false, aj, bj))
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls (j + 1) 1
+  cdb_neq : (j k aj bj : ℕ) (nj : Node) (ci cj : List ℕ)
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls j 1
+      → get_elem? idxs j ≡ Some k → get_elem? ns k ≡ Some nj
+      → NodeActiveStr bs ps nj name_slot filter_cls (Some (true, aj, bj))
+      → Decoded (Slice bs ai bi) ci → Decoded (Slice bs aj bj) cj → ci ≢ cj
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls (j + 1) 1
+  cdb_dup : (j lim k aj bj : ℕ) (nj : Node) (cps : List ℕ)
+      → j < lim
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls j 1
+      → get_elem? idxs j ≡ Some k → get_elem? ns k ≡ Some nj
+      → NodeActiveStr bs ps nj name_slot filter_cls (Some (true, aj, bj))
+      → Decoded (Slice bs ai bi) cps → Decoded (Slice bs aj bj) cps
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls lim 0
+  cdb_bad : (j lim k aj bj : ℕ) (nj : Node)
+      → j < lim
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls j 1
+      → get_elem? idxs j ≡ Some k → get_elem? ns k ≡ Some nj
+      → NodeActiveStr bs ps nj name_slot filter_cls (Some (true, aj, bj))
+      → (((cps : List ℕ) → Decoded (Slice bs ai bi) cps → ⊥)
+         ⊎ ((cps : List ℕ) → Decoded (Slice bs aj bj) cps → ⊥))
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls lim 2
+
+pub data UniqueNodeNames (bs : List ℕ) (ns : List Node) (ps : List ℕ) (idxs : List ℕ)
+    (name_slot filter_cls : ℕ) : ℕ → ℕ → Type 0 where
+  unn_empty : UniqueNodeNames bs ns ps idxs name_slot filter_cls 0 1
+  unn_inact : (i k ai bi : ℕ) (ni : Node)
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls i 1
+      → get_elem? idxs i ≡ Some k → get_elem? ns k ≡ Some ni
+      → NodeActiveStr bs ps ni name_slot filter_cls (Some (false, ai, bi))
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls (i + 1) 1
+  unn_ok : (i k ai bi : ℕ) (ni : Node) (cps : List ℕ)
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls i 1
+      → get_elem? idxs i ≡ Some k → get_elem? ns k ≡ Some ni
+      → NodeActiveStr bs ps ni name_slot filter_cls (Some (true, ai, bi))
+      → Decoded (Slice bs ai bi) cps
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls i 1
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls (i + 1) 1
+  unn_miss : (i lim k : ℕ) (ni : Node)
+      → i < lim
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls i 1
+      → get_elem? idxs i ≡ Some k → get_elem? ns k ≡ Some ni
+      → NodeActiveStr bs ps ni name_slot filter_cls None
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls lim 0
+  unn_bad : (i lim k ai bi : ℕ) (ni : Node)
+      → i < lim
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls i 1
+      → get_elem? idxs i ≡ Some k → get_elem? ns k ≡ Some ni
+      → NodeActiveStr bs ps ni name_slot filter_cls (Some (true, ai, bi))
+      → ((cps : List ℕ) → Decoded (Slice bs ai bi) cps → ⊥)
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls lim 2
+  unn_dup : (i lim k ai bi v : ℕ) (ni : Node) (cps : List ℕ)
+      → i < lim
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls i 1
+      → get_elem? idxs i ≡ Some k → get_elem? ns k ≡ Some ni
+      → NodeActiveStr bs ps ni name_slot filter_cls (Some (true, ai, bi))
+      → Decoded (Slice bs ai bi) cps
+      → CheckDupBefore bs ns ps idxs ai bi name_slot filter_cls i v
+      → v ≢ 1
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls lim v
+
+pub data CollectListNodes (bs : List ℕ) (ns : List Node) (base : ℕ) (ss : Spans) (allow_missing : Bool)
+    : ℕ → Option (List ℕ) → Type 0 where
+  cln_empty : CollectListNodes bs ns base ss allow_missing 0 (Some [])
+  cln_push : (i k : ℕ) (sp : ℕ × ℕ) (acc : List ℕ)
+      → CollectListNodes bs ns base ss allow_missing i (Some acc)
+      → get_elem? ss i ≡ Some sp → ElemDeref bs ns base sp k
+      → CollectListNodes bs ns base ss allow_missing (i + 1) (Some (acc ++ [ k ]))
+  cln_skip : (i : ℕ) (sp : ℕ × ℕ) (acc : List ℕ)
+      → CollectListNodes bs ns base ss allow_missing i (Some acc)
+      → get_elem? ss i ≡ Some sp → ((k : ℕ) → ¬ ElemDeref bs ns base sp k)
+      → allow_missing ≡ true
+      → CollectListNodes bs ns base ss allow_missing (i + 1) (Some acc)
+  cln_fail : (i lim : ℕ) (sp : ℕ × ℕ) (acc : List ℕ)
+      → i < lim
+      → CollectListNodes bs ns base ss allow_missing i (Some acc)
+      → get_elem? ss i ≡ Some sp → ((k : ℕ) → ¬ ElemDeref bs ns base sp k)
+      → allow_missing ≡ false
+      → CollectListNodes bs ns base ss allow_missing lim None
+
+-- Op 40: ListUniqueStr
+pub data EvalListUniqueStr (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (n : Node) (slot name_slot filter_cls : ℕ) : ℕ → Type 0 where
+  elus_nolist : ((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss)
+      → EvalListUniqueStr bs ns ps n slot name_slot filter_cls 2
+  elus_miss : (a : ℕ) (ss : Spans)
+      → ListSpans bs n slot a ss
+      → CollectListNodes bs ns a ss (ltb 0 filter_cls) (length ss) None
+      → EvalListUniqueStr bs ns ps n slot name_slot filter_cls 0
+  elus_res : (a v : ℕ) (ss : Spans) (idxs : List ℕ)
+      → ListSpans bs n slot a ss
+      → CollectListNodes bs ns a ss (ltb 0 filter_cls) (length ss) (Some idxs)
+      → UniqueNodeNames bs ns ps idxs name_slot filter_cls (length idxs) v
+      → EvalListUniqueStr bs ns ps n slot name_slot filter_cls v
+
+-- Op 41: InvUniqueDefNames
+pub data PushUniqueIds (ns : List Node) (ids : List ℕ) : ℕ → List ℕ → List ℕ → Type 0 where
+  pui_empty : (init : List ℕ) → PushUniqueIds ns ids 0 init init
+  pui_miss : (i id : ℕ) (init mid : List ℕ)
+      → PushUniqueIds ns ids i init mid → get_elem? ids i ≡ Some id
+      → ((k : ℕ) → ¬ Found ns id k)
+      → PushUniqueIds ns ids (i + 1) init mid
+  pui_dup : (i id k : ℕ) (init mid : List ℕ)
+      → PushUniqueIds ns ids i init mid → get_elem? ids i ≡ Some id
+      → Found ns id k → Before ns id k → HasUsize mid k
+      → PushUniqueIds ns ids (i + 1) init mid
+  pui_add : (i id k : ℕ) (init mid : List ℕ)
+      → PushUniqueIds ns ids i init mid → get_elem? ids i ≡ Some id
+      → Found ns id k → Before ns id k → ¬ HasUsize mid k
+      → PushUniqueIds ns ids (i + 1) init (mid ++ [ k ])
+
+-- Byte literal "IFCPROPERTYSETDEFINITIONSET" (27 ASCII bytes)
+abbrev pub DefSetTag : List ℕ
+DefSetTag = [ 73, 70, 67, 80, 82, 79, 80, 69, 82, 84, 89, 83, 69, 84, 68, 69, 70, 73, 78, 73, 84, 73, 79, 78, 83, 69, 84 ]
+
+pub data CollectDefStep (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (rel : Node) (rel_cls fslot def_slot def_cls self_id : ℕ) : List ℕ → List ℕ → Type 0 where
+  cds_nohit : (out : List ℕ) → ¬ InvHit bs ps rel rel_cls fslot self_id
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_nosup : (out : List ℕ) → InvHit bs ps rel rel_cls fslot self_id
+      → ((da db : ℕ) → ¬ Supplied bs rel def_slot da db)
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_ref_add : (out : List ℕ) (da db k : ℕ) (t : Node)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → SpanDeref bs ns da db k → get_elem? ns k ≡ Some t
+      → MatchesClass ps t def_cls → ¬ HasUsize out k
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out (out ++ [ k ])
+  cds_ref_skip : (out : List ℕ) (da db k : ℕ) (t : Node)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → SpanDeref bs ns da db k → get_elem? ns k ≡ Some t
+      → ((¬ MatchesClass ps t def_cls) ⊎ HasUsize out k)
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_nowr : (out : List ℕ) (da db : ℕ)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → ((k : ℕ) → ¬ SpanDeref bs ns da db k)
+      → ((ws we is_ ie : ℕ) → ¬ WrapperSpan bs da db ws we is_ ie)
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_badtag : (out : List ℕ) (da db ws we is_ ie : ℕ)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → ((k : ℕ) → ¬ SpanDeref bs ns da db k)
+      → WrapperSpan bs da db ws we is_ ie
+      → ¬ Exact (Slice bs ws we) DefSetTag
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_norefs : (out : List ℕ) (da db ws we is_ ie : ℕ)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → ((k : ℕ) → ¬ SpanDeref bs ns da db k)
+      → WrapperSpan bs da db ws we is_ ie
+      → Exact (Slice bs ws we) DefSetTag
+      → ((ids : List ℕ) → ¬ Refs (Slice bs is_ ie) ids)
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out out
+  cds_set : (out after : List ℕ) (da db ws we is_ ie : ℕ) (ids : List ℕ)
+      → InvHit bs ps rel rel_cls fslot self_id
+      → Supplied bs rel def_slot da db
+      → ((k : ℕ) → ¬ SpanDeref bs ns da db k)
+      → WrapperSpan bs da db ws we is_ ie
+      → Exact (Slice bs ws we) DefSetTag
+      → Refs (Slice bs is_ ie) ids
+      → PushUniqueIds ns ids (length ids) out after
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id out after
+
+pub data CollectInvDefs (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    (rel_cls fslot def_slot def_cls self_id : ℕ) : ℕ → List ℕ → Type 0 where
+  cid_start : CollectInvDefs bs ns ps rel_cls fslot def_slot def_cls self_id 0 []
+  cid_step : (i : ℕ) (rel : Node) (mid after : List ℕ)
+      → CollectInvDefs bs ns ps rel_cls fslot def_slot def_cls self_id i mid
+      → get_elem? ns i ≡ Some rel
+      → CollectDefStep bs ns ps rel rel_cls fslot def_slot def_cls self_id mid after
+      → CollectInvDefs bs ns ps rel_cls fslot def_slot def_cls self_id (i + 1) after
+
+abbrev pub EvalInvUniqueDefNames : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalInvUniqueDefNames bs ns ps n rel_cls fslot def_slot pset_cls lit v =
+    (length lit ≡ 3) × (name_slot : ℕ) × At lit 0 name_slot
+    × (props : List ℕ) × CollectInvDefs bs ns ps rel_cls fslot def_slot (u16_at lit 1) n.0 (length ns) props
+    × UniqueNodeNames bs ns ps props name_slot pset_cls (length props) v
+
+-- Op 42: WrapperCheck
+pub data EvalWrapperCheck (bs : List ℕ) (n : Node) (slot mode : ℕ) (lit : List ℕ) : ℕ → Type 0 where
+  ewc_m0_nosup : mode ≡ 0 → ((a b : ℕ) → ¬ Supplied bs n slot a b) → EvalWrapperCheck bs n slot mode lit 0
+  ewc_m0_nowr : mode ≡ 0 → (a b : ℕ) → Supplied bs n slot a b
+      → ((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a b ws we is_ ie)
+      → EvalWrapperCheck bs n slot mode lit 0
+  ewc_m0_yes : mode ≡ 0 → (a b ws we is_ ie : ℕ) → Supplied bs n slot a b
+      → WrapperSpan bs a b ws we is_ ie → Exact (Slice bs ws we) lit
+      → EvalWrapperCheck bs n slot mode lit 1
+  ewc_m0_no : mode ≡ 0 → (a b ws we is_ ie : ℕ) → Supplied bs n slot a b
+      → WrapperSpan bs a b ws we is_ ie → ¬ Exact (Slice bs ws we) lit
+      → EvalWrapperCheck bs n slot mode lit 0
+  ewc_m1_nosup : mode ≡ 1 → ((a b : ℕ) → ¬ Supplied bs n slot a b) → EvalWrapperCheck bs n slot mode lit 2
+  ewc_m1_bad : mode ≡ 1 → (a b sa sb : ℕ) → Supplied bs n slot a b
+      → (((ws we : ℕ) × WrapperSpan bs a b ws we sa sb)
+         ⊎ (((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a b ws we is_ ie) × (sa ≡ a) × (sb ≡ b)))
+      → (((cps : List ℕ) → Decoded (Slice bs sa sb) cps → ⊥)
+         ⊎ ((cps : List ℕ) → Decoded lit cps → ⊥))
+      → EvalWrapperCheck bs n slot mode lit 2
+  ewc_m1_eq : mode ≡ 1 → (a b sa sb : ℕ) (cps : List ℕ) → Supplied bs n slot a b
+      → (((ws we : ℕ) × WrapperSpan bs a b ws we sa sb)
+         ⊎ (((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a b ws we is_ ie) × (sa ≡ a) × (sb ≡ b)))
+      → Decoded (Slice bs sa sb) cps → Decoded lit cps
+      → EvalWrapperCheck bs n slot mode lit 1
+  ewc_m1_neq : mode ≡ 1 → (a b sa sb : ℕ) (ca cb : List ℕ) → Supplied bs n slot a b
+      → (((ws we : ℕ) × WrapperSpan bs a b ws we sa sb)
+         ⊎ (((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a b ws we is_ ie) × (sa ≡ a) × (sb ≡ b)))
+      → Decoded (Slice bs sa sb) ca → Decoded lit cb → ca ≢ cb
+      → EvalWrapperCheck bs n slot mode lit 0
+
+-- Op 43: SameTypeOfSlot
+pub data SameTypeOf (bs : List ℕ) (ns : List Node) (a1 b1 a2 b2 : ℕ) : Option Bool → Type 0 where
+  sto_ref_ref : (k1 k2 : ℕ) (n1 n2 : Node)
+      → SpanDeref bs ns a1 b1 k1 → SpanDeref bs ns a2 b2 k2
+      → get_elem? ns k1 ≡ Some n1 → get_elem? ns k2 ≡ Some n2
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some (eqb n1.1 n2.1))
+  sto_ref_wr : (k1 ws2 we2 is2 ie2 : ℕ)
+      → SpanDeref bs ns a1 b1 k1 → ((k2 : ℕ) → ¬ SpanDeref bs ns a2 b2 k2)
+      → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some false)
+  sto_ref_none : (k1 : ℕ)
+      → SpanDeref bs ns a1 b1 k1 → ((k2 : ℕ) → ¬ SpanDeref bs ns a2 b2 k2)
+      → ((ws2 we2 is2 ie2 : ℕ) → ¬ WrapperSpan bs a2 b2 ws2 we2 is2 ie2)
+      → SameTypeOf bs ns a1 b1 a2 b2 None
+  sto_wr_ref : (ws1 we1 is1 ie1 k2 : ℕ)
+      → ((k1 : ℕ) → ¬ SpanDeref bs ns a1 b1 k1)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → SpanDeref bs ns a2 b2 k2
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some false)
+  sto_wr_wr_eq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → ((k1 : ℕ) → ¬ SpanDeref bs ns a1 b1 k1) → ((k2 : ℕ) → ¬ SpanDeref bs ns a2 b2 k2)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some true)
+  sto_wr_wr_neq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → ((k1 : ℕ) → ¬ SpanDeref bs ns a1 b1 k1) → ((k2 : ℕ) → ¬ SpanDeref bs ns a2 b2 k2)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → ¬ EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some false)
+  sto_wr_none : (ws1 we1 is1 ie1 : ℕ)
+      → ((k1 : ℕ) → ¬ SpanDeref bs ns a1 b1 k1) → ((k2 : ℕ) → ¬ SpanDeref bs ns a2 b2 k2)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1
+      → ((ws2 we2 is2 ie2 : ℕ) → ¬ WrapperSpan bs a2 b2 ws2 we2 is2 ie2)
+      → SameTypeOf bs ns a1 b1 a2 b2 None
+  sto_none : ((k1 : ℕ) → ¬ SpanDeref bs ns a1 b1 k1)
+      → ((ws1 we1 is1 ie1 : ℕ) → ¬ WrapperSpan bs a1 b1 ws1 we1 is1 ie1)
+      → SameTypeOf bs ns a1 b1 a2 b2 None
+
+pub data EvalSameTypeOfSlot (bs : List ℕ) (ns : List Node) (n : Node) (s1 s2 : ℕ) : ℕ → Type 0 where
+  est_no1 : ((a1 b1 : ℕ) → ¬ Supplied bs n s1 a1 b1) → EvalSameTypeOfSlot bs ns n s1 s2 2
+  est_no2 : (a1 b1 : ℕ) → Supplied bs n s1 a1 b1 → ((a2 b2 : ℕ) → ¬ Supplied bs n s2 a2 b2)
+      → EvalSameTypeOfSlot bs ns n s1 s2 2
+  est_none : (a1 b1 a2 b2 : ℕ) → Supplied bs n s1 a1 b1 → Supplied bs n s2 a2 b2
+      → SameTypeOf bs ns a1 b1 a2 b2 None → EvalSameTypeOfSlot bs ns n s1 s2 2
+  est_some : (a1 b1 a2 b2 : ℕ) (same : Bool) → Supplied bs n s1 a1 b1 → Supplied bs n s2 a2 b2
+      → SameTypeOf bs ns a1 b1 a2 b2 (Some same)
+      → EvalSameTypeOfSlot bs ns n s1 s2 (cond same 1 0)
+
+-- Op 44: ListUniformTypeOf
+pub data ElemSameTypeOf (bs : List ℕ) (ns : List Node) (base : ℕ) (sp1 sp2 : ℕ × ℕ) : Option Bool → Type 0 where
+  elm_sto_bad : ((sp1.1 ≤ sp1.0) ⊎ (length bs < base + sp1.1) ⊎ (sp2.1 ≤ sp2.0) ⊎ (length bs < base + sp2.1))
+      → ElemSameTypeOf bs ns base sp1 sp2 None
+  elm_sto_ok : (r : Option Bool)
+      → sp1.0 < sp1.1 → base + sp1.1 ≤ length bs → sp2.0 < sp2.1 → base + sp2.1 ≤ length bs
+      → SameTypeOf bs ns (base + sp1.0) (base + sp1.1) (base + sp2.0) (base + sp2.1) r
+      → ElemSameTypeOf bs ns base sp1 sp2 r
+
+pub data ListUniformTypeOfRun (bs : List ℕ) (ns : List Node) (base : ℕ) (ss : Spans) : ℕ → ℕ → Type 0 where
+  lut_one : ListUniformTypeOfRun bs ns base ss 1 1
+  lut_same : (i : ℕ) (sp0 spi : ℕ × ℕ)
+      → ListUniformTypeOfRun bs ns base ss i 1
+      → get_elem? ss 0 ≡ Some sp0 → get_elem? ss i ≡ Some spi
+      → ElemSameTypeOf bs ns base sp0 spi (Some true)
+      → ListUniformTypeOfRun bs ns base ss (i + 1) 1
+  lut_diff : (i lim : ℕ) (sp0 spi : ℕ × ℕ)
+      → i < lim → ListUniformTypeOfRun bs ns base ss i 1
+      → get_elem? ss 0 ≡ Some sp0 → get_elem? ss i ≡ Some spi
+      → ElemSameTypeOf bs ns base sp0 spi (Some false)
+      → ListUniformTypeOfRun bs ns base ss lim 0
+  lut_unk : (i lim : ℕ) (sp0 spi : ℕ × ℕ)
+      → i < lim → ListUniformTypeOfRun bs ns base ss i 1
+      → get_elem? ss 0 ≡ Some sp0 → get_elem? ss i ≡ Some spi
+      → ElemSameTypeOf bs ns base sp0 spi None
+      → ListUniformTypeOfRun bs ns base ss lim 2
+
+pub data EvalListUniformTypeOf (bs : List ℕ) (ns : List Node) (n : Node) (slot mode : ℕ) : ℕ → Type 0 where
+  elut_nolist : ((a : ℕ) (ss : Spans) → ¬ ListSpans bs n slot a ss)
+      → EvalListUniformTypeOf bs ns n slot mode 2
+  elut_m0_short : mode ≡ 0 → (a : ℕ) (ss : Spans) → ListSpans bs n slot a ss → length ss ≤ 1
+      → EvalListUniformTypeOf bs ns n slot mode 1
+  elut_m0_run : mode ≡ 0 → (a v : ℕ) (ss : Spans) → ListSpans bs n slot a ss → 1 < length ss
+      → ListUniformTypeOfRun bs ns a ss (length ss) v
+      → EvalListUniformTypeOf bs ns n slot mode v
+  elut_m1_short : mode ≡ 1 → (a : ℕ) (ss : Spans) → ListSpans bs n slot a ss → length ss < 2
+      → EvalListUniformTypeOf bs ns n slot mode 2
+  elut_m1_none : mode ≡ 1 → (a : ℕ) (ss : Spans) (sp0 sp1 : ℕ × ℕ) → ListSpans bs n slot a ss
+      → get_elem? ss 0 ≡ Some sp0 → get_elem? ss 1 ≡ Some sp1
+      → ElemSameTypeOf bs ns a sp0 sp1 None
+      → EvalListUniformTypeOf bs ns n slot mode 2
+  elut_m1_some : mode ≡ 1 → (a : ℕ) (ss : Spans) (sp0 sp1 : ℕ × ℕ) (same : Bool) → ListSpans bs n slot a ss
+      → get_elem? ss 0 ≡ Some sp0 → get_elem? ss 1 ≡ Some sp1
+      → ElemSameTypeOf bs ns a sp0 sp1 (Some same)
+      → EvalListUniformTypeOf bs ns n slot mode (cond same 1 0)
+
+-- Op 45: ListSubsetDerefList
+pub data ValueEq (bs : List ℕ) (a1 b1 a2 b2 : ℕ) : Option Bool → Type 0 where
+  ve_no1 : ((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a1 b1 ws we is_ ie) → ValueEq bs a1 b1 a2 b2 None
+  ve_no2 : (ws1 we1 is1 ie1 : ℕ) → WrapperSpan bs a1 b1 ws1 we1 is1 ie1
+      → ((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a2 b2 ws we is_ ie)
+      → ValueEq bs a1 b1 a2 b2 None
+  -- EXPRESS compares the values of compatible types (IFCTEXT and IFCLABEL, IFCREAL and
+  -- IFCINTEGER), so two different type names give no verdict.
+  ve_wdiff : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → ¬ EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → ValueEq bs a1 b1 a2 b2 None
+  ve_str_bad : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → At bs is1 39 → At bs is2 39
+      → (((cps : List ℕ) → Decoded (Slice bs is1 ie1) cps → ⊥)
+         ⊎ ((cps : List ℕ) → Decoded (Slice bs is2 ie2) cps → ⊥))
+      → ValueEq bs a1 b1 a2 b2 None
+  ve_str_eq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ) (cps : List ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → At bs is1 39 → At bs is2 39
+      → Decoded (Slice bs is1 ie1) cps → Decoded (Slice bs is2 ie2) cps
+      → ValueEq bs a1 b1 a2 b2 (Some true)
+  ve_str_neq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ) (c1 c2 : List ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → At bs is1 39 → At bs is2 39
+      → Decoded (Slice bs is1 ie1) c1 → Decoded (Slice bs is2 ie2) c2 → c1 ≢ c2
+      → ValueEq bs a1 b1 a2 b2 (Some false)
+  ve_dec_exc : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 m1 m2 : ℕ) (s1 s2 : Bool) (e1 e2 : ℤ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → ((¬ At bs is1 39) ⊎ (¬ At bs is2 39))
+      → DecVal (Slice bs is1 ie1) s1 m1 e1 → DecVal (Slice bs is2 ie2) s2 m2 e2
+      → Excessive e1 e2
+      → ValueEq bs a1 b1 a2 b2 None
+  ve_dec_ord : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 m1 m2 o : ℕ) (s1 s2 : Bool) (e1 e2 : ℤ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → ((¬ At bs is1 39) ⊎ (¬ At bs is2 39))
+      → DecVal (Slice bs is1 ie1) s1 m1 e1 → DecVal (Slice bs is2 ie2) s2 m2 e2
+      → DecOrd s1 m1 e1 s2 m2 e2 o
+      → ValueEq bs a1 b1 a2 b2 (Some (eqb o 0))
+  ve_ci_eq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → ((¬ At bs is1 39) ⊎ (¬ At bs is2 39))
+      → (((s1 : Bool) (m1 : ℕ) (e1 : ℤ) → ¬ DecVal (Slice bs is1 ie1) s1 m1 e1)
+         ⊎ ((s2 : Bool) (m2 : ℕ) (e2 : ℤ) → ¬ DecVal (Slice bs is2 ie2) s2 m2 e2))
+      → EqCi (Slice bs is1 ie1) (Slice bs is2 ie2)
+      → ValueEq bs a1 b1 a2 b2 (Some true)
+  ve_ci_neq : (ws1 we1 is1 ie1 ws2 we2 is2 ie2 : ℕ)
+      → WrapperSpan bs a1 b1 ws1 we1 is1 ie1 → WrapperSpan bs a2 b2 ws2 we2 is2 ie2
+      → EqCi (Slice bs ws1 we1) (Slice bs ws2 we2)
+      → ((¬ At bs is1 39) ⊎ (¬ At bs is2 39))
+      → (((s1 : Bool) (m1 : ℕ) (e1 : ℤ) → ¬ DecVal (Slice bs is1 ie1) s1 m1 e1)
+         ⊎ ((s2 : Bool) (m2 : ℕ) (e2 : ℤ) → ¬ DecVal (Slice bs is2 ie2) s2 m2 e2))
+      → ¬ EqCi (Slice bs is1 ie1) (Slice bs is2 ie2)
+      → ValueEq bs a1 b1 a2 b2 (Some false)
+
+abbrev pub ElemInVals : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Spans → Type 0
+ElemInVals bs a1 sp1 a2 sp2 =
+    (sp1.0 < sp1.1) × (a1 + sp1.1 ≤ length bs)
+    × (j : ℕ) × (sp : ℕ × ℕ) × (j < length sp2) × (get_elem? sp2 j ≡ Some sp)
+    × (sp.0 < sp.1) × (a2 + sp.1 ≤ length bs)
+    × ValueEq bs (a1 + sp1.0) (a1 + sp1.1) (a2 + sp.0) (a2 + sp.1) (Some true)
+
+abbrev pub ClearInVals : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Spans → ℕ → Type 0
+ClearInVals bs a1 sp1 a2 sp2 end =
+    (j : ℕ) (sp : ℕ × ℕ) → j < end → get_elem? sp2 j ≡ Some sp
+    → sp.0 < sp.1 → a2 + sp.1 ≤ length bs
+    → ¬ ValueEq bs (a1 + sp1.0) (a1 + sp1.1) (a2 + sp.0) (a2 + sp.1) (Some true)
+
+abbrev pub AllInVals : List ℕ → ℕ → Spans → ℕ → Spans → ℕ → Type 0
+AllInVals bs a1 sp1 a2 sp2 end =
+    (i : ℕ) (sp : ℕ × ℕ) → i < end → get_elem? sp1 i ≡ Some sp → ElemInVals bs a1 sp a2 sp2
+
+abbrev pub AbsentPrefix : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Spans → ℕ → Type 0
+AbsentPrefix bs a1 sp1 a2 sp2 end =
+    (j : ℕ) (sp : ℕ × ℕ) → j < end → get_elem? sp2 j ≡ Some sp
+    → (sp.0 < sp.1) × (a2 + sp.1 ≤ length bs)
+      × ValueEq bs (a1 + sp1.0) (a1 + sp1.1) (a2 + sp.0) (a2 + sp.1) (Some false)
+
+-- Every value of the second list is known to differ from this one.
+abbrev pub ElemAbsent : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Spans → Type 0
+ElemAbsent bs a1 sp1 a2 sp2 =
+    (sp1.0 < sp1.1) × (a1 + sp1.1 ≤ length bs) × AbsentPrefix bs a1 sp1 a2 sp2 (length sp2)
+
+abbrev pub AnyAbsent : List ℕ → ℕ → Spans → ℕ → Spans → Type 0
+AnyAbsent bs a1 sp1 a2 sp2 =
+    (i : ℕ) × (sp : ℕ × ℕ) × (i < length sp1) × (get_elem? sp1 i ≡ Some sp) × ElemAbsent bs a1 sp a2 sp2
+
+abbrev pub NoneAbsent : List ℕ → ℕ → Spans → ℕ → Spans → ℕ → Type 0
+NoneAbsent bs a1 sp1 a2 sp2 end =
+    (i : ℕ) (sp : ℕ × ℕ) → i < end → get_elem? sp1 i ≡ Some sp → ¬ ElemAbsent bs a1 sp a2 sp2
+
+-- TRUE: every value occurs. FALSE: some value differs from all values of the other list.
+-- UNKNOWN: neither is established, because a pair of values cannot be compared.
+pub data EvalListSubsetDerefList (bs : List ℕ) (ns : List Node) (n : Node) (slot ref_slot tslot : ℕ) : ℕ → Type 0 where
+  els_no1 : ((a1 : ℕ) (sp1 : Spans) → ¬ ListSpans bs n slot a1 sp1)
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 2
+  els_noderef : (a1 : ℕ) (sp1 : Spans) → ListSpans bs n slot a1 sp1
+      → ((k : ℕ) → ¬ DerefNode bs ns n ref_slot k)
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 2
+  els_no2 : (a1 k : ℕ) (t : Node) (sp1 : Spans) → ListSpans bs n slot a1 sp1
+      → DerefNode bs ns n ref_slot k → get_elem? ns k ≡ Some t
+      → ((a2 : ℕ) (sp2 : Spans) → ¬ ListSpans bs t tslot a2 sp2)
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 2
+  els_yes : (a1 a2 k : ℕ) (t : Node) (sp1 sp2 : Spans) → ListSpans bs n slot a1 sp1
+      → DerefNode bs ns n ref_slot k → get_elem? ns k ≡ Some t
+      → ListSpans bs t tslot a2 sp2 → AllInVals bs a1 sp1 a2 sp2 (length sp1)
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 1
+  els_no : (a1 a2 k : ℕ) (t : Node) (sp1 sp2 : Spans) → ListSpans bs n slot a1 sp1
+      → DerefNode bs ns n ref_slot k → get_elem? ns k ≡ Some t
+      → ListSpans bs t tslot a2 sp2 → ¬ AllInVals bs a1 sp1 a2 sp2 (length sp1)
+      → AnyAbsent bs a1 sp1 a2 sp2
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 0
+  els_unknown : (a1 a2 k : ℕ) (t : Node) (sp1 sp2 : Spans) → ListSpans bs n slot a1 sp1
+      → DerefNode bs ns n ref_slot k → get_elem? ns k ≡ Some t
+      → ListSpans bs t tslot a2 sp2 → ¬ AllInVals bs a1 sp1 a2 sp2 (length sp1)
+      → ¬ AnyAbsent bs a1 sp1 a2 sp2
+      → EvalListSubsetDerefList bs ns n slot ref_slot tslot 2
+
+-- Validation specs
+
+abbrev pub valid_class : ℕ → ℕ → Bool
+valid_class plen cls = ltb 0 cls && ltb cls plen
+
+abbrev pub ValidClassListPrefix : ℕ → List ℕ → ℕ → Type 0
+ValidClassListPrefix plen lit k =
+    (i : ℕ) → i < k → i + 2 ≤ length lit → i % 2 ≡ 0 → valid_class plen (u16_at lit i) ≡ true
+
+abbrev pub ValidClassList : ℕ → List ℕ → Type 0
+ValidClassList plen lit = (length lit % 2 ≡ 0) × ValidClassListPrefix plen lit (length lit)
+
+abbrev pub ValidDimTablePrefix : ℕ → List ℕ → ℕ → Type 0
+ValidDimTablePrefix plen tbl k =
+    (i : ℕ) → i < k → i + 4 ≤ length tbl → i % 4 ≡ 0
+    → (valid_class plen (u16_at tbl i) ≡ true)
+      × (kind : ℕ) × At tbl (i + 2) kind × (1 ≤ kind) × (kind ≤ 5)
+
+abbrev pub ValidDimTable : ℕ → List ℕ → Type 0
+ValidDimTable plen tbl = (length tbl % 4 ≡ 0) × ValidDimTablePrefix plen tbl (length tbl)
+
+abbrev pub ValidParentsPrefix : List ℕ → ℕ → Type 0
+ValidParentsPrefix ps k = (c : ℕ) → 1 ≤ c → c < k → Accepts ps c [ c ]
+
+abbrev pub ValidParents : List ℕ → ℕ → Type 0
+ValidParents ps table_len =
+    (table_len < 4294967295) × (length ps ≡ table_len + 1)
+    × At ps 0 0 × ValidParentsPrefix ps (length ps)
+
+abbrev pub arity_ok : ℕ → Bool
+arity_ok s = eqb s 0 || eqb s 2
+
+abbrev pub ValidArity : List Node → ℕ → Type 0
+ValidArity ns k = (i : ℕ) (n : Node) → i < k → get_elem? ns i ≡ Some n → arity_ok n.4 ≡ true
+
+-- Wave 2 specs (Ops 46..55)
+-- A left-to-right scan that continues while a step yields 1 (True) and stops with
+-- the first other verdict. `Step i v` is the independent meaning of step i.
+pub data ScanRun (start : ℕ) (Step : ℕ → ℕ → Type 0) : ℕ → ℕ → Type 0 where
+  sr_start : ScanRun start Step start 1
+  sr_ok : (i : ℕ) → start ≤ i → ScanRun start Step i 1 → Step i 1 → ScanRun start Step (i + 1) 1
+  sr_stop : (i lim v : ℕ) → start ≤ i → i < lim → ScanRun start Step i 1 → Step i v → v ≢ 1
+      → ScanRun start Step lim v
+
+-- A left fold whose step may refuse. The first refusal makes the whole fold None.
+pub data FoldRun {A : Type 0} (init : A) (Step : ℕ → A → Option A → Type 0) (start : ℕ)
+    : ℕ → Option A → Type 0 where
+  fr_init : FoldRun init Step start start (Some init)
+  fr_next : (i : ℕ) (acc : A) (r : Option A) → start ≤ i
+      → FoldRun init Step start i (Some acc) → Step i acc r
+      → FoldRun init Step start (i + 1) r
+  fr_none : (i : ℕ) → start ≤ i → FoldRun init Step start i None → FoldRun init Step start (i + 1) None
+
+abbrev pub UintStep : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+UintStep bs i acc r =
+    (c : ℕ) × At bs i c
+    × ((((c < 48) ⊎ (57 < c) ⊎ (100000000 < acc)) × (r ≡ None))
+       ⊎ ((48 ≤ c) × (c ≤ 57) × (acc ≤ 100000000) × (r ≡ Some (acc * 10 + (c - 48)))))
+
+abbrev pub UintDigits : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+UintDigits bs start lim r = FoldRun 0 (UintStep bs) start lim r
+
+abbrev pub SintVal : List ℕ → ℕ → ℕ → Bool → ℕ → Type 0
+SintVal bs a b neg m =
+    (At bs a 45 × (a + 1 < b) × UintDigits bs (a + 1) b (Some m) × (neg ≡ ltb 0 m))
+    ⊎ (At bs a 43 × (a + 1 < b) × UintDigits bs (a + 1) b (Some m) × (neg ≡ false))
+    ⊎ ((¬ At bs a 45) × (¬ At bs a 43) × UintDigits bs a b (Some m) × (neg ≡ false))
+
+abbrev pub SpanAbs : List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → Type 0
+SpanAbs bs base sp a b = (sp.0 < sp.1) × (base + sp.1 ≤ length bs) × (a ≡ base + sp.0) × (b ≡ base + sp.1)
+
+abbrev pub SublistSpans : List ℕ → ℕ → ℕ → ℕ → Spans → Type 0
+SublistSpans bs a b base ss = (base ≡ a) × Fields (Slice bs a b) ss
+
+-- Op 46: BSplineParamCheck
+abbrev pub BSplineCpCount : List ℕ → Node → ℕ → Bool → ℕ → Type 0
+BSplineCpCount bs n cp_slot is_v cnt =
+    (base : ℕ) × (ss : Spans) × ListSpans bs n cp_slot base ss
+    × (((is_v ≡ false) × (cnt ≡ length ss))
+       ⊎ ((is_v ≡ true) × (sp0 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0)
+          × (a0 b0 ib : ℕ) × (ins : Spans) × SpanAbs bs base sp0 a0 b0
+          × SublistSpans bs a0 b0 ib ins
+          × (cnt ≡ length ins)))
+
+abbrev pub MultStep : List ℕ → ℕ → Spans → ℕ → (Bool × ℕ) → Option (Bool × ℕ) → Type 0
+MultStep bs ma ms i st r =
+    (sp : ℕ × ℕ) × (get_elem? ms i ≡ Some sp)
+    × ((((sa sb : ℕ) → ¬ SpanAbs bs ma sp sa sb) × (r ≡ None))
+       ⊎ ((sa sb : ℕ) × SpanAbs bs ma sp sa sb
+           × ((((neg : Bool) (m : ℕ) → ¬ SintVal bs sa sb neg m) × (r ≡ None))
+              ⊎ ((neg : Bool) × (m : ℕ) × SintVal bs sa sb neg m
+                  × ((((neg ≡ true) ⊎ (m ≡ 0)) × (r ≡ Some (true, st.1)))
+                     ⊎ ((neg ≡ false) × (0 < m)
+                        × (((1000000000000 < st.1) × (r ≡ None))
+                           ⊎ ((st.1 ≤ 1000000000000) × (r ≡ Some (st.0, st.1 + m))))))))))
+
+abbrev pub BSplineSumMults : List ℕ → ℕ → Spans → ℕ → Option (Bool × ℕ) → Type 0
+BSplineSumMults bs ma ms lim r = FoldRun (false, 0) (MultStep bs ma ms) 0 lim r
+
+-- Verdict of comparing two decimal spans with one of the six cmp_ord operators.
+abbrev pub DecSpanCmp : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+DecSpanCmp bs a0 b0 a1 b1 op v =
+    (((s0 : Bool) (m0 : ℕ) (e0 : ℤ) → ¬ DecVal (Slice bs a0 b0) s0 m0 e0) × (v ≡ 2))
+    ⊎ ((s0 : Bool) × (m0 : ℕ) × (e0 : ℤ) × DecVal (Slice bs a0 b0) s0 m0 e0
+        × ((((s1 : Bool) (m1 : ℕ) (e1 : ℤ) → ¬ DecVal (Slice bs a1 b1) s1 m1 e1) × (v ≡ 2))
+           ⊎ ((s1 : Bool) × (m1 : ℕ) × (e1 : ℤ) × DecVal (Slice bs a1 b1) s1 m1 e1
+               × ((Excessive e0 e1 × (v ≡ 2))
+                  ⊎ ((o : ℕ) × DecOrd s0 m0 e0 s1 m1 e1 o × (v ≡ cmp_ord o op))))))
+
+abbrev pub BSplineStepOk : List ℕ → ℕ → (ℕ × ℕ) → ℕ → (ℕ × ℕ) → (ℕ × ℕ) → ℕ → Bool → ℕ → Type 0
+BSplineStepOk bs ma sm ka sk0 sk1 deg is_last v =
+    (((sma smb : ℕ) → ¬ SpanAbs bs ma sm sma smb) × (v ≡ 2))
+    ⊎ ((sma smb : ℕ) × SpanAbs bs ma sm sma smb
+        × ((((neg : Bool) (m : ℕ) → ¬ SintVal bs sma smb neg m) × (v ≡ 2))
+           ⊎ ((neg : Bool) × (m : ℕ) × SintVal bs sma smb neg m
+               × (((neg ≡ true) × (v ≡ 0))
+                  ⊎ ((neg ≡ false)
+                     × (((m ≡ 0) × (v ≡ 0))
+                        ⊎ ((0 < m)
+                           × (((cond is_last (deg + 1) deg < m) × (v ≡ 0))
+                              ⊎ ((m ≤ cond is_last (deg + 1) deg)
+                                 × ((((k0a k0b : ℕ) → ¬ SpanAbs bs ka sk0 k0a k0b) × (v ≡ 2))
+                                    ⊎ ((k0a k0b : ℕ) × SpanAbs bs ka sk0 k0a k0b
+                                        × ((((k1a k1b : ℕ) → ¬ SpanAbs bs ka sk1 k1a k1b) × (v ≡ 2))
+                                           ⊎ ((k1a k1b : ℕ) × SpanAbs bs ka sk1 k1a k1b
+                                               × DecSpanCmp bs k1a k1b k0a k0b 3 v)))))))))))))
+
+abbrev pub KnotStep : List ℕ → ℕ → Spans → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+KnotStep bs ma ms ka ks deg up_knots i v =
+    (sm sk0 sk1 : ℕ × ℕ)
+    × (get_elem? ms i ≡ Some sm) × (get_elem? ks (i - 1) ≡ Some sk0) × (get_elem? ks i ≡ Some sk1)
+    × BSplineStepOk bs ma sm ka sk0 sk1 deg (eqb (i + 1) up_knots) v
+
+abbrev pub BSplineKnotsRun : List ℕ → ℕ → Spans → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+BSplineKnotsRun bs ma ms ka ks deg up_knots lim v =
+    ScanRun 1 (KnotStep bs ma ms ka ks deg up_knots) lim v
+
+-- Degree < 1, UpKnots < 2 or UpCp < Degree, with UpCp = cp_len - 1. In the EXPRESS disjunction
+-- one TRUE member decides, also when the sum of the multiplicities is indeterminate.
+abbrev pub LimitsBad : Bool → ℕ → ℕ → ℕ → Type 0
+LimitsBad dn deg klen cp_len = (dn ≡ true) ⊎ (deg < 1) ⊎ (klen < 2) ⊎ (cp_len ≤ deg)
+
+-- IfcConstraintsParamBSpline over supplied values. An aggregate, count or number that cannot
+-- be read gives UNKNOWN. Every RETURN(FALSE) of the EXPRESS function gives FALSE.
+abbrev pub KnotsVerdict : List ℕ → ℕ → Spans → ℕ → Spans → ℕ → ℕ → Bool → ℕ → ℕ → Type 0
+KnotsVerdict bs ma ms ka ks deg cp_len any_bad sum v =
+    ((any_bad ≡ true) × (v ≡ 0))
+    ⊎ ((any_bad ≡ false)
+       × (((1000000000000 < cp_len) × (v ≡ 2))
+          ⊎ ((cp_len ≤ 1000000000000)
+             × (((sum ≢ deg + cp_len + 1) × (v ≡ 0))
+                ⊎ ((sum ≡ deg + cp_len + 1) × (sp0 : ℕ × ℕ) × (get_elem? ms 0 ≡ Some sp0)
+                   × ((((m0a m0b : ℕ) → ¬ SpanAbs bs ma sp0 m0a m0b) × (v ≡ 2))
+                      ⊎ ((m0a m0b : ℕ) × SpanAbs bs ma sp0 m0a m0b
+                          × ((((n0 : Bool) (m0 : ℕ) → ¬ SintVal bs m0a m0b n0 m0) × (v ≡ 2))
+                             ⊎ ((n0 : Bool) × (m0 : ℕ) × SintVal bs m0a m0b n0 m0
+                                 × (((deg + 1 < m0) × (v ≡ 0))
+                                    ⊎ ((m0 ≤ deg + 1)
+                                       × BSplineKnotsRun bs ma ms ka ks deg (length ks) (length ks) v)))))))))))
+
+abbrev pub EvalBSplineParamCheck : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalBSplineParamCheck bs n deg_slot cp_slot mult_slot knots_slot lit v =
+    (length lit ≡ 1) × (fl : ℕ) × At lit 0 fl × (fl ≤ 1)
+    × ((((da db : ℕ) → ¬ Supplied bs n deg_slot da db) × (v ≡ 2))
+       ⊎ ((da db : ℕ) × Supplied bs n deg_slot da db
+           × ((((dn : Bool) (deg : ℕ) → ¬ SintVal bs da db dn deg) × (v ≡ 2))
+              ⊎ ((dn : Bool) × (deg : ℕ) × SintVal bs da db dn deg
+                  × ((((c : ℕ) → ¬ BSplineCpCount bs n cp_slot (eqb fl 1) c) × (v ≡ 2))
+                     ⊎ ((cp_len : ℕ) × BSplineCpCount bs n cp_slot (eqb fl 1) cp_len
+                         × ((((ma : ℕ) (ms : Spans) → ¬ ListSpans bs n mult_slot ma ms) × (v ≡ 2))
+                            ⊎ ((ma : ℕ) × (ms : Spans) × ListSpans bs n mult_slot ma ms
+                                × ((((ka : ℕ) (ks : Spans) → ¬ ListSpans bs n knots_slot ka ks) × (v ≡ 2))
+                                   ⊎ ((ka : ℕ) × (ks : Spans) × ListSpans bs n knots_slot ka ks
+                                       × ((LimitsBad dn deg (length ks) cp_len × (v ≡ 0))
+                                          ⊎ ((¬ LimitsBad dn deg (length ks) cp_len)
+                                             × (((length ms < length ks) × (v ≡ 2))
+                                                ⊎ ((length ks ≤ length ms)
+                                                   × ((BSplineSumMults bs ma ms (length ks) None × (v ≡ 2))
+                                                      ⊎ ((any_bad : Bool) × (sum : ℕ)
+                                                          × BSplineSumMults bs ma ms (length ks) (Some (any_bad, sum))
+                                                          × KnotsVerdict bs ma ms ka ks deg cp_len any_bad sum v))))))))))))))))
+
+-- Op 47: NestedListCheck
+abbrev pub PosElem : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+PosElem bs base sp v =
+    (((sa sb : ℕ) → ¬ SpanAbs bs base sp sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × SpanAbs bs base sp sa sb × (s : ℕ) × Class bs sa sb s × (v ≡ cmp_sign s 0))
+
+abbrev pub PosStep : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+PosStep bs base ss i v = (sp : ℕ × ℕ) × (get_elem? ss i ≡ Some sp) × PosElem bs base sp v
+
+abbrev pub RowPosRun : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+RowPosRun bs base ss lim v = ScanRun 0 (PosStep bs base ss) lim v
+
+abbrev pub RowLenElem : List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → Type 0
+RowLenElem bs base sp cols v =
+    (((sa sb : ℕ) → ¬ SpanAbs bs base sp sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × SpanAbs bs base sp sa sb
+        × ((((rb : ℕ) (row : Spans) → ¬ SublistSpans bs sa sb rb row) × (v ≡ 2))
+           ⊎ ((rb : ℕ) × (row : Spans) × SublistSpans bs sa sb rb row
+               × (v ≡ cond (eqb (length row) cols) 1 0))))
+
+abbrev pub RowLenStep : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → Type 0
+RowLenStep bs base outer cols i v =
+    (sp : ℕ × ℕ) × (get_elem? outer i ≡ Some sp) × RowLenElem bs base sp cols v
+
+abbrev pub RowLensRun : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → Type 0
+RowLensRun bs base outer cols lim v = ScanRun 0 (RowLenStep bs base outer cols) lim v
+
+abbrev pub MatElem : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+MatElem bs base sp v =
+    (((sa sb : ℕ) → ¬ SpanAbs bs base sp sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × SpanAbs bs base sp sa sb
+        × ((((rb : ℕ) (row : Spans) → ¬ SublistSpans bs sa sb rb row) × (v ≡ 2))
+           ⊎ ((rb : ℕ) × (row : Spans) × SublistSpans bs sa sb rb row
+               × RowPosRun bs rb row (length row) v)))
+
+abbrev pub MatStep : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+MatStep bs base outer i v =
+    (sp : ℕ × ℕ) × (get_elem? outer i ≡ Some sp) × MatElem bs base sp v
+
+abbrev pub MatPosRun : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+MatPosRun bs base outer lim v = ScanRun 0 (MatStep bs base outer) lim v
+
+-- IfcSurfaceWeightsPositive over a grid of weights. All row lengths come first: with rows of
+-- different length IfcMakeArrayOfArray returns ?, no comparison is TRUE, and the function returns TRUE.
+abbrev pub GridPositive : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+GridPositive bs base outer cols v =
+    (l : ℕ) × RowLensRun bs base outer cols (length outer) l
+    × (((l ≡ 0) × (v ≡ 1))
+       ⊎ ((l ≢ 0)
+          × (((l ≢ 1) × (v ≡ 2))
+             ⊎ ((l ≡ 1) × MatPosRun bs base outer (length outer) v))))
+
+abbrev pub EvalNestedListCheck : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalNestedListCheck bs n s1 s2 mode v =
+    ((((b1 : ℕ) (sp1 : Spans) → ¬ ListSpans bs n s1 b1 sp1) × (v ≡ 2))
+     ⊎ ((b1 : ℕ) × (sp1 : Spans) × ListSpans bs n s1 b1 sp1
+         × ((((b2 : ℕ) (sp2 : Spans) → ¬ ListSpans bs n s2 b2 sp2) × (v ≡ 2))
+            ⊎ ((b2 : ℕ) × (sp2 : Spans) × ListSpans bs n s2 b2 sp2
+                × (((mode ≡ 0)
+                    × (((length sp1 ≢ length sp2) × (v ≡ 0))
+                       ⊎ ((length sp1 ≡ length sp2) × (length sp1 ≡ 0) × (v ≡ 2))
+                       ⊎ ((length sp1 ≡ length sp2) × (0 < length sp1)
+                          × (p1 p2 : ℕ × ℕ) × (get_elem? sp1 0 ≡ Some p1) × (get_elem? sp2 0 ≡ Some p2)
+                          × ((((a1 e1 : ℕ) → ¬ SpanAbs bs b1 p1 a1 e1) × (v ≡ 2))
+                             ⊎ ((a1 e1 : ℕ) × SpanAbs bs b1 p1 a1 e1
+                                 × ((((a2 e2 : ℕ) → ¬ SpanAbs bs b2 p2 a2 e2) × (v ≡ 2))
+                                    ⊎ ((a2 e2 : ℕ) × SpanAbs bs b2 p2 a2 e2
+                                        × ((((i1 : ℕ) (in1 : Spans) → ¬ SublistSpans bs a1 e1 i1 in1) × (v ≡ 2))
+                                           ⊎ ((i1 : ℕ) × (in1 : Spans) × SublistSpans bs a1 e1 i1 in1
+                                               × ((((i2 : ℕ) (in2 : Spans) → ¬ SublistSpans bs a2 e2 i2 in2) × (v ≡ 2))
+                                                  ⊎ ((i2 : ℕ) × (in2 : Spans) × SublistSpans bs a2 e2 i2 in2
+                                                      × (v ≡ cond (eqb (length in1) (length in2)) 1 0))))))))))))
+                   ⊎ ((mode ≡ 1)
+                      × ((((length sp1 ≢ length sp2) ⊎ (length sp1 ≡ 0)) × (v ≡ 2))
+                         ⊎ ((length sp1 ≡ length sp2) × (0 < length sp1)
+                            × (p2 : ℕ × ℕ) × (get_elem? sp2 0 ≡ Some p2)
+                            × ((((a2 e2 : ℕ) → ¬ SpanAbs bs b2 p2 a2 e2) × (v ≡ 2))
+                               ⊎ ((a2 e2 : ℕ) × SpanAbs bs b2 p2 a2 e2
+                                   × ((((i2 : ℕ) (in2 : Spans) → ¬ SublistSpans bs a2 e2 i2 in2) × (v ≡ 2))
+                                      ⊎ ((i2 : ℕ) × (in2 : Spans) × SublistSpans bs a2 e2 i2 in2
+                                          × GridPositive bs b1 sp1 (length in2) v))))))))))))
+
+-- Op 48: ConsecutiveSegments
+abbrev pub SegIntEnds : List ℕ → ℕ → ℕ → Bool → ℕ → Bool → ℕ → Type 0
+SegIntEnds bs a b n1 m1 n2 m2 =
+    (ws we is_ ie base f0 f1 l0 l1 : ℕ) × (ss : Spans) × (sp0 spl : ℕ × ℕ)
+    × WrapperSpan bs a b ws we is_ ie
+    × SublistSpans bs is_ ie base ss × (0 < length ss)
+    × (get_elem? ss 0 ≡ Some sp0) × (get_elem? ss (length ss - 1) ≡ Some spl)
+    × SpanAbs bs base sp0 f0 f1 × SintVal bs f0 f1 n1 m1
+    × SpanAbs bs base spl l0 l1 × SintVal bs l0 l1 n2 m2
+
+abbrev pub SegPairOk : List ℕ → ℕ → (ℕ × ℕ) → (ℕ × ℕ) → ℕ → Type 0
+SegPairOk bs base sp1 sp2 v =
+    (((a1 b1 : ℕ) → ¬ SpanAbs bs base sp1 a1 b1) × (v ≡ 2))
+    ⊎ ((a1 b1 : ℕ) × SpanAbs bs base sp1 a1 b1
+        × ((((a2 b2 : ℕ) → ¬ SpanAbs bs base sp2 a2 b2) × (v ≡ 2))
+           ⊎ ((a2 b2 : ℕ) × SpanAbs bs base sp2 a2 b2
+               × ((((x1 y1 : Bool) (c1 d1 : ℕ) → ¬ SegIntEnds bs a1 b1 x1 c1 y1 d1) × (v ≡ 2))
+                  ⊎ ((x1 y1 : Bool) × (c1 d1 : ℕ) × SegIntEnds bs a1 b1 x1 c1 y1 d1
+                      × ((((x2 y2 : Bool) (c2 d2 : ℕ) → ¬ SegIntEnds bs a2 b2 x2 c2 y2 d2) × (v ≡ 2))
+                         ⊎ ((x2 y2 : Bool) × (c2 d2 : ℕ) × SegIntEnds bs a2 b2 x2 c2 y2 d2
+                             × (v ≡ cond (cond y1 x2 (cond x2 false true) && eqb d1 c2) 1 0))))))))
+
+abbrev pub SegStep : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+SegStep bs base ss i v =
+    (sp1 sp2 : ℕ × ℕ) × (get_elem? ss (i - 1) ≡ Some sp1) × (get_elem? ss i ≡ Some sp2)
+    × SegPairOk bs base sp1 sp2 v
+
+abbrev pub ConsecSegsRun : List ℕ → ℕ → Spans → ℕ → ℕ → Type 0
+ConsecSegsRun bs base ss lim v = ScanRun 1 (SegStep bs base ss) lim v
+
+abbrev pub EvalConsecutiveSegments : List ℕ → Node → ℕ → ℕ → Type 0
+EvalConsecutiveSegments bs n slot v =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+        × (((length ss ≤ 1) × (v ≡ 1))
+           ⊎ ((1 < length ss) × ConsecSegsRun bs base ss (length ss) v)))
+
+-- Op 49: EdgeListChain
+pub data EdgeEndpoints (bs : List ℕ) (ns : List Node) (ps : List ℕ) (oe_cls s_sl e_sl el_sl or_sl : ℕ)
+    : ℕ → ℕ → ℕ → ℕ → Type 0 where
+  ee_plain : (d k s e : ℕ) (nd : Node)
+      → 0 < d → get_elem? ns k ≡ Some nd → ¬ MatchesClass ps nd oe_cls
+      → SlotRef bs nd s_sl s → SlotRef bs nd e_sl e
+      → EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl d k s e
+  ee_orient_t : (d k oa ob nk s e : ℕ) (nd : Node)
+      → 0 < d → get_elem? ns k ≡ Some nd → MatchesClass ps nd oe_cls
+      → Supplied bs nd or_sl oa ob → Exact (Slice bs oa ob) [ 46, 84, 46 ]
+      → DerefNode bs ns nd el_sl nk
+      → EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl (d - 1) nk s e
+      → EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl d k s e
+  ee_orient_f : (d k oa ob nk s e : ℕ) (nd : Node)
+      → 0 < d → get_elem? ns k ≡ Some nd → MatchesClass ps nd oe_cls
+      → Supplied bs nd or_sl oa ob → ¬ Exact (Slice bs oa ob) [ 46, 84, 46 ]
+      → Exact (Slice bs oa ob) [ 46, 70, 46 ]
+      → DerefNode bs ns nd el_sl nk
+      → EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl (d - 1) nk s e
+      → EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl d k e s
+
+abbrev pub ElemEdgeEndpoints : List ℕ → List Node → List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+ElemEdgeEndpoints bs ns ps base sp oe_cls s_sl e_sl el_sl or_sl s e =
+    (k : ℕ) × ElemDeref bs ns base sp k × EdgeEndpoints bs ns ps oe_cls s_sl e_sl el_sl or_sl 8 k s e
+
+abbrev pub EdgeStepEq : List ℕ → List Node → List ℕ → ℕ → (ℕ × ℕ) → (ℕ × ℕ) → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EdgeStepEq bs ns ps base sp1 sp2 oe_cls s_sl e_sl el_sl or_sl v =
+    (((s1 e1 : ℕ) → ¬ ElemEdgeEndpoints bs ns ps base sp1 oe_cls s_sl e_sl el_sl or_sl s1 e1) × (v ≡ 2))
+    ⊎ ((s1 e1 : ℕ) × ElemEdgeEndpoints bs ns ps base sp1 oe_cls s_sl e_sl el_sl or_sl s1 e1
+        × ((((s2 e2 : ℕ) → ¬ ElemEdgeEndpoints bs ns ps base sp2 oe_cls s_sl e_sl el_sl or_sl s2 e2) × (v ≡ 2))
+           ⊎ ((s2 e2 : ℕ) × ElemEdgeEndpoints bs ns ps base sp2 oe_cls s_sl e_sl el_sl or_sl s2 e2
+               × (v ≡ cond (eqb e1 s2) 1 0))))
+
+abbrev pub EdgeChainStep : List ℕ → List Node → List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → ℕ
+    → ℕ → ℕ → Option ℕ → Type 0
+EdgeChainStep bs ns ps base ss oe_cls s_sl e_sl el_sl or_sl i acc r =
+    (sp1 sp2 : ℕ × ℕ) × (get_elem? ss (i - 1) ≡ Some sp1) × (get_elem? ss i ≡ Some sp2)
+    × (st : ℕ) × EdgeStepEq bs ns ps base sp1 sp2 oe_cls s_sl e_sl el_sl or_sl st
+    × (r ≡ Some (tri_and acc st))
+
+abbrev pub EdgeChainRun : List ℕ → List Node → List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EdgeChainRun bs ns ps base ss oe_cls s_sl e_sl el_sl or_sl init lim v =
+    FoldRun init (EdgeChainStep bs ns ps base ss oe_cls s_sl e_sl el_sl or_sl) 1 lim (Some v)
+
+abbrev pub EvalEdgeListChain : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalEdgeListChain bs ns ps n slot oe_cls mode lit v =
+    (mode ≤ 2) × (length lit ≡ 4)
+    × (s_sl e_sl el_sl or_sl : ℕ) × At lit 0 s_sl × At lit 1 e_sl × At lit 2 el_sl × At lit 3 or_sl
+    × ((((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+       ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+           × (((mode ≡ 0)
+               × (((length ss ≡ 0) × (v ≡ 2))
+                  ⊎ ((0 < length ss) × (sp0 spl : ℕ × ℕ)
+                     × (get_elem? ss 0 ≡ Some sp0) × (get_elem? ss (length ss - 1) ≡ Some spl)
+                     × ((((fs fe : ℕ) → ¬ ElemEdgeEndpoints bs ns ps base sp0 oe_cls s_sl e_sl el_sl or_sl fs fe) × (v ≡ 2))
+                        ⊎ ((fs fe : ℕ) × ElemEdgeEndpoints bs ns ps base sp0 oe_cls s_sl e_sl el_sl or_sl fs fe
+                            × ((((ls le : ℕ) → ¬ ElemEdgeEndpoints bs ns ps base spl oe_cls s_sl e_sl el_sl or_sl ls le) × (v ≡ 2))
+                               ⊎ ((ls le : ℕ) × ElemEdgeEndpoints bs ns ps base spl oe_cls s_sl e_sl el_sl or_sl ls le
+                                   × (v ≡ cond (eqb fs le) 1 0))))))))
+              ⊎ ((0 < mode)
+                 × (let init = cond (eqb mode 1) 1 2 in
+                    ((length ss ≤ 1) × (v ≡ init))
+                    ⊎ ((1 < length ss) × EdgeChainRun bs ns ps base ss oe_cls s_sl e_sl el_sl or_sl init (length ss) v))))))
+
+-- Op 50: PixelCheck
+abbrev pub PixelElemOk : List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → Type 0
+PixelElemOk bs base sp b0 v =
+    (((sa sb : ℕ) → ¬ SpanAbs bs base sp sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × SpanAbs bs base sp sa sb
+        × ((((bi : ℕ) → ¬ StepBlength bs sa sb bi) × (v ≡ 2))
+           ⊎ ((bi : ℕ) × StepBlength bs sa sb bi
+               × (v ≡ cond (eqb (bi % 8) 0 && eqb bi b0) 1 0))))
+
+abbrev pub PixelStep : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → Type 0
+PixelStep bs base ss b0 i v =
+    (sp : ℕ × ℕ) × (get_elem? ss i ≡ Some sp) × PixelElemOk bs base sp b0 v
+
+abbrev pub PixelsBlengthRun : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → Type 0
+PixelsBlengthRun bs base ss b0 lim v = ScanRun 0 (PixelStep bs base ss b0) lim v
+
+abbrev pub EvalPixelCheck : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalPixelCheck bs n s1 s2 s3 mode v =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs n s1 base ss) × (v ≡ 2))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n s1 base ss
+        × (((mode ≡ 0)
+            × (((length ss ≡ 0) × (v ≡ 1))
+               ⊎ ((0 < length ss) × (sp0 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0)
+                  × ((((s0a s0b : ℕ) → ¬ SpanAbs bs base sp0 s0a s0b) × (v ≡ 2))
+                     ⊎ ((s0a s0b : ℕ) × SpanAbs bs base sp0 s0a s0b
+                         × ((((b0 : ℕ) → ¬ StepBlength bs s0a s0b b0) × (v ≡ 2))
+                            ⊎ ((b0 : ℕ) × StepBlength bs s0a s0b b0
+                                × PixelsBlengthRun bs base ss b0 (length ss) v)))))))
+           ⊎ ((mode ≡ 1)
+              × ((((wa wb : ℕ) → ¬ Supplied bs n s2 wa wb) × (v ≡ 2))
+                 ⊎ ((wa wb : ℕ) × Supplied bs n s2 wa wb
+                     × ((((nw : Bool) (w : ℕ) → ¬ SintVal bs wa wb nw w) × (v ≡ 2))
+                        ⊎ ((nw : Bool) × (w : ℕ) × SintVal bs wa wb nw w
+                            × ((((ha hb : ℕ) → ¬ Supplied bs n s3 ha hb) × (v ≡ 2))
+                               ⊎ ((ha hb : ℕ) × Supplied bs n s3 ha hb
+                                   × ((((nh : Bool) (h : ℕ) → ¬ SintVal bs ha hb nh h) × (v ≡ 2))
+                                      ⊎ ((nh : Bool) × (h : ℕ) × SintVal bs ha hb nh h
+                                          × ((((nw ≢ nh) × (0 < w) × (0 < h)) × (v ≡ 0))
+                                             ⊎ ((((nw ≡ nh) ⊎ (w ≡ 0) ⊎ (h ≡ 0)))
+                                                × (v ≡ cond (eqb (length ss) (w * h)) 1 0))))))))))))))
+
+-- Op 51: ListDerefListLenUniform
+abbrev pub ElemDerefListLen : List ℕ → List Node → ℕ → (ℕ × ℕ) → ℕ → ℕ → Type 0
+ElemDerefListLen bs ns base sp tslot len =
+    (k tb : ℕ) × (t : Node) × (ts : Spans)
+    × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some t)
+    × ListSpans bs t tslot tb ts × (len ≡ length ts)
+
+abbrev pub LenElem : List ℕ → List Node → ℕ → (ℕ × ℕ) → ℕ → ℕ → ℕ → Type 0
+LenElem bs ns base sp tslot len0 v =
+    (((li : ℕ) → ¬ ElemDerefListLen bs ns base sp tslot li) × (v ≡ 1))
+    ⊎ ((li : ℕ) × ElemDerefListLen bs ns base sp tslot li × (v ≡ cond (eqb li len0) 1 0))
+
+abbrev pub LenStep : List ℕ → List Node → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+LenStep bs ns base ss tslot len0 i v =
+    (sp : ℕ × ℕ) × (get_elem? ss i ≡ Some sp) × LenElem bs ns base sp tslot len0 v
+
+abbrev pub DerefListLenRun : List ℕ → List Node → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+DerefListLenRun bs ns base ss tslot len0 lim v = ScanRun 1 (LenStep bs ns base ss tslot len0) lim v
+
+abbrev pub EvalListDerefListLenUniform : List ℕ → List Node → Node → ℕ → ℕ → ℕ → Type 0
+EvalListDerefListLenUniform bs ns n slot tslot v =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+        × (((length ss ≡ 0) × (v ≡ 1))
+           ⊎ ((0 < length ss) × (sp0 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0)
+              × ((((l0 : ℕ) → ¬ ElemDerefListLen bs ns base sp0 tslot l0) × (v ≡ 1))
+                 ⊎ ((l0 : ℕ) × ElemDerefListLen bs ns base sp0 tslot l0
+                     × DerefListLenRun bs ns base ss tslot l0 (length ss) v)))))
+
+-- Op 52: ListAllInRange
+abbrev pub ElemInRange : List ℕ → ℕ → (ℕ × ℕ) → ℕ → ℕ → ℕ → Type 0
+ElemInRange bs base sp lo hi v =
+    (((sa sb : ℕ) → ¬ SpanAbs bs base sp sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × SpanAbs bs base sp sa sb
+        × ((((neg : Bool) (m : ℕ) → ¬ SintVal bs sa sb neg m) × (v ≡ 2))
+           ⊎ ((neg : Bool) × (m : ℕ) × SintVal bs sa sb neg m
+               × (v ≡ cond (cond neg false true && leb lo m && leb m hi) 1 0))))
+
+abbrev pub RangeStep : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+RangeStep bs base ss lo hi i v =
+    (sp : ℕ × ℕ) × (get_elem? ss i ≡ Some sp) × ElemInRange bs base sp lo hi v
+
+abbrev pub AllInRangeRun : List ℕ → ℕ → Spans → ℕ → ℕ → ℕ → ℕ → Type 0
+AllInRangeRun bs base ss lo hi lim v = ScanRun 0 (RangeStep bs base ss lo hi) lim v
+
+abbrev pub EvalListAllInRange : List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalListAllInRange bs n slot lo hi v =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+        × AllInRangeRun bs base ss lo hi (length ss) v)
+
+-- Op 53: CorrectDimensions
+pub data LookupDimTable (lit bs : List ℕ) (a b : ℕ) : ℕ → Option ℕ → Type 0 where
+  ldt_eof : (pos : ℕ) → length lit ≤ pos → LookupDimTable lit bs a b pos None
+  ldt_zero : (pos : ℕ) → At lit pos 0 → LookupDimTable lit bs a b pos None
+  ldt_short : (pos tlen : ℕ) → At lit pos tlen → 0 < tlen → length lit - pos < tlen + 8
+      → LookupDimTable lit bs a b pos None
+  ldt_hit : (pos tlen : ℕ) → At lit pos tlen → 0 < tlen → tlen + 8 ≤ length lit - pos
+      → EqCi (Slice bs a b) (Slice lit (pos + 1) (pos + 1 + tlen))
+      → LookupDimTable lit bs a b pos (Some (pos + 1 + tlen))
+  ldt_miss : (pos tlen : ℕ) (r : Option ℕ) → At lit pos tlen → 0 < tlen → tlen + 8 ≤ length lit - pos
+      → ¬ EqCi (Slice bs a b) (Slice lit (pos + 1) (pos + 1 + tlen))
+      → LookupDimTable lit bs a b (pos + 1 + tlen + 7) r
+      → LookupDimTable lit bs a b pos r
+
+abbrev pub BytesEq7 : List ℕ → ℕ → ℕ → Type 0
+BytesEq7 lit o1 o2 =
+    (j : ℕ) → j < 7 → get_elem? lit (o1 + j) ≡ get_elem? lit (o2 + j)
+
+abbrev pub exp_byte_matches : Bool → ℕ → ℕ → Bool
+exp_byte_matches neg mag b =
+    cond (leb 128 b) (cond neg false true && eqb mag (b - 128)) (neg && eqb mag (128 - b))
+
+abbrev pub DimSlotOk : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+DimSlotOk bs dn j b v =
+    (((sa sb : ℕ) → ¬ Supplied bs dn j sa sb) × (v ≡ 2))
+    ⊎ ((sa sb : ℕ) × Supplied bs dn j sa sb
+        × ((((neg : Bool) (mag : ℕ) → ¬ SintVal bs sa sb neg mag) × (v ≡ 2))
+           ⊎ ((neg : Bool) × (mag : ℕ) × SintVal bs sa sb neg mag
+               × (v ≡ cond (exp_byte_matches neg mag b) 1 0))))
+
+abbrev pub DimStep : List ℕ → Node → List ℕ → ℕ → ℕ → ℕ → Type 0
+DimStep bs dn lit exp_off j v = (b : ℕ) × At lit (exp_off + j) b × DimSlotOk bs dn j b v
+
+abbrev pub DimExpsRun : List ℕ → Node → List ℕ → ℕ → ℕ → ℕ → Type 0
+DimExpsRun bs dn lit exp_off lim v = ScanRun 0 (DimStep bs dn lit exp_off) lim v
+
+-- A value `.WORD.` with a nonempty word, and the derived marker `*`.
+abbrev pub Dotted : List ℕ → ℕ → ℕ → Type 0
+Dotted bs a b = (3 ≤ b - a) × At bs a 46 × At bs (b - 1) 46
+
+abbrev pub Starred : List ℕ → ℕ → ℕ → Type 0
+Starred bs a b = (b - a ≡ 1) × At bs a 42
+
+abbrev pub EvalCorrectDimensions : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalCorrectDimensions bs ns ps n dim_slot type_slot si_cls si_name_slot lit v =
+    (((ta tb : ℕ) → ¬ Supplied bs n type_slot ta tb) × (v ≡ 2))
+    ⊎ ((ta tb : ℕ) × Supplied bs n type_slot ta tb
+        × (((¬ Dotted bs ta tb) × (v ≡ 2))
+           ⊎ (Dotted bs ta tb
+              × ((LookupDimTable lit bs (ta + 1) (tb - 1) 0 None × (v ≡ 2))
+                 ⊎ ((exp_off : ℕ) × LookupDimTable lit bs (ta + 1) (tb - 1) 0 (Some exp_off)
+                     × ((MatchesClass ps n si_cls
+                         × ((((da db : ℕ) → ¬ SlotSpan bs n dim_slot da db) × (v ≡ 2))
+                            ⊎ ((da db : ℕ) × SlotSpan bs n dim_slot da db
+                                × (((¬ Starred bs da db) × (v ≡ 2))
+                                   ⊎ (Starred bs da db
+                                      × ((((na nb : ℕ) → ¬ Supplied bs n si_name_slot na nb) × (v ≡ 2))
+                                         ⊎ ((na nb : ℕ) × Supplied bs n si_name_slot na nb
+                                             × (((¬ Dotted bs na nb) × (v ≡ 2))
+                                                ⊎ (Dotted bs na nb
+                                                   × ((((sep : ℕ) → ¬ FirstByte lit 0 sep) × (v ≡ 2))
+                                                      ⊎ ((sep : ℕ) × FirstByte lit 0 sep
+                                                          × ((LookupDimTable lit bs (na + 1) (nb - 1) (sep + 1) None × (v ≡ 2))
+                                                             ⊎ ((act_off : ℕ) × LookupDimTable lit bs (na + 1) (nb - 1) (sep + 1) (Some act_off)
+                                                                 × ((BytesEq7 lit act_off exp_off × (v ≡ 1))
+                                                                    ⊎ ((¬ BytesEq7 lit act_off exp_off) × (v ≡ 0))))))))))))))))
+                        ⊎ ((¬ MatchesClass ps n si_cls)
+                           × ((((k : ℕ) → ¬ DerefNode bs ns n dim_slot k) × (v ≡ 2))
+                              ⊎ ((k : ℕ) × (dn : Node) × DerefNode bs ns n dim_slot k × (get_elem? ns k ≡ Some dn)
+                                  × DimExpsRun bs dn lit exp_off 7 v)))))))))
+
+-- Op 54: CorrectUnitAssignment
+abbrev pub CountStep : List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → Option ℕ → Type 0
+CountStep ns ps idxs cls i c r =
+    (k : ℕ) × (nd : Node) × (get_elem? idxs i ≡ Some k) × (get_elem? ns k ≡ Some nd)
+    × ((MatchesClass ps nd cls × (r ≡ Some (c + 1))) ⊎ ((¬ MatchesClass ps nd cls) × (r ≡ Some c)))
+
+abbrev pub CountMatchingNodes : List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → Type 0
+CountMatchingNodes ns ps idxs cls lim c = FoldRun 0 (CountStep ns ps idxs cls) 0 lim (Some c)
+
+-- The unit type of a node that takes part in the uniqueness count: an instance of the
+-- class with a supplied UnitType other than USERDEFINED. QUERY keeps only elements whose
+-- condition is TRUE, so an absent UnitType (UNKNOWN) does not take part either.
+abbrev pub UnitTypeOf : List ℕ → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+UnitTypeOf bs ps nd cls ut_slot a b =
+    MatchesClass ps nd cls × Supplied bs nd ut_slot a b
+    × ¬ Exact (Slice bs a b) [ 46, 85, 83, 69, 82, 68, 69, 70, 73, 78, 69, 68, 46 ]
+
+abbrev pub UnitDupElem : List ℕ → List ℕ → ℕ → ℕ → Node → ℕ → ℕ → ℕ → Type 0
+UnitDupElem bs ps ai bi nj cls ut_slot v =
+    (((a b : ℕ) → ¬ UnitTypeOf bs ps nj cls ut_slot a b) × (v ≡ 1))
+    ⊎ ((a b : ℕ) × UnitTypeOf bs ps nj cls ut_slot a b
+        × ((EqCi (Slice bs ai bi) (Slice bs a b) × (v ≡ 0))
+           ⊎ ((¬ EqCi (Slice bs ai bi) (Slice bs a b)) × (v ≡ 1))))
+
+abbrev pub UnitDupStep : List ℕ → List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+UnitDupStep bs ns ps idxs ai bi cls ut_slot j v =
+    (k : ℕ) × (nj : Node) × (get_elem? idxs j ≡ Some k) × (get_elem? ns k ≡ Some nj)
+    × UnitDupElem bs ps ai bi nj cls ut_slot v
+
+abbrev pub UnitDupBefore : List ℕ → List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+UnitDupBefore bs ns ps idxs ai bi cls ut_slot lim v =
+    ScanRun 0 (UnitDupStep bs ns ps idxs ai bi cls ut_slot) lim v
+
+abbrev pub UnitUniqueElem : List ℕ → List Node → List ℕ → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+UnitUniqueElem bs ns ps idxs ni cls ut_slot i v =
+    (((a b : ℕ) → ¬ UnitTypeOf bs ps ni cls ut_slot a b) × (v ≡ 1))
+    ⊎ ((a b : ℕ) × UnitTypeOf bs ps ni cls ut_slot a b
+        × UnitDupBefore bs ns ps idxs a b cls ut_slot i v)
+
+abbrev pub UnitUniqueStep : List ℕ → List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+UnitUniqueStep bs ns ps idxs cls ut_slot i v =
+    (k : ℕ) × (ni : Node) × (get_elem? idxs i ≡ Some k) × (get_elem? ns k ≡ Some ni)
+    × UnitUniqueElem bs ns ps idxs ni cls ut_slot i v
+
+abbrev pub UniqueUnitTypes : List ℕ → List Node → List ℕ → List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+UniqueUnitTypes bs ns ps idxs cls ut_slot lim v =
+    ScanRun 0 (UnitUniqueStep bs ns ps idxs cls ut_slot) lim v
+
+abbrev pub EvalCorrectUnitAssignment : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalCorrectUnitAssignment bs ns ps n slot named_cls derived_cls money_cls lit v =
+    (length lit ≡ 2) × (nu du : ℕ) × At lit 0 nu × At lit 1 du
+    × ((((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+       ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+           × ((CollectListNodes bs ns base ss false (length ss) None × (v ≡ 2))
+              ⊎ ((idxs : List ℕ) × CollectListNodes bs ns base ss false (length ss) (Some idxs)
+                  × (mc nv dv : ℕ) × CountMatchingNodes ns ps idxs money_cls (length idxs) mc
+                  × UniqueUnitTypes bs ns ps idxs named_cls nu (length idxs) nv
+                  × UniqueUnitTypes bs ns ps idxs derived_cls du (length idxs) dv
+                  × (v ≡ tri_and (cond (leb mc 1) 1 0) (tri_and nv dv))))))
+
+-- Op 55: SlotRefEqDeref
+abbrev pub EvalSlotRefEqDeref : List ℕ → List Node → Node → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalSlotRefEqDeref bs ns n s1 ref_slot tslot v =
+    (((id1 : ℕ) → ¬ SlotRef bs n s1 id1) × (v ≡ 2))
+    ⊎ ((id1 : ℕ) × SlotRef bs n s1 id1
+        × ((((k2 : ℕ) → ¬ DerefNode bs ns n ref_slot k2) × (v ≡ 2))
+           ⊎ ((k2 : ℕ) × (t : Node) × DerefNode bs ns n ref_slot k2 × (get_elem? ns k2 ≡ Some t)
+               × ((((id2 : ℕ) → ¬ SlotRef bs t tslot id2) × (v ≡ 2))
+                  ⊎ ((id2 : ℕ) × SlotRef bs t tslot id2 × (v ≡ cond (eqb id1 id2) 1 0))))))
+
+-- Op 58: `=` on the rows that slot `tslot` of the first and of the second element of a list
+-- refers to. EXPRESS compares entity instances by value: the same row is equal, rows of different
+-- classes are not equal, and two rows of one class may still have equal attributes (UNKNOWN).
+abbrev pub RowValueEq : List Node → ℕ → ℕ → ℕ → Type 0
+RowValueEq ns x y v =
+    ((x ≡ y) × (v ≡ 1))
+    ⊎ ((x ≢ y)
+       × ((((k : ℕ) → ¬ (Found ns x k × Before ns x k)) × (v ≡ 2))
+          ⊎ ((kx : ℕ) × (Found ns x kx × Before ns x kx)
+             × ((((k : ℕ) → ¬ (Found ns y k × Before ns y k)) × (v ≡ 2))
+                ⊎ ((ky : ℕ) × (Found ns y ky × Before ns y ky)
+                   × (nx ny : Node) × (get_elem? ns kx ≡ Some nx) × (get_elem? ns ky ≡ Some ny)
+                   × (v ≡ cond (eqb nx.1 ny.1) 2 0))))))
+
+abbrev pub ElemRefSlot : List ℕ → List Node → ℕ → (ℕ × ℕ) → ℕ → ℕ → Type 0
+ElemRefSlot bs ns base sp tslot id =
+    (k : ℕ) × (nd : Node) × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some nd) × SlotRef bs nd tslot id
+
+abbrev pub EvalPairRefEq : List ℕ → List Node → Node → ℕ → ℕ → ℕ → Type 0
+EvalPairRefEq bs ns n slot tslot v =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (v ≡ 2))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+        × (((length ss < 2) × (v ≡ 2))
+           ⊎ ((2 ≤ length ss) × (sp0 sp1 : ℕ × ℕ) × (get_elem? ss 0 ≡ Some sp0) × (get_elem? ss 1 ≡ Some sp1)
+              × ((((x : ℕ) → ¬ ElemRefSlot bs ns base sp0 tslot x) × (v ≡ 2))
+                 ⊎ ((x : ℕ) × ElemRefSlot bs ns base sp0 tslot x
+                     × ((((y : ℕ) → ¬ ElemRefSlot bs ns base sp1 tslot y) × (v ≡ 2))
+                        ⊎ ((y : ℕ) × ElemRefSlot bs ns base sp1 tslot y × RowValueEq ns x y v)))))))
+
+-- Op 59: the geometric dimension of the evaluated row itself
+abbrev pub EvalSelfDimCmp : List ℕ → List Node → List ℕ → Node → ℕ → ℕ → List ℕ → ℕ → Type 0
+EvalSelfDimCmp bs ns ps n cmp_op expected tbl v =
+    (((k : ℕ) → ¬ (Found ns n.0 k × Before ns n.0 k)) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (Found ns n.0 k × Before ns n.0 k)
+        × ((EntityDim bs ns ps tbl 8 k None × (v ≡ 2))
+           ⊎ ((d : ℕ) × EntityDim bs ns ps tbl 8 k (Some d) × (v ≡ cmp_nat d cmp_op expected))))
+
+-- Op 60: sign of a number, read through a defined-type wrapper when there is one
+abbrev pub UnwrappedSpan : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+UnwrappedSpan bs a b x y =
+    ((ws we : ℕ) × WrapperSpan bs a b ws we x y)
+    ⊎ (((ws we is_ ie : ℕ) → ¬ WrapperSpan bs a b ws we is_ ie) × (x ≡ a) × (y ≡ b))
+
+abbrev pub EvalWrappedSign : List ℕ → Node → ℕ → ℕ → ℕ → Type 0
+EvalWrappedSign bs n slot mode v =
+    (((a b : ℕ) → ¬ Supplied bs n slot a b) × (v ≡ 2))
+    ⊎ ((a b : ℕ) × Supplied bs n slot a b
+        × (x y s : ℕ) × UnwrappedSpan bs a b x y × Class bs x y s × (v ≡ cmp_sign s mode))
+
+-- Op 61: is the minor `p[i] * q[j] - p[j] * q[i]` of two referenced number lists nonzero?
+abbrev pub DerefListDec : List ℕ → List Node → Node → ℕ → ℕ → ℕ → Bool → ℕ → ℤ → Type 0
+DerefListDec bs ns n slot tslot idx sg m e =
+    (k : ℕ) × (nd : Node) × DerefNode bs ns n slot k × (get_elem? ns k ≡ Some nd)
+    × (base : ℕ) × (ss : Spans) × ListSpans bs nd tslot base ss
+    × (sp : ℕ × ℕ) × (get_elem? ss idx ≡ Some sp)
+    × (a b : ℕ) × SpanAbs bs base sp a b × DecVal (Slice bs a b) sg m e
+
+abbrev pub In32 : ℤ → Type 0
+In32 e = (e <ℤ pos 2147483648) × (¬ (e +ℤ pos 2147483648 <ℤ pos 0))
+
+abbrev pub ProductNeq : Bool → ℕ → ℤ → Bool → ℕ → ℤ → Bool → ℕ → ℤ → Bool → ℕ → ℤ → ℕ → Type 0
+ProductNeq sa ma ea sb mb eb sc mc ec sd md ed v =
+    ((¬ In32 (ea +ℤ eb)) × (v ≡ 2))
+    ⊎ (In32 (ea +ℤ eb)
+       × (((¬ In32 (ec +ℤ ed)) × (v ≡ 2))
+          ⊎ (In32 (ec +ℤ ed)
+             × ((Excessive (ea +ℤ eb) (ec +ℤ ed) × (v ≡ 2))
+                ⊎ ((o : ℕ) × DecOrd (toggle sa sb) (ma * mb) (ea +ℤ eb) (toggle sc sd) (mc * md) (ec +ℤ ed) o
+                    × (v ≡ cmp_ord o 5))))))
+
+abbrev pub EvalMinorNeq : List ℕ → List Node → Node → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+EvalMinorNeq bs ns n s1 s2 t ij v =
+    (((sa : Bool) (ma : ℕ) (ea : ℤ) → ¬ DerefListDec bs ns n s1 t (ij / 3) sa ma ea) × (v ≡ 2))
+    ⊎ ((sa : Bool) × (ma : ℕ) × (ea : ℤ) × DerefListDec bs ns n s1 t (ij / 3) sa ma ea
+       × ((((sb : Bool) (mb : ℕ) (eb : ℤ) → ¬ DerefListDec bs ns n s2 t (ij % 3) sb mb eb) × (v ≡ 2))
+          ⊎ ((sb : Bool) × (mb : ℕ) × (eb : ℤ) × DerefListDec bs ns n s2 t (ij % 3) sb mb eb
+             × ((((sc : Bool) (mc : ℕ) (ec : ℤ) → ¬ DerefListDec bs ns n s1 t (ij % 3) sc mc ec) × (v ≡ 2))
+                ⊎ ((sc : Bool) × (mc : ℕ) × (ec : ℤ) × DerefListDec bs ns n s1 t (ij % 3) sc mc ec
+                   × ((((sd : Bool) (md : ℕ) (ed : ℤ) → ¬ DerefListDec bs ns n s2 t (ij / 3) sd md ed) × (v ≡ 2))
+                      ⊎ ((sd : Bool) × (md : ℕ) × (ed : ℤ) × DerefListDec bs ns n s2 t (ij / 3) sd md ed
+                         × ProductNeq sa ma ea sb mb eb sc mc ec sd md ed v)))))))
+
+-- Op 62: the basis surfaces of a curve on surface.
+-- cfg = (pcurve, surface curve, composite curve on surface, curve segment: class ids;
+--        basis surface, associated geometry, segments, parent curve of a curve segment,
+--        parent curve of any other segment: slots)
+abbrev pub BasisCfg : Type 0
+BasisCfg = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+-- The curve that one list element contributes: the element, or the parent curve of a segment.
+abbrev pub CurveOf : List ℕ → List Node → List ℕ → BasisCfg → ℕ → (ℕ × ℕ) → Bool → ℕ → Type 0
+CurveOf bs ns ps cfg base sp segs c =
+    (k : ℕ) × (nd : Node) × ElemDeref bs ns base sp k × (get_elem? ns k ≡ Some nd)
+    × (((segs ≡ false) × (c ≡ k))
+       ⊎ ((segs ≡ true) × MatchesClass ps nd cfg.3 × DerefNode bs ns nd cfg.7 c)
+       ⊎ ((segs ≡ true) × (¬ MatchesClass ps nd cfg.3) × DerefNode bs ns nd cfg.8 c))
+
+abbrev pub CommonStep : List ℕ → List ℕ → ℕ → List ℕ → Option (List ℕ) → Type 0
+CommonStep xs ys i acc r =
+    (x : ℕ) × (get_elem? xs i ≡ Some x)
+    × ((HasRef ys x × (r ≡ Some (acc ++ [ x ]))) ⊎ ((¬ HasRef ys x) × (r ≡ Some acc)))
+
+-- common: the members of xs that are also in ys. Otherwise all members of both.
+abbrev pub MergeIds : Bool → List ℕ → List ℕ → List ℕ → Type 0
+MergeIds common xs ys out =
+    ((common ≡ true) × FoldRun [] (CommonStep xs ys) 0 (length xs) (Some out))
+    ⊎ ((common ≡ false) × (out ≡ xs ++ ys))
+
+-- `rec` relates a curve to its surfaces, one level down.
+abbrev pub BasisStep : List ℕ → List Node → List ℕ → BasisCfg → (ℕ → Option (List ℕ) → Type 0)
+    → ℕ → Spans → Bool → ℕ → List ℕ → Option (List ℕ) → Type 0
+BasisStep bs ns ps cfg rec base ss segs i acc r =
+    (sp : ℕ × ℕ) × (get_elem? ss i ≡ Some sp)
+    × ((((c : ℕ) → ¬ CurveOf bs ns ps cfg base sp segs c) × (r ≡ None))
+       ⊎ ((c : ℕ) × CurveOf bs ns ps cfg base sp segs c
+          × ((rec c None × (r ≡ None))
+             ⊎ ((set : List ℕ) × rec c (Some set)
+                × (out : List ℕ) × MergeIds (cond segs (ltb 0 i) false) acc set out × (r ≡ Some out)))))
+
+abbrev pub BasisMembers : List ℕ → List Node → List ℕ → BasisCfg → (ℕ → Option (List ℕ) → Type 0)
+    → Node → Bool → Option (List ℕ) → Type 0
+BasisMembers bs ns ps cfg rec nd segs r =
+    (((base : ℕ) (ss : Spans) → ¬ ListSpans bs nd (cond segs cfg.6 cfg.5) base ss) × (r ≡ None))
+    ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs nd (cond segs cfg.6 cfg.5) base ss
+       × FoldRun [] (BasisStep bs ns ps cfg rec base ss segs) 0 (length ss) r)
+
+-- A composite curve on surface keeps what its segments share. A surface curve takes all of
+-- its geometry. Any other curve lies on no surface.
+abbrev pub BasisNode : List ℕ → List Node → List ℕ → BasisCfg → (ℕ → Option (List ℕ) → Type 0)
+    → Node → Option (List ℕ) → Type 0
+BasisNode bs ns ps cfg rec nd r =
+    (MatchesClass ps nd cfg.0
+     × ((((id : ℕ) → ¬ SlotRef bs nd cfg.4 id) × (r ≡ None))
+        ⊎ ((id : ℕ) × SlotRef bs nd cfg.4 id × (r ≡ Some [ id ]))))
+    ⊎ ((¬ MatchesClass ps nd cfg.0) × (¬ MatchesClass ps nd cfg.2) × (¬ MatchesClass ps nd cfg.1)
+       × (r ≡ Some []))
+    ⊎ ((¬ MatchesClass ps nd cfg.0)
+       × (segs : Bool)
+       × (((segs ≡ true) × MatchesClass ps nd cfg.2)
+          ⊎ ((segs ≡ false) × (¬ MatchesClass ps nd cfg.2) × MatchesClass ps nd cfg.1))
+       × BasisMembers bs ns ps cfg rec nd segs r)
+
+-- None when a reference is missing, or when the curves nest deeper than the first argument.
+unfoldable pub BasisSet : List ℕ → List Node → List ℕ → BasisCfg → ℕ → ℕ → Option (List ℕ) → Type 0
+BasisSet bs ns ps cfg zero k r = (r ≡ None)
+BasisSet bs ns ps cfg (suc d) k r =
+    (nd : Node) × (get_elem? ns k ≡ Some nd) × BasisNode bs ns ps cfg (BasisSet bs ns ps cfg d) nd r
+
+abbrev pub EvalBasisSurface : List ℕ → List Node → List ℕ → Node → BasisCfg → ℕ → Type 0
+EvalBasisSurface bs ns ps n cfg v =
+    (((k : ℕ) → ¬ (Found ns n.0 k × Before ns n.0 k)) × (v ≡ 2))
+    ⊎ ((k : ℕ) × (Found ns n.0 k × Before ns n.0 k)
+        × ((BasisSet bs ns ps cfg 5 k None × (v ≡ 2))
+           ⊎ ((set : List ℕ) × BasisSet bs ns ps cfg 5 k (Some set)
+              × (v ≡ cond (ltb 0 (length set)) 1 0))))
+
+abbrev pub LitBasisCfg : Instr → BasisCfg → Type 0
+LitBasisCfg ins cfg =
+    (length ins.5 ≡ 5) × (cfg.0 ≡ ins.1) × (cfg.1 ≡ ins.2) × (cfg.2 ≡ ins.3) × (cfg.3 ≡ ins.4)
+    × At ins.5 0 cfg.4 × At ins.5 1 cfg.5 × At ins.5 2 cfg.6 × At ins.5 3 cfg.7 × At ins.5 4 cfg.8
+
+abbrev pub ValidLeafW3 : ℕ → Instr → Type 0
+ValidLeafW3 plen ins =
+    (ins.0 ≡ 58)
+    ⊎ ((ins.0 ≡ 59) × (ins.1 ≤ 5) × ValidDimTable plen ins.5)
+    ⊎ ((ins.0 ≡ 60) × (ins.2 ≤ 5))
+    ⊎ ((ins.0 ≡ 61) × (ins.4 ≤ 8))
+    ⊎ ((ins.0 ≡ 62) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.2 ≡ true)
+        × (valid_class plen ins.3 ≡ true) × (valid_class plen ins.4 ≡ true) × (length ins.5 ≡ 5))
+
+abbrev pub ValidLeafW2 : ℕ → Instr → Type 0
+ValidLeafW2 plen ins =
+    ((ins.0 ≡ 46) × (length ins.5 ≡ 1) × (fl : ℕ) × At ins.5 0 fl × (fl ≤ 1))
+    ⊎ ((ins.0 ≡ 47) × (ins.3 ≤ 1))
+    ⊎ (ins.0 ≡ 48)
+    ⊎ ((ins.0 ≡ 49) × (valid_class plen ins.2 ≡ true) × (ins.3 ≤ 2) × (length ins.5 ≡ 4))
+    ⊎ ((ins.0 ≡ 50) × (ins.4 ≤ 1))
+    ⊎ (ins.0 ≡ 51)
+    ⊎ ((ins.0 ≡ 52) × (ins.2 ≤ ins.3))
+    ⊎ ((ins.0 ≡ 53) × (valid_class plen ins.3 ≡ true))
+    ⊎ ((ins.0 ≡ 54) × (valid_class plen ins.2 ≡ true) × (valid_class plen ins.3 ≡ true)
+        × (valid_class plen ins.4 ≡ true) × (length ins.5 ≡ 2))
+    ⊎ (ins.0 ≡ 55)
+    ⊎ ValidLeafW3 plen ins
+
+abbrev pub ValidLeafW1 : ℕ → Instr → Type 0
+ValidLeafW1 plen ins =
+    ((ins.0 ≡ 40) × ((ins.3 ≡ 0) ⊎ (valid_class plen ins.3 ≡ true)))
+    ⊎ ((ins.0 ≡ 41) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.4 ≡ true)
+        × (length ins.5 ≡ 3) × (valid_class plen (u16_at ins.5 1) ≡ true))
+    ⊎ ((ins.0 ≡ 42) × (ins.2 ≤ 1))
+    ⊎ (ins.0 ≡ 43)
+    ⊎ ((ins.0 ≡ 44) × (ins.2 ≤ 1))
+    ⊎ (ins.0 ≡ 45)
+    ⊎ ValidLeafW2 plen ins
+
+abbrev pub ValidLeaf : ℕ → Instr → Type 0
+ValidLeaf plen ins =
+    ((ins.0 ≡ 0) × (ins.1 ≤ 2))
+    ⊎ (ins.0 ≡ 5) ⊎ (ins.0 ≡ 6) ⊎ (ins.0 ≡ 7) ⊎ (ins.0 ≡ 8)
+    ⊎ ((ins.0 ≡ 9) × (ins.2 ≤ 5))
+    ⊎ ((ins.0 ≡ 10) × (valid_class plen ins.2 ≡ true))
+    ⊎ (ins.0 ≡ 11) ⊎ (ins.0 ≡ 12)
+    ⊎ ((ins.0 ≡ 13) × (valid_class plen ins.3 ≡ true))
+    ⊎ ((ins.0 ≡ 14) × (ins.2 ≤ 5))
+    ⊎ ((ins.0 ≡ 15) × (ins.3 ≤ 11) × (valid_class plen ins.1 ≡ true))
+    ⊎ ((ins.0 ≡ 16) × (valid_class plen ins.1 ≡ true))
+    ⊎ ((ins.0 ≡ 17) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.3 ≡ true))
+    ⊎ ((ins.0 ≡ 18) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.4 ≡ true))
+    ⊎ (ins.0 ≡ 19) ⊎ (ins.0 ≡ 20)
+    ⊎ ((ins.0 ≡ 21) × (ins.2 ≤ 5))
+    ⊎ ((ins.0 ≡ 22) × (ins.3 ≤ 5) × (ins.4 ≤ 2))
+    ⊎ ((ins.0 ≡ 23) × (ins.4 ≤ 17))
+    ⊎ ((ins.0 ≡ 24) × (valid_class plen ins.2 ≡ true) × (ins.3 ≤ 11) × ValidClassList plen ins.5)
+    ⊎ ((ins.0 ≡ 25) × (valid_class plen ins.3 ≡ true) × ValidClassList plen ins.5)
+    ⊎ ((ins.0 ≡ 26) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.4 ≡ true)
+        × (length ins.5 ≡ 2) × (op : ℕ) × At ins.5 0 op × (op ≤ 5))
+    ⊎ ((ins.0 ≡ 27) × (valid_class plen ins.1 ≡ true) × (valid_class plen ins.4 ≡ true)
+        × ValidClassList plen ins.5)
+    ⊎ ((ins.0 ≡ 28) × (ins.2 ≤ 5) × ValidDimTable plen ins.5)
+    ⊎ ((ins.0 ≡ 29) × ValidDimTable plen ins.5)
+    ⊎ ((ins.0 ≡ 30) × (ins.3 ≤ 5) × ValidDimTable plen ins.5)
+    ⊎ (ins.0 ≡ 31)
+    ⊎ ((ins.0 ≡ 32) × (ins.3 ≤ 5))
+    ⊎ ((ins.0 ≡ 33) × (ins.3 ≤ 5))
+    ⊎ ((ins.0 ≡ 34) × (ins.2 ≤ 5) × (ins.3 ≤ 5))
+    ⊎ ((ins.0 ≡ 35) × (ins.3 ≤ 5))
+    ⊎ ((ins.0 ≡ 36) × (0 < ins.2) × (ins.3 < ins.2))
+    ⊎ ((ins.0 ≡ 37) × (ins.3 ≤ 5))
+    ⊎ (ins.0 ≡ 38)
+    ⊎ ((ins.0 ≡ 39) × (valid_class plen ins.2 ≡ true) × (valid_class plen ins.3 ≡ true)
+        × (ins.4 ≤ 5) × ValidClassList plen ins.5)
+    ⊎ ValidLeafW1 plen ins
+
+abbrev pub LeafW3 : List ℕ → List Node → List ℕ → Node → Instr → ℕ → Type 0
+LeafW3 bs ns ps row ins v =
+    ((ins.0 ≡ 58) × EvalPairRefEq bs ns row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 59) × (ins.1 ≤ 5) × EvalSelfDimCmp bs ns ps row ins.1 ins.2 ins.5 v)
+    ⊎ ((ins.0 ≡ 60) × (ins.2 ≤ 5) × EvalWrappedSign bs row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 61) × (ins.4 ≤ 8) × EvalMinorNeq bs ns row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 62) × (cfg : BasisCfg) × LitBasisCfg ins cfg × EvalBasisSurface bs ns ps row cfg v)
+
+abbrev pub LeafW2 : List ℕ → List Node → List ℕ → Node → Instr → ℕ → Type 0
+LeafW2 bs ns ps row ins v =
+    ((ins.0 ≡ 46) × EvalBSplineParamCheck bs row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 47) × (ins.3 ≤ 1) × EvalNestedListCheck bs row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 48) × EvalConsecutiveSegments bs row ins.1 v)
+    ⊎ ((ins.0 ≡ 49) × EvalEdgeListChain bs ns ps row ins.1 ins.2 ins.3 ins.5 v)
+    ⊎ ((ins.0 ≡ 50) × (ins.4 ≤ 1) × EvalPixelCheck bs row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 51) × EvalListDerefListLenUniform bs ns row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 52) × EvalListAllInRange bs row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 53) × EvalCorrectDimensions bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 54) × EvalCorrectUnitAssignment bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 55) × EvalSlotRefEqDeref bs ns row ins.1 ins.2 ins.3 v)
+    ⊎ LeafW3 bs ns ps row ins v
+
+abbrev pub LeafW1 : List ℕ → List Node → List ℕ → Node → Instr → ℕ → Type 0
+LeafW1 bs ns ps row ins v =
+    ((ins.0 ≡ 40) × EvalListUniqueStr bs ns ps row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 41) × EvalInvUniqueDefNames bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 42) × (ins.2 ≤ 1) × EvalWrapperCheck bs row ins.1 ins.2 ins.5 v)
+    ⊎ ((ins.0 ≡ 43) × EvalSameTypeOfSlot bs ns row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 44) × (ins.2 ≤ 1) × EvalListUniformTypeOf bs ns row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 45) × EvalListSubsetDerefList bs ns row ins.1 ins.2 ins.3 v)
+    ⊎ LeafW2 bs ns ps row ins v
+
+abbrev pub Leaf : List ℕ → List Node → List ℕ → Node → Instr → ℕ → Type 0
+Leaf bs ns ps row ins v =
+    ((ins.0 ≡ 0) × (ins.1 ≤ 2) × (v ≡ ins.1))
+    ⊎ ((ins.0 ≡ 5) × EvalExists bs row ins.1 v)
+    ⊎ ((ins.0 ≡ 6) × EvalEnumEq bs row ins.1 ins.5 v)
+    ⊎ ((ins.0 ≡ 7) × EvalStrNonEmpty bs row ins.1 v)
+    ⊎ ((ins.0 ≡ 8) × EvalStrEq bs row ins.1 ins.5 v)
+    ⊎ ((ins.0 ≡ 9) × (ins.2 ≤ 5) × EvalSign bs row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 10) × EvalTypeOf bs ns ps row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 11) × EvalDerefExists bs ns row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 12) × EvalDerefEnumEq bs ns row ins.1 ins.2 ins.5 v)
+    ⊎ ((ins.0 ≡ 13) × EvalDerefTypeOf bs ns ps row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 14) × (ins.2 ≤ 5) × EvalListLen bs row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 15) × (ins.3 ≤ 11) × EvalInvCount bs ns ps row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 16) × EvalSelfTypeOf ps row ins.1 v)
+    ⊎ ((ins.0 ≡ 17) × EvalInvFirstTypeOf bs ns ps row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 18) × EvalInvFirstDerefTypeOf bs ns ps row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 19) × EvalSlotContainsSelf bs row ins.1 v)
+    ⊎ ((ins.0 ≡ 20) × EvalRefEq bs row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 21) × (ins.2 ≤ 5) × EvalDecCmpConst bs row ins.1 ins.2 ins.5 v)
+    ⊎ ((ins.0 ≡ 22) × (ins.3 ≤ 5) × (ins.4 ≤ 2) × EvalDecCmpScaled bs row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 23) × (ins.4 ≤ 17) × EvalDecLinear3 bs row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 24) × (ins.3 ≤ 11) × EvalListQueryTypeOf bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 25) × EvalDerefListQueryTypeOf bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 26) × EvalInvDerefTypeOfCount bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 27) × EvalInvFirstListQueryTypeOf bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 28) × (ins.2 ≤ 5) × EvalDerefDimCmp bs ns ps row ins.1 ins.2 ins.3 ins.5 v)
+    ⊎ ((ins.0 ≡ 29) × EvalDerefDimEqSlot bs ns ps row ins.1 ins.2 ins.5 v)
+    ⊎ ((ins.0 ≡ 30) × (ins.3 ≤ 5) × EvalListQueryDimNeq bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 31) × EvalSlotContainsRef bs row ins.1 ins.2 v)
+    ⊎ ((ins.0 ≡ 32) × (ins.3 ≤ 5) × EvalListLenCmpSlot bs row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 33) × (ins.3 ≤ 5) × EvalDerefListLenCmp bs ns row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 34) × (ins.2 ≤ 5) × (ins.3 ≤ 5) × EvalListQuerySign bs row ins.1 ins.2 ins.3 ins.4 v)
+    ⊎ ((ins.0 ≡ 35) × (ins.3 ≤ 5) × EvalListElemSign bs row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 36) × (0 < ins.2) × (ins.3 < ins.2) × EvalBlengthMod bs row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 37) × (ins.3 ≤ 5) × EvalListQueryEnum bs ns row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ ((ins.0 ≡ 38) × EvalSlotEnumEqDeref bs ns row ins.1 ins.2 ins.3 v)
+    ⊎ ((ins.0 ≡ 39) × (ins.4 ≤ 5) × EvalListQueryTypeOfDiff bs ns ps row ins.1 ins.2 ins.3 ins.4 ins.5 v)
+    ⊎ LeafW1 bs ns ps row ins v
+
+-- Inductive well-formedness of a prefix bytecode program (including class ID bounds).
+pub data WellFormed (plen : ℕ) (prog : List Instr) : ℕ → ℕ → ℕ → Type 0 where
+  wf_leaf : (d i : ℕ) (ins : Instr) → HasAt prog i ins
+      → (¬ (ins.0 ≡ 1)) → (is_bin ins.0 ≡ false) → ValidLeaf plen ins
+      → WellFormed plen prog d i (i + 1)
+  wf_not : (d i j : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 1) → 0 < d → WellFormed plen prog (d - 1) (i + 1) j
+      → WellFormed plen prog d i j
+  wf_bin : (d i k j : ℕ) (ins : Instr) → HasAt prog i ins
+      → (is_bin ins.0 ≡ true) → 0 < d
+      → WellFormed plen prog (d - 1) (i + 1) k → WellFormed plen prog (d - 1) k j
+      → WellFormed plen prog d i j
+  -- Op 56, Sub(slot=a, sel=b, len=c, agg=d): the next c instructions run on other rows.
+  wf_sub : (d i : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 56) → 0 < d → ins.2 ≤ 3 → ins.4 % 8 ≤ 6
+      → WellFormed plen prog (d - 1) (i + 1) (i + 1 + ins.3)
+      → WellFormed plen prog d i (i + 1 + ins.3)
+  -- Op 57, If(a, b): a guard, then a instructions for TRUE, then b instructions for the rest.
+  wf_if : (d i k : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 57) → 0 < d
+      → WellFormed plen prog (d - 1) (i + 1) k
+      → WellFormed plen prog (d - 1) k (k + ins.1)
+      → WellFormed plen prog (d - 1) (k + ins.1) (k + ins.1 + ins.2)
+      → WellFormed plen prog d i (k + ins.1 + ins.2)
+
+abbrev pub ValidProg : ℕ → List Instr → Type 0
+ValidProg plen prog = WellFormed plen prog 128 0 (length prog)
+
+abbrev pub ValidRules : ℕ → List Rule → ℕ → Type 0
+ValidRules plen rules n =
+    (i : ℕ) (r : Rule) → i < n → get_elem? rules i ≡ Some r
+    → (valid_class plen r.1 ≡ true) × ValidProg plen r.2
+
+-- The rows on which Sub runs. sel 0: the row referenced by the slot. Otherwise the rows
+-- referenced by the list in the slot: 1 the first, 2 the last, 3 all of them.
+-- None when there is no such row, or when an element is not a reference to a row.
+abbrev pub SelectTargets : ℕ → List ℕ → Option (List ℕ) → Type 0
+SelectTargets sel ks r =
+    ((sel ≡ 3) × (r ≡ Some ks))
+    ⊎ ((sel ≢ 3)
+       × (((length ks ≡ 0) × (r ≡ None))
+          ⊎ ((0 < length ks) × (k : ℕ) × (get_elem? ks (cond (eqb sel 1) 0 (length ks - 1)) ≡ Some k)
+             × (r ≡ Some [ k ]))))
+
+abbrev pub SubTargets : List ℕ → List Node → Node → ℕ → ℕ → Option (List ℕ) → Type 0
+SubTargets bs ns n slot sel r =
+    ((sel ≡ 0)
+     × ((((k : ℕ) → ¬ DerefNode bs ns n slot k) × (r ≡ None))
+        ⊎ ((k : ℕ) × DerefNode bs ns n slot k × (r ≡ Some [ k ]))))
+    ⊎ ((0 < sel)
+       × ((((base : ℕ) (ss : Spans) → ¬ ListSpans bs n slot base ss) × (r ≡ None))
+          ⊎ ((base : ℕ) × (ss : Spans) × ListSpans bs n slot base ss
+             × ((CollectListNodes bs ns base ss false (length ss) None × (r ≡ None))
+                ⊎ ((ks : List ℕ) × CollectListNodes bs ns base ss false (length ss) (Some ks)
+                   × SelectTargets sel ks r)))))
+
+-- The verdicts vs of the rows become one verdict. With op = agg % 8 and n = agg / 8:
+-- op 6 is the three-valued conjunction, and op 0..5 compare the number of TRUE rows with n.
+-- A row with UNKNOWN is not counted, as in an EXPRESS QUERY.
+abbrev pub AllStep : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+AllStep vs i a r = (x : ℕ) × (get_elem? vs i ≡ Some x) × (r ≡ Some (tri_and a x))
+
+abbrev pub TrueStep : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+TrueStep vs i c r =
+    (x : ℕ) × (get_elem? vs i ≡ Some x)
+    × (((x ≡ 1) × (r ≡ Some (c + 1))) ⊎ ((x ≢ 1) × (r ≡ Some c)))
+
+abbrev pub SubVerdict : ℕ → List ℕ → ℕ → Type 0
+SubVerdict agg vs v =
+    ((agg % 8 ≡ 6) × FoldRun 1 (AllStep vs) 0 (length vs) (Some v))
+    ⊎ ((agg % 8 ≢ 6) × (c : ℕ) × FoldRun 0 (TrueStep vs) 0 (length vs) (Some c)
+       × (v ≡ cmp_nat c (agg % 8) (agg / 8)))
+
+-- Independent inductive big-step semantics for the WHERE-rule bytecode VM.
+pub data Eval (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    : Node → List Instr → ℕ → ℕ → ℕ → ℕ → Type 0 where
+  e_leaf : {row : Node} {prog : List Instr} (d i v : ℕ) (ins : Instr) → HasAt prog i ins
+      → (¬ (ins.0 ≡ 1)) → (is_bin ins.0 ≡ false)
+      → Leaf bs ns ps row ins v
+      → Eval bs ns ps row prog d i (i + 1) v
+  e_not : {row : Node} {prog : List Instr} (d i j x : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 1) → 0 < d
+      → Eval bs ns ps row prog (d - 1) (i + 1) j x
+      → Eval bs ns ps row prog d i j (tri_not x)
+  e_bin : {row : Node} {prog : List Instr} (d i k j x y : ℕ) (ins : Instr) → HasAt prog i ins
+      → (is_bin ins.0 ≡ true) → 0 < d
+      → Eval bs ns ps row prog (d - 1) (i + 1) k x
+      → Eval bs ns ps row prog (d - 1) k j y
+      → Eval bs ns ps row prog d i j (tri_bin ins.0 x y)
+  e_sub_none : {row : Node} {prog : List Instr} (d i : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 56) → 0 < d → i + 1 + ins.3 ≤ length prog
+      → SubTargets bs ns row ins.1 ins.2 None
+      → Eval bs ns ps row prog d i (i + 1 + ins.3) 2
+  e_sub_some : {row : Node} {prog : List Instr} (d i v : ℕ) (ins : Instr) (ks vs : List ℕ) → HasAt prog i ins
+      → (ins.0 ≡ 56) → 0 < d → i + 1 + ins.3 ≤ length prog
+      → SubTargets bs ns row ins.1 ins.2 (Some ks) → length vs ≡ length ks
+      → ((m k w : ℕ) (t : Node) → get_elem? ks m ≡ Some k → get_elem? ns k ≡ Some t → get_elem? vs m ≡ Some w
+         → Eval bs ns ps t prog (d - 1) (i + 1) (i + 1 + ins.3) w)
+      → SubVerdict ins.4 vs v
+      → Eval bs ns ps row prog d i (i + 1 + ins.3) v
+  -- As in an EXPRESS IF, a guard that is not TRUE selects the second branch.
+  e_if : {row : Node} {prog : List Instr} (d i k x v : ℕ) (ins : Instr) → HasAt prog i ins
+      → (ins.0 ≡ 57) → 0 < d → k + ins.1 + ins.2 ≤ length prog
+      → Eval bs ns ps row prog (d - 1) (i + 1) k x
+      → Eval bs ns ps row prog (d - 1) (cond (eqb x 1) k (k + ins.1))
+             (cond (eqb x 1) (k + ins.1) (k + ins.1 + ins.2)) v
+      → Eval bs ns ps row prog d i (k + ins.1 + ins.2) v
+
+-- Canonical wire format: `V <rule_id> <row_id> <0|1|2>\n`
+abbrev pub VerdictLine : List ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+VerdictLine before rule_id row_id v after =
+    (x y z : List ℕ) × Field (before ++ [ 86 ]) rule_id x
+    × Field x row_id y × Field y v z × (after ≡ z ++ [ 10 ])
+
+abbrev pub RuleStep : List ℕ → List Node → List ℕ → Node → Rule → List ℕ → List ℕ → Type 0
+RuleStep bs ns ps row rule before after =
+    ((¬ MatchesClass ps row rule.1) × (after ≡ before))
+    ⊎ (MatchesClass ps row rule.1 × (v : ℕ) × Eval bs ns ps row rule.2 128 0 (length rule.2) v
+        × VerdictLine before rule.0 row.0 v after)
+
+pub data RowRun (bs : List ℕ) (ns : List Node) (ps : List ℕ) (row : Node) (rules : List Rule)
+    : ℕ → List ℕ → List ℕ → Type 0 where
+  rr_start : (init : List ℕ) → RowRun bs ns ps row rules 0 init init
+  rr_step : (j : ℕ) (r : Rule) (init mid after : List ℕ)
+      → RowRun bs ns ps row rules j init mid
+      → get_elem? rules j ≡ Some r
+      → RuleStep bs ns ps row r mid after
+      → RowRun bs ns ps row rules (j + 1) init after
+
+pub data FileRun (bs : List ℕ) (ns : List Node) (ps : List ℕ) (rules : List Rule)
+    : ℕ → List ℕ → Type 0 where
+  fr_start : FileRun bs ns ps rules 0 []
+  fr_step : (i : ℕ) (row : Node) (mid after : List ℕ)
+      → FileRun bs ns ps rules i mid
+      → get_elem? ns i ≡ Some row
+      → RowRun bs ns ps row rules (length rules) mid after
+      → FileRun bs ns ps rules (i + 1) after
+
+-- ============================================================================
+-- The link table behind find_node and the inverse lookups
+--
+-- A link says that a row declares an instance ID (key 0), or refers to it in
+-- slot s (key s + 1). A chain meets the rows in ascending order, and proves of
+-- each row that it passes over that the row doesn't mention the ID.
+-- ============================================================================
+
+abbrev pub Link : Type 0
+Link = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub LinkTable : Type 0
+LinkTable = List ℕ × List Link
+
+abbrev pub bucket : ℕ → ℕ → ℕ → ℕ
+bucket id key size = (id * 64 + key % 4294967296) % size
+
+abbrev pub SlotIds : List ℕ → Node → ℕ → List ℕ → Type 0
+SlotIds bs n slot ids = (a b : ℕ) × Supplied bs n slot a b × Refs (Slice bs a b) ids
+
+abbrev pub Named : List ℕ → Node → ℕ → ℕ → Type 0
+Named bs n key id =
+    ((key ≡ 0) × (n.0 ≡ id))
+    ⊎ ((slot : ℕ) × (key ≡ slot + 1) × (slot < 4294967296)
+        × (ids : List ℕ) × SlotIds bs n slot ids × HasRef ids id)
+
+abbrev pub Mentions : List ℕ → List Node → ℕ → ℕ → ℕ → Type 0
+Mentions bs ns id key k = (n : Node) × (get_elem? ns k ≡ Some n) × Named bs n key id
+
+-- The chain from a link index + 1 (0 ends it) covers every row at or after `from`.
+pub data Chain (bs : List ℕ) (ns : List Node) (ls : List Link) (id key : ℕ) : ℕ → ℕ → Type 0 where
+  ch_end : (from : ℕ) → ((k : ℕ) → from ≤ k → ¬ Mentions bs ns id key k) → Chain bs ns ls id key from 0
+  ch_hit : (from at k next : ℕ) → get_elem? ls at ≡ Some (id, key, k, next) → next ≤ at → from ≤ k
+      → Mentions bs ns id key k
+      → ((j : ℕ) → from ≤ j → j < k → ¬ Mentions bs ns id key j)
+      → Chain bs ns ls id key (k + 1) next
+      → Chain bs ns ls id key from (at + 1)
+  ch_skip : (from at : ℕ) (l : Link) → get_elem? ls at ≡ Some l → l.3 ≤ at
+      → ((l.0 ≢ id) ⊎ (l.1 ≢ key) ⊎ ((l.2 < from) × Mentions bs ns id key l.2))
+      → Chain bs ns ls id key from l.3
+      → Chain bs ns ls id key from (at + 1)
+
+abbrev pub NextRow : List ℕ → List Node → List Link → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+NextRow bs ns ls id key from k next =
+    (from ≤ k) × Mentions bs ns id key k
+    × ((j : ℕ) → from ≤ j → j < k → ¬ Mentions bs ns id key j)
+    × Chain bs ns ls id key (k + 1) next
+
+abbrev pub add_link : LinkTable → ℕ → ℕ → ℕ → LinkTable
+add_link t id key row =
+    (set t.0 (bucket id key (length t.0)) (length t.1 + 1),
+     t.1 ++ [ (id, key, row, get_or t.0 (bucket id key (length t.0)) 0) ])
+
+abbrev pub add_ids : LinkTable → List ℕ → ℕ → ℕ → LinkTable
+add_ids t [] key row = t
+add_ids t (id ∷ ids) key row = add_ids (add_link t id key row) ids key row
+
+-- Whether a slot holds a list of references is settled for each row, as an
+-- inverse count needs it also for the rows that it passes over.
+abbrev pub Settled : List ℕ → Node → ℕ → Type 0
+Settled bs n slot =
+    ((ids : List ℕ) × SlotIds bs n slot ids × ((other : List ℕ) → SlotIds bs n slot other → other ≡ ids))
+    ⊎ ((ids : List ℕ) → ¬ SlotIds bs n slot ids)
+
+abbrev pub Chained : List ℕ → List Node → LinkTable → ℕ → Type 0
+Chained bs ns t from =
+    (0 < length t.0)
+    × ((id key h : ℕ) → get_elem? t.0 (bucket id key (length t.0)) ≡ Some h → Chain bs ns t.1 id key from h)
+
+abbrev pub IndexedFrom : List ℕ → List Node → LinkTable → ℕ → Type 0
+IndexedFrom bs ns t from =
+    Chained bs ns t from
+    × ((k slot : ℕ) (n : Node) → from ≤ k → slot < 4294967296 → get_elem? ns k ≡ Some n → Settled bs n slot)
+
+abbrev pub Indexed : List ℕ → List Node → LinkTable → Type 0
+Indexed bs ns t = IndexedFrom bs ns t 0
+
+-- The table while it takes the links of one row: the chains cover the later rows,
+-- and those of the pairs (id, key) in `Done` cover this row as well.
+abbrev pub Upto : List ℕ → List Node → LinkTable → ℕ → (ℕ → ℕ → Type 0) → Type 0
+Upto bs ns t row Done =
+    (0 < length t.0)
+    × ((id key h : ℕ) → get_elem? t.0 (bucket id key (length t.0)) ≡ Some h
+        → Chain bs ns t.1 id key (row + 1) h × (Done id key → Chain bs ns t.1 id key row h))
+
+-- No rule from j up to q applies to rows of class index c.
+abbrev pub Passed : List ℕ → ℕ → List Rule → ℕ → ℕ → Type 0
+Passed ps c rules j q =
+    (j ≤ q) × (q ≤ length rules)
+    × ((i : ℕ) (rule : Rule) → j ≤ i → i < q → get_elem? rules i ≡ Some rule → ¬ Accepts ps (class_id c) [ rule.1 ])
+
+-- Entry r of a class's skip list is the first rule that applies from rule length rules - r on.
+abbrev pub Skips : List ℕ → ℕ → List Rule → List ℕ → Type 0
+Skips ps c rules skip =
+    (length skip ≡ length rules + 1)
+    × ((r q : ℕ) → get_elem? skip r ≡ Some q → Passed ps c rules (length rules - r) q)
+
+-- The skip lists that the run has made so far, by class index. An empty one isn't made yet.
+abbrev pub Planned : List ℕ → List Rule → List (List ℕ) → Type 0
+Planned ps rules plan = (c : ℕ) (skip : List ℕ) → get_elem? plan c ≡ Some skip → (skip ≡ []) ⊎ Skips ps c rules skip
+
+abbrev pub Report : List ℕ → Table → List ℕ → List Rule → List ℕ → Type 0
+Report bs table ps rules text =
+    ValidParents ps (length table)
+    × ValidRules (length ps) rules (length rules)
+    × (rs : List Row) × (ns : List Node) × Model bs table rs ns
+    × ValidArity ns (length ns)
+    × FileRun bs ns ps rules (length ns) text
+
+abbrev pub Checked : List ℕ → Bool → Table → List ℕ → List Rule → List ℕ → Type 0
+Checked bs x3 table ps rules text = Matches bs x3 × Report bs table ps rules text

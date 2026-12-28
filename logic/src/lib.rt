@@ -1,0 +1,91 @@
+//! Prefix interpreter for lowered EXPRESS LOGICAL expressions.
+#![total]
+#![targets("x86_64-linux")]
+
+fn literal(b: u8) -> bool
+    ensures { result ≡ specs.literal b }
+{
+    b == b'T' || b == b'F' || b == b'U'
+}
+
+fn binary(op: u8) -> bool
+    ensures { result ≡ specs.binary op }
+{
+    op == b'&' || op == b'|' || op == b'^'
+}
+
+fn complement(x: u8) -> u8
+    ensures truth { specs.literal result ≡ true }
+    ensures { result ≡ specs.complement x }
+{
+    if x == b'T' { return b'F'; }
+    if x == b'F' { return b'T'; }
+    b'U'
+}
+
+fn conjunction(x: u8, y: u8) -> u8
+    ensures truth { specs.literal result ≡ true }
+    ensures { result ≡ specs.conjunction x y }
+{
+    if x == b'F' || y == b'F' { return b'F'; }
+    if x == b'U' || y == b'U' { return b'U'; }
+    b'T'
+}
+
+fn disjunction(x: u8, y: u8) -> u8
+    ensures truth { specs.literal result ≡ true }
+    ensures { result ≡ specs.disjunction x y }
+{
+    if x == b'T' || y == b'T' { return b'T'; }
+    if x == b'U' || y == b'U' { return b'U'; }
+    b'F'
+}
+
+fn exclusive(x: u8, y: u8) -> u8
+    ensures truth { specs.literal result ≡ true }
+    ensures { result ≡ specs.exclusive x y }
+{
+    if x == b'U' || y == b'U' { return b'U'; }
+    if x == y { return b'F'; }
+    b'T'
+}
+
+fn combine(op: u8, x: u8, y: u8) -> u8
+    ensures truth { specs.literal result ≡ true }
+    ensures { result ≡ specs.combine op x y }
+{
+    if op == b'&' { return conjunction(x, y); }
+    if op == b'|' { return disjunction(x, y); }
+    exclusive(x, y)
+}
+
+fn prefix(bytes: &[u8], i: usize, depth: usize) -> Option<(usize, u8)>
+    ensures truth { (j v : ℕ) → result ≡ Some (j, v) → specs.literal v ≡ true }
+    ensures sound { (j v : ℕ) → result ≡ Some (j, v) → specs.Expr bytes.now depth i j v }
+    ensures complete { (j v : ℕ) → specs.Expr bytes.now depth i j v → result ≡ Some (j, v) }
+{
+    if i >= bytes.len() { return None; }
+    let op = bytes[i];
+    if literal(op) { return Some((i + 1, op)); }
+    if depth == 0 { return None; }
+    if op == b'!' {
+        let (end, x) = prefix(bytes, i + 1, depth - 1)?;
+        return Some((end, complement(x)));
+    }
+    if !binary(op) { return None; }
+    let (mid, left) = prefix(bytes, i + 1, depth - 1)?;
+    let (stop, right) = prefix(bytes, mid, depth - 1)?;
+    Some((stop, combine(op, left, right)))
+}
+
+/// A complete expression must consume all supplied bytes. None indicates
+/// malformed input or excessive depth. Unknown is a successful result.
+pub fn evaluate(bytes: &[u8]) -> Option<u8>
+    ensures truth { (v : ℕ) → result ≡ Some v → specs.literal v ≡ true }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Expr bytes.now 128 0 (length bytes.now) v }
+    ensures complete { (v : ℕ) → specs.Expr bytes.now 128 0 (length bytes.now) v → result ≡ Some v }
+{
+    let (end, value) = prefix(bytes, 0, 128)?;
+    if end != bytes.len() { return None; }
+    Some(value)
+}

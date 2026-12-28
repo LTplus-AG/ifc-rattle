@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.graph.specs use Linked
+from Rattle.graph.crate.given use links-given
+
+abbrev pub links {𝓁} : links-given {𝓁, _}
+links = record {
+  loop-i = λ p. (p.i ≤ length p.rows.now) × Linked p.bytes.now p.rows.now p.declared.now p.i;
+  loop-i-measure = λ p. length p.rows - p.i;
+}

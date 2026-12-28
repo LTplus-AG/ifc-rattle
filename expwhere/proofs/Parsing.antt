@@ -1,0 +1,416 @@
+-- An expression that is parsed is one that its tokens spell. Nodes are only
+-- ever added at the end of the arena, so what a position means never changes.
+from RattleGenerated.Prelude use ThisTarget
+mod Parsing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.expwhere.crate.needs as needs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr,
+    refl, Some, None, Option, leb, cond
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use subst, sym
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.expwhere.specs use Toks, Word, Expr, Claim, Parsed, Read, Grown, is_op, is_kw, is_kind, name_at, tok, binds,
+    comparison, prefix_op, postfix, query_word
+from Rattle.expwhere.specs.Syntax.Parsed use
+    p_name, p_literal, p_indeterminate, p_group, p_list, p_interval, p_prefix, p_call, p_query, p_field, p_cast, p_index,
+    p_operand, p_infix, p_none, p_last, p_more
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Lists
+
+pub at_append : {A : Type 0} (xs ys : List A) (i : ℕ) (x : A) → get_elem? xs i ≡ Some x → get_elem? (xs ++ ys) i ≡ Some x
+at_append [] ys i x at = absurd (grind only at)
+at_append (_ ∷ _) ys zero x at = at
+at_append (_ ∷ xs) ys (suc i) x at = at_append xs ys i x at
+
+pub at_last : {A : Type 0} (xs : List A) (x : A) → get_elem? (xs ++ [ x ]) (length xs) ≡ Some x
+at_last [] x = refl
+at_last (_ ∷ xs) x = at_last xs x
+
+pub made : {A : Type 0} {xs ys : List A} {x : A} {r : ℕ} → (ys ≡ xs ++ [ x ]) × (r ≡ length xs) → get_elem? ys r ≡ Some x
+made {xs} {x} h = rw (h.0, h.1) (at_last xs x)
+
+pub chain : {A : Type 0} {a b c : List A} → Grown a b → Grown b c → Grown a c
+chain x y = (x.0 ++ y.0, grind (x.1, y.1, append_assoc))
+
+pub same_arena : {A : Type 0} {a b : List A} → b ≡ a → Grown a b
+same_arena {a} eq = ([], grind (eq, append-nil a))
+
+pub one_more : {A : Type 0} {a b : List A} {x : A} {r : ℕ} → (b ≡ a ++ [ x ]) × (r ≡ length a) → Grown a b
+one_more {x} h = ([ x ], h.0)
+
+pub kept : {A : Type 0} {a b : List A} {i : ℕ} {x : A} → Grown a b → get_elem? a i ≡ Some x → get_elem? b i ≡ Some x
+kept {a} {i} {x} g at = rw g.1 (at_append a g.0 i x at)
+
+pub give : {A : Type 0} {x y : A} (P : A → Type 0) → Some x ≡ Some y → P x → P y
+give P eq h = subst P (grind only eq) h
+
+-- ---- Growing the arena
+
+pub grow : {ts : Toks} {es : List Expr} {c : Claim} (more : List Expr) → Parsed ts es c → Parsed ts (es ++ more) c
+grow {es} m (p_name a r x y at) = p_name a r x y (at_append es m r _ at)
+grow {es} m (p_literal a k r x y at) = p_literal a k r x y (at_append es m r _ at)
+grow {es} m (p_indeterminate a r x at) = p_indeterminate a r x (at_append es m r _ at)
+grow m (p_group a c r x h y) = p_group a c r x (grow m h) y
+grow {es} m (p_list a b r xs x h at) = p_list a b r xs x (grow m h) (at_append es m r _ at)
+grow {es} m (p_interval a i j c lo mid hi x y r o h1 c1 h2 c2 h3 e ax ay ar) =
+    p_interval a i j c lo mid hi x y r o (grow m h1) c1 (grow m h2) c2 (grow m h3) e
+        (at_append es m x _ ax) (at_append es m y _ ay) (at_append es m r _ ar)
+grow {es} m (p_prefix a b x r o h at) = p_prefix a b x r o (grow m h) (at_append es m r _ at)
+grow {es} m (p_call a b r xs k q o h at) = p_call a b r xs k q o (grow m h) (at_append es m r _ at)
+grow {es} m (p_query a i c s p r k o v w h1 b h2 e at) =
+    p_query a i c s p r k o v w (grow m h1) b (grow m h2) e (at_append es m r _ at)
+grow {es} m (p_field a i x r h o k at) = p_field a i x r (grow m h) o k (at_append es m r _ at)
+grow {es} m (p_cast a i x r h o k at) = p_cast a i x r (grow m h) o k (at_append es m r _ at)
+grow {es} m (p_index a i c x j r h1 o h2 e at) = p_index a i c x j r (grow m h1) o (grow m h2) e (at_append es m r _ at)
+grow m (p_operand min a b r le h non) = p_operand min a b r le (grow m h) non
+grow {es} m (p_infix min a i b x y r h1 pos le h2 stop at) =
+    p_infix min a i b x y r (grow m h1) pos le (grow m h2) stop (at_append es m r _ at)
+grow m (p_none close a e) = p_none close a e
+grow m (p_last close a i x h e) = p_last close a i x (grow m h) e
+grow m (p_more close a i b x y ys h1 o h2) = p_more close a i b x y ys (grow m h1) o (grow m h2)
+
+pub carry : {ts : Toks} {old new : List Expr} {c : Claim} → Grown old new → Parsed ts old c → Parsed ts new c
+carry {ts} {c} ext h = subst (λ (es : List Expr). Parsed ts es c) (sym ext.1) (grow ext.0 h)
+
+-- ---- Results
+
+abbrev pub Out : Toks → List Expr → List Expr → ℕ → ℕ → ℕ × ℕ → Type 0
+Out ts old new k a q = Read ts old new a q.1 (inl (k, a, q.1, q.0))
+
+abbrev pub Outs : Toks → List Expr → List Expr → Word → ℕ → List ℕ × ℕ → Type 0
+Outs ts old new close a q = Read ts old new a q.1 (inr (close, a, q.1, q.0))
+
+op_in : (ts : Toks) (i : ℕ) (w : Word) → is_op ts i w ≡ true → i < length ts
+op_in ts i w eq = grind eq
+
+kind_in : (ts : Toks) (i k : ℕ) → is_kind ts i k ≡ true → i < length ts
+kind_in ts i k eq = grind eq
+
+
+-- What pushing one node establishes.
+abbrev Push : List Expr → List Expr → Expr → ℕ → Type 0
+Push mid new e r = (new ≡ mid ++ [ e ]) × (r ≡ length mid)
+
+node : {ts : Toks} {old mid new : List Expr} {start a b k r : ℕ} (e : Expr) → start < b → b ≤ length ts → Grown old mid
+    → Push mid new e r → (Grown mid new → get_elem? new r ≡ Some e → Parsed ts new (inl (k, a, b, r)))
+    → Read ts old new start b (inl (k, a, b, r))
+node {old} {mid} {new} e lt le ext h ok =
+    let next = one_more {a = mid} {b = new} {x = e} h in
+    (lt, le, chain {a = old} {b = mid} {c = new} ext next, ok next (made {xs = mid} {ys = new} {x = e} h))
+
+at_end : {ts : Toks} {old mid new : List Expr} {a b : ℕ} {c : Claim} → new ≡ mid → Read ts old mid a b c → Read ts old new a b c
+at_end {ts} {old} {a} {b} {c} eq h = subst (λ (es : List Expr). Read ts old es a b c) (sym eq) h
+
+-- ---- Lists of expressions
+
+last_ok : {ts : Toks} {old mid : List Expr} {close : Word} {a m x : ℕ} → Out ts old mid 1 a (x, m)
+    → is_op ts m close ≡ true → Outs ts old mid close a ([ x ], m + 1)
+last_ok {ts} {close} {a} {m} {x} h op =
+    let lt = op_in ts m close op in (omega (h.0, lt), omega lt, h.2, p_last close a m x h.3 op)
+
+more_ok : {ts : Toks} {old mid new : List Expr} {close : Word} {a m b x : ℕ} (xs : List ℕ) → 0 < length xs
+    → Out ts old mid 1 a (x, m) → is_op ts m [ 44 ] ≡ true → Outs ts mid new close (m + 1) (xs, b)
+    → Outs ts old new close a (x ∷ xs, b)
+more_ok [] some h op t = absurd omega
+more_ok {ts} {old} {mid} {new} {close} {a} {m} {b} {x} (y ∷ ys) some h op t =
+    (omega (h.0, t.0), t.1, chain {a = old} {b = mid} {c = new} h.2 t.2,
+     p_more close a m b x y ys (carry {old = mid} {new = new} t.2 h.3) op t.3)
+
+pub parse_list-returns-then-tok_is_op {𝓁} : needs.parse_list-returns-then-tok_is_op-goal {𝓁}
+parse_list-returns-then-tok_is_op p xs b eq =
+    let r = p.in_ok-x.field-0 in
+    let h = p.parse_expr-x.ensures.value r.0 r.1 p.in_ok-x.is in
+    let op : is_op p.args.toks.now r.1 p.args.close.now ≡ true = grind only (p.tok_is_op.ensures.value, p.if-tok_is_op.is) in
+    let same : Some ([ r.0 ], r.1 + 1) ≡ Some (xs, b) = grind (p.push.ensures.value, p.new-xs.ensures.value, eq) in
+    at_end p.end-arena (give (Outs p.args.toks.now p.args.arena.old p.borrow-parse_expr.new p.args.close.now p.args.a) same (last_ok h op))
+
+pub parse_list-returns {𝓁} : needs.parse_list-returns-goal {𝓁}
+parse_list-returns p xs b eq =
+    let r = p.in_ok-x.field-0 in
+    let t = p.in_ok-xs.field-0 in
+    let h = p.parse_expr-x.ensures.value r.0 r.1 p.in_ok-x.is in
+    let rest = p.parse_list-xs.ensures.value t.0 t.1 p.in_ok-xs.is in
+    let some = p.parse_list-xs.ensures.some t.0 t.1 p.in_ok-xs.is in
+    let op : is_op p.args.toks.now r.1 [ 44 ] ≡ true = grind only (p.tok_is_op-2.ensures.value, p.if-not-tok_is_op.is) in
+    let same : Some (r.0 ∷ t.0, t.1) ≡ Some (xs, b) = grind (p.insert.ensures.value, eq) in
+    give (Outs p.args.toks.now p.args.arena.old p.args.arena.new p.args.close.now p.args.a) same (more_ok t.0 some h op rest)
+
+pub parse_args-returns-then-tok_is_op {𝓁} : needs.parse_args-returns-then-tok_is_op-goal {𝓁}
+parse_args-returns-then-tok_is_op p xs b eq =
+    let op : is_op p.args.toks.now p.args.a p.args.close.now ≡ true = grind only (p.tok_is_op.ensures.value, p.if-tok_is_op.is) in
+    let lt = op_in p.args.toks.now p.args.a p.args.close.now op in
+    let same : Some ([], p.args.a + 1) ≡ Some (xs, b) = grind (p.new.ensures.value, eq) in
+    give (Outs p.args.toks.now p.args.arena.old p.args.arena.new p.args.close.now p.args.a) same
+        (omega, omega lt, same_arena p.end-arena, p_none p.args.close.now p.args.a op)
+
+-- ---- Operands
+
+pub parse_interval-returns {𝓁} : needs.parse_interval-returns-goal {𝓁}
+parse_interval-returns p r b eq =
+    let ts = p.args.toks.now in
+    let lo = p.in_ok-lo.field-0 in let mid = p.in_ok-mid.field-0 in let hi = p.in_ok-hi.field-0 in
+    let h1 = p.parse_expr-lo.ensures.value lo.0 lo.1 p.in_ok-lo.is in
+    let h2 = p.parse_expr-mid.ensures.value mid.0 mid.1 p.in_ok-mid.is in
+    let h3 = p.parse_expr-hi.ensures.value hi.0 hi.1 p.in_ok-hi.is in
+    let c1 : comparison ts lo.1 ≡ true = elim p.after-if-tok_is_op-3.branch [
+          | inl w ↦ grind only (w.if-tok_is_op.is, p.tok_is_op.ensures.value)
+          | inr w ↦ grind (w.if-tok_is_op-else-tok_is_op.is, w.tok_is_op-else-tok_is_op.ensures.value)
+          ] in
+    let c2 : comparison ts mid.1 ≡ true = elim p.after-if-tok_is_op-6.branch [
+          | inl w ↦ grind only (w.if-tok_is_op-2.is, p.tok_is_op-2.ensures.value)
+          | inr w ↦ grind (w.if-tok_is_op-else-tok_is_op-2.is, w.tok_is_op-else-tok_is_op-2.ensures.value)
+          ] in
+    let close : is_op ts hi.1 [ 125 ] ≡ true = grind only (p.tok_is_op-3.ensures.value, p.if-not-tok_is_op.is) in
+    let lt = op_in ts hi.1 [ 125 ] close in
+    let x = p.in_ok-x.field-0 in let y = p.in_ok-y.field-0 in let z = p.in_ok-r.field-0 in
+    let nx : Expr = (6, lo.0, mid.0, name_at ts lo.1, []) in
+    let ny : Expr = (6, mid.0, hi.0, name_at ts mid.1, []) in
+    let nz : Expr = (6, x, y, [ 65, 78, 68 ], []) in
+    let a1 = p.borrow-parse_expr.new in let a2 = p.borrow-parse_expr-2.new in let a3 = p.borrow-parse_expr-3.new in
+    let a4 = p.borrow-push_expr.new in let a5 = p.borrow-push_expr-2.new in let a6 = p.args.arena.new in
+    let px : Push a3 a4 nx x = grind (p.push_expr-x.ensures.value x p.in_ok-x.is, p.name_at.ensures.value, p.new.ensures.value) in
+    let py : Push a4 a5 ny y = grind (p.push_expr-y.ensures.value y p.in_ok-y.is, p.name_at-2.ensures.value, p.new-2.ensures.value) in
+    let pz : Push a5 a6 nz z = grind (p.push_expr-r.ensures.value z p.in_ok-r.is, p.copy_bytes.ensures.value, p.new-3.ensures.value) in
+    let g4 = one_more {a = a3} {b = a4} {x = nx} px in
+    let g5 = one_more {a = a4} {b = a5} {x = ny} py in
+    let g6 = one_more {a = a5} {b = a6} {x = nz} pz in
+    let g46 = chain {a = a4} {b = a5} {c = a6} g5 g6 in
+    let g36 = chain {a = a3} {b = a4} {c = a6} g4 g46 in
+    let g26 = chain {a = a2} {b = a3} {c = a6} h3.2 g36 in
+    let g16 = chain {a = a1} {b = a2} {c = a6} h2.2 g26 in
+    give (Out ts p.args.arena.old a6 6 p.args.a) eq
+      (omega (h1.0, h2.0, h3.0), omega lt, chain {a = p.args.arena.old} {b = a1} {c = a6} h1.2 g16,
+       p_interval p.args.a lo.1 mid.1 hi.1 lo.0 mid.0 hi.0 x y z p.requires
+         (carry {old = a1} {new = a6} g16 h1.3) c1 (carry {old = a2} {new = a6} g26 h2.3) c2 (carry {old = a3} {new = a6} g36 h3.3) close
+         (kept g46 (made {xs = a3} {ys = a4} {x = nx} px)) (kept g6 (made {xs = a4} {ys = a5} {x = ny} py))
+         (made {xs = a5} {ys = a6} {x = nz} pz))
+
+pub parse_query-returns {𝓁} : needs.parse_query-returns-goal {𝓁}
+parse_query-returns p r b eq =
+    let ts = p.args.toks.now in let a = p.args.a in
+    let s = p.in_ok-seq.field-0 in let c = p.in_ok-pred.field-0 in let z = p.in_ok-r.field-0 in
+    let h1 = p.parse_expr-seq.ensures.value s.0 s.1 p.in_ok-seq.is in
+    let h2 = p.parse_expr-pred.ensures.value c.0 c.1 p.in_ok-pred.is in
+    let var : is_kind ts (a + 2) 1 ≡ true = grind only (p.is_ident.ensures.value, p.if-not-is_ident.is) in
+    let from_ : is_op ts (a + 3) [ 60, 42 ] ≡ true = grind only (p.tok_is_op.ensures.value, p.if-not-tok_is_op.is) in
+    let bar : is_op ts s.1 [ 124 ] ≡ true = grind only (p.tok_is_op-2.ensures.value, p.if-not-tok_is_op-2.is) in
+    let close : is_op ts c.1 [ 41 ] ≡ true = grind only (p.tok_is_op-3.ensures.value, p.if-not-tok_is_op-3.is) in
+    let lt = op_in ts c.1 [ 41 ] close in
+    let e : Expr = (12, s.0, c.0, name_at ts (a + 2), []) in
+    let a1 = p.borrow-parse_expr.new in let a2 = p.borrow-parse_expr-2.new in
+    let push : Push a2 p.args.arena.new e z =
+          grind (p.push_expr-r.ensures.value z p.in_ok-r.is, p.name_at.ensures.value, p.new.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 a) eq
+      (node {mid = a2} e (omega (h1.0, h2.0)) (omega lt) (chain {a = p.args.arena.old} {b = a1} {c = a2} h1.2 h2.2) push
+        (λ g at. p_query a s.1 c.1 s.0 c.0 z p.requires.0 p.requires.1 var from_
+          (carry {old = a1} {new = p.args.arena.new} (chain {a = a1} {b = a2} {c = p.args.arena.new} h2.2 g) h1.3) bar
+          (carry {old = a2} {new = p.args.arena.new} g h2.3) close at))
+
+pub parse_primary-returns-then-tok_is_op {𝓁} : needs.parse_primary-returns-then-tok_is_op-goal {𝓁}
+parse_primary-returns-then-tok_is_op p r b eq =
+    let ts = p.args.toks.now in
+    let x = p.in_ok-r.field-0 in
+    let h = p.parse_expr-r.ensures.value x.0 x.1 p.in_ok-r.is in
+    let op : is_op ts p.args.a [ 40 ] ≡ true = grind only (p.tok_is_op.ensures.value, p.if-tok_is_op.is) in
+    let close : is_op ts x.1 [ 41 ] ≡ true = grind only (p.tok_is_op-then-tok_is_op.ensures.value, p.if-not-tok_is_op.is) in
+    let lt = op_in ts x.1 [ 41 ] close in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (omega h.0, omega lt, h.2, p_group p.args.a x.1 x.0 op h.3 close)
+
+pub parse_primary-returns-then-tok_is_op-2 {𝓁} : needs.parse_primary-returns-then-tok_is_op-2-goal {𝓁}
+parse_primary-returns-then-tok_is_op-2 p r b eq =
+    let ts = p.args.toks.now in
+    let x = p.in_ok-items.field-0 in let z = p.in_ok-r-2.field-0 in
+    let h = p.parse_args-items.ensures.value x.0 x.1 p.in_ok-items.is in
+    let op : is_op ts p.args.a [ 91 ] ≡ true = grind only (p.tok_is_op-2.ensures.value, p.if-tok_is_op-2.is) in
+    let e : Expr = (11, 0, 0, [], x.0) in
+    let push : Push p.borrow-parse_args.new p.args.arena.new e z =
+          grind (p.push_expr-r.ensures.value z p.in_ok-r-2.is, p.new.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (node {mid = p.borrow-parse_args.new} e (omega h.0) h.1 h.2 push
+        (λ g at. p_list p.args.a x.1 z x.0 op (carry {old = p.borrow-parse_args.new} {new = p.args.arena.new} g h.3) at))
+
+pub parse_primary-returns-then-is_sign {𝓁} : needs.parse_primary-returns-then-is_sign-goal {𝓁}
+parse_primary-returns-then-is_sign p r b eq =
+    let ts = p.args.toks.now in
+    let x = p.in_ok-x.field-0 in let z = p.in_ok-r-3.field-0 in
+    let mid = p.borrow-parse_expr-then-is_sign.new in
+    let h = p.parse_expr-x.ensures.value x.0 x.1 p.in_ok-x.is in
+    let op : prefix_op ts p.args.a ≡ true = grind only (p.is_sign.ensures.value, p.if-is_sign.is) in
+    let e : Expr = (5, x.0, 0, name_at ts p.args.a, []) in
+    let push : Push mid p.args.arena.new e z =
+          grind (p.push_expr-r-then-is_sign.ensures.value z p.in_ok-r-3.is, p.name_at.ensures.value, p.new-then-is_sign.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (node {mid = mid} e (omega h.0) h.1 h.2 push
+        (λ g at. p_prefix p.args.a x.1 x.0 z op (carry {old = mid} {new = p.args.arena.new} g h.3) at))
+
+one : {ts : Toks} {old new : List Expr} {a r : ℕ} (e : Expr) → a < length ts → Push old new e r
+    → (get_elem? new r ≡ Some e → Parsed ts new (inl (6, a, a + 1, r))) → Out ts old new 6 a (r, a + 1)
+one {old} e lt h ok = node {mid = old} e omega (omega lt) (same_arena refl) h (λ g at. ok at)
+
+pub parse_primary-returns-then-tok_is_op-4 {𝓁} : needs.parse_primary-returns-then-tok_is_op-4-goal {𝓁}
+parse_primary-returns-then-tok_is_op-4 p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r-4.field-0 in
+    let op : is_op ts p.args.a [ 63 ] ≡ true = grind only (p.tok_is_op-4.ensures.value, p.if-tok_is_op-4.is) in
+    let e : Expr = (4, 0, 0, [], []) in
+    let push : Push p.args.arena.old p.args.arena.new e z =
+          grind (p.push_expr-r-then-tok_is_op.ensures.value z p.in_ok-r-4.is, p.new-then-tok_is_op.ensures.value, p.new-then-tok_is_op-2.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (one e (op_in ts p.args.a [ 63 ] op) push (λ at. p_indeterminate p.args.a z op at))
+
+pub parse_primary-returns-then-k-eq3 {𝓁} : needs.parse_primary-returns-then-k-eq3-goal {𝓁}
+parse_primary-returns-then-k-eq3 p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r-5.field-0 in let t = p.element-toks.value in
+    let is : tok ts p.args.a ≡ t = grind only p.element-toks.is in
+    let which : (t.0 ≡ 2) ⊎ (t.0 ≡ 3) = elim p.after-if-k-eq2-2.branch [ inl w ↦ inl w.if-k-eq2.is | inr w ↦ inr w.if-k-eq3.is ] in
+    let lt : p.args.a < length ts = omega (p.if-a-len.is, p.len.ensures.value) in
+    let kind : is_kind ts p.args.a t.0 ≡ true = grind (lt, is) in
+    let e : Expr = (t.0, 0, 0, (tok ts p.args.a).1, []) in
+    let push : Push p.args.arena.old p.args.arena.new e z =
+          grind (p.push_expr-r-then-k-eq3.ensures.value z p.in_ok-r-5.is, p.deref.ensures.value, p.copy_bytes.ensures.value,
+              p.new-then-k-eq3.ensures.value, is) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (one e lt push (λ at. p_literal p.args.a t.0 z kind which at))
+
+pub parse_primary-returns-then-tok_is_op-5 {𝓁} : needs.parse_primary-returns-then-tok_is_op-5-goal {𝓁}
+parse_primary-returns-then-tok_is_op-5 p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r-6.field-0 in let x = p.in_ok-args.field-0 in
+    let mid = p.borrow-parse_args-then-tok_is_op.new in
+    let h = p.parse_args-args.ensures.value x.0 x.1 p.in_ok-args.is in
+    let lt : p.args.a < length ts = omega (p.if-a-len.is, p.len.ensures.value) in
+    let kind : is_kind ts p.args.a 1 ≡ true = grind (lt, p.element-toks.is, p.if-k-ne1.is) in
+    let other : is_kw ts p.args.a query_word ≡ false = grind only (p.tok_is_kw.ensures.value, p.if-tok_is_kw.is) in
+    let op : is_op ts (p.args.a + 1) [ 40 ] ≡ true = grind only (p.tok_is_op-5.ensures.value, p.if-tok_is_op-5.is) in
+    let e : Expr = (10, 0, 0, name_at ts p.args.a, x.0) in
+    let push : Push mid p.args.arena.new e z =
+          grind (p.push_expr-r-then-tok_is_op-2.ensures.value z p.in_ok-r-6.is, p.name_at-then-tok_is_op.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (node {mid = mid} e (omega h.0) h.1 h.2 push
+        (λ g at. p_call p.args.a x.1 z x.0 kind other op (carry {old = mid} {new = p.args.arena.new} g h.3) at))
+
+pub parse_primary-returns {𝓁} : needs.parse_primary-returns-goal {𝓁}
+parse_primary-returns p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r-7.field-0 in
+    let lt : p.args.a < length ts = omega (p.if-a-len.is, p.len.ensures.value) in
+    let kind : is_kind ts p.args.a 1 ≡ true = grind (lt, p.element-toks.is, p.if-k-ne1.is) in
+    let bare : is_op ts (p.args.a + 1) [ 40 ] ≡ false = grind only (p.tok_is_op-5.ensures.value, p.if-tok_is_op-5.is) in
+    let e : Expr = (1, 0, 0, name_at ts p.args.a, []) in
+    let push : Push p.args.arena.old p.args.arena.new e z =
+          grind (p.push_expr-r-2.ensures.value z p.in_ok-r-7.is, p.name_at-2.ensures.value, p.new-2.ensures.value) in
+    give (Out ts p.args.arena.old p.args.arena.new 6 p.args.a) eq
+      (one e lt push (λ at. p_name p.args.a z kind bare at))
+
+-- ---- What follows an operand
+
+abbrev After : Toks → List Expr → List Expr → ℕ → ℕ → ℕ × ℕ → Type 0
+After ts old new a m q = Read ts old new m q.1 (inl (6, a, q.1, q.0))
+
+pub parse_postfix-returns-then-tok_is_op {𝓁} : needs.parse_postfix-returns-then-tok_is_op-goal {𝓁}
+parse_postfix-returns-then-tok_is_op p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r.field-0 in let m = p.args.m in
+    let old = p.args.arena.old in let new = p.args.arena.new in
+    let name : is_kind ts (m + 1) 1 ≡ true = grind only (p.is_ident.ensures.value, p.if-not-is_ident.is) in
+    let lt = kind_in ts (m + 1) 1 name in
+    elim p.if-tok_is_op-then-tok_is_op.branch [
+      | inl w ↦
+          let dot : is_op ts m [ 46 ] ≡ true = grind only (w.if-tok_is_op-then-tok_is_op.is, p.tok_is_op-then-tok_is_op.ensures.value) in
+          let e : Expr = (7, p.args.x, 0, name_at ts (m + 1), []) in
+          let push : Push old new e z = grind (p.push_expr-r.ensures.value z p.in_ok-r.is, w.kind-is, p.name_at.ensures.value, p.new.ensures.value) in
+          give (After ts old new p.args.a m) eq
+            (node {mid = old} e omega (omega lt) (same_arena refl) push
+              (λ g at. p_field p.args.a m p.args.x z (carry {old = old} {new = new} g p.requires.before) dot name at))
+      | inr w ↦
+          let slash : is_op ts m [ 92 ] ≡ true = elim p.after-if-tok_is_op-2.branch [
+                | inl v ↦ absurd (grind only (v.if-tok_is_op.is, p.tok_is_op.ensures.value, w.if-tok_is_op-then-tok_is_op.is, p.tok_is_op-then-tok_is_op.ensures.value))
+                | inr v ↦ grind only (v.if-tok_is_op-else-tok_is_op.is, v.tok_is_op-else-tok_is_op.ensures.value)
+                ] in
+          let e : Expr = (8, p.args.x, 0, name_at ts (m + 1), []) in
+          let push : Push old new e z = grind (p.push_expr-r.ensures.value z p.in_ok-r.is, w.kind-is, p.name_at.ensures.value, p.new.ensures.value) in
+          give (After ts old new p.args.a m) eq
+            (node {mid = old} e omega (omega lt) (same_arena refl) push
+              (λ g at. p_cast p.args.a m p.args.x z (carry {old = old} {new = new} g p.requires.before) slash name at))
+      ]
+
+pub parse_postfix-returns {𝓁} : needs.parse_postfix-returns-goal {𝓁}
+parse_postfix-returns p r b eq =
+    let ts = p.args.toks.now in let z = p.in_ok-r-2.field-0 in let m = p.args.m in let i = p.in_ok-i.field-0 in
+    let old = p.args.arena.old in let mid = p.borrow-parse_expr.new in let new = p.args.arena.new in
+    let h = p.parse_expr-i.ensures.value i.0 i.1 p.in_ok-i.is in
+    let op : is_op ts m [ 91 ] ≡ true = grind only (p.tok_is_op-2.ensures.value, p.if-not-tok_is_op.is) in
+    let close : is_op ts i.1 [ 93 ] ≡ true = grind only (p.tok_is_op-3.ensures.value, p.if-not-tok_is_op-2.is) in
+    let lt = op_in ts i.1 [ 93 ] close in
+    let e : Expr = (9, p.args.x, i.0, [], []) in
+    let push : Push mid new e z = grind (p.push_expr-r-2.ensures.value z p.in_ok-r-2.is, p.new-2.ensures.value, p.new-3.ensures.value) in
+    give (After ts old new p.args.a m) eq
+      (node {mid = mid} e (omega h.0) (omega lt) h.2 push
+        (λ g at. p_index p.args.a m i.1 p.args.x i.0 z
+          (carry {old = old} {new = new} (chain {a = old} {b = mid} {c = new} h.2 g) p.requires.before) op
+          (carry {old = mid} {new = new} g h.3) close at))
+
+pub parse_operand-loop-toks-init {𝓁} : needs.parse_operand-loop-toks-init-goal {𝓁}
+parse_operand-loop-toks-init p =
+    let x = p.in_ok-x.field-0 in p.parse_primary-x.ensures.value x.0 x.1 p.in_ok-x.is
+
+pub parse_operand-loop-toks-preserved {𝓁} : needs.parse_operand-loop-toks-preserved-goal {𝓁}
+parse_operand-loop-toks-preserved p =
+    let r = p.in_ok-r.field-0 in
+    let h = p.parse_postfix-r.ensures.value r.0 r.1 p.in_ok-r.is in
+    let was = p.loop-toks.invariant in
+    (omega (h.0, was.0), h.1, chain {a = p.args.arena.old} {b = p.loop-toks.arena} {c = p.borrow-parse_postfix.new} was.2 h.2, h.3)
+
+pub parse_operand-returns {𝓁} : needs.parse_operand-returns-goal {𝓁}
+parse_operand-returns p r b eq =
+    let was = p.loop-toks.invariant in
+    let done : postfix p.args.toks.now p.loop-toks.m ≡ false = grind only (p.postfix.ensures.value, p.loop-toks-test.is) in
+    at_end p.end-arena (give (Out p.args.toks.now p.args.arena.old p.loop-toks.arena 5 p.args.a) eq
+      (was.0, was.1, was.2, p_operand 5 p.args.a p.loop-toks.m p.loop-toks.x omega was.3 done))
+
+-- ---- Infix operators
+
+loose : (ts : Toks) (i : ℕ) → ¬ (5 ≤ binds ts i)
+loose ts i h = grind h
+
+lower : {ts : Toks} {es : List Expr} {min a b r : ℕ} → min ≤ 5 → Parsed ts es (inl (5, a, b, r)) → Parsed ts es (inl (min, a, b, r))
+lower {ts} {es} {min} {a} {b} {r} le h = go h refl
+  where
+    go : {c : Claim} → Parsed ts es c → c ≡ inl (5, a, b, r) → Parsed ts es (inl (min, a, b, r))
+    go (p_operand k x y z small inner non) eq =
+        let same : (x, y, z) ≡ (a, b, r) = grind only eq in
+        subst (λ (q : ℕ × ℕ × ℕ). Parsed ts es (inl (min, q.0, q.1, q.2))) same (p_operand min x y z le inner non)
+    go (p_infix k x i y l q z left pos small right stop at) eq =
+        let five : k ≡ 5 = grind only eq in absurd (loose ts i (omega (five, small)))
+    go _ eq = absurd (grind only eq)
+
+pub parse_expr-loop-toks-init {𝓁} : needs.parse_expr-loop-toks-init-goal {𝓁}
+parse_expr-loop-toks-init p =
+    let x = p.in_ok-x.field-0 in
+    let h = p.parse_operand-x.ensures.value x.0 x.1 p.in_ok-x.is in
+    (h.0, h.1, h.2, lower p.requires.1 h.3)
+
+pub parse_expr-loop-toks-preserved {𝓁} : needs.parse_expr-loop-toks-preserved-goal {𝓁}
+parse_expr-loop-toks-preserved p =
+    let ts = p.args.toks.now in let m = p.loop-toks.m in let was = p.loop-toks.invariant in
+    let y = p.in_ok-y.field-0 in let z = p.in_ok-x-2.field-0 in
+    let mid = p.borrow-parse_expr.new in let new = p.borrow-push_expr.new in
+    let bp : p.infix_bp-bp.result ≡ binds ts m = p.infix_bp-bp.ensures.value in
+    let le : p.args.min ≤ binds ts m = grind only (p.infix_bp.ensures.value, p.loop-toks-test.is) in
+    let h : Read ts p.loop-toks.arena mid (m + 1) y.1 (inl (binds ts m + 1, m + 1, y.1, y.0)) =
+          subst (λ (n : ℕ). Read ts p.loop-toks.arena mid (m + 1) y.1 (inl (n + 1, m + 1, y.1, y.0))) bp
+            (p.parse_expr-y.ensures.value y.0 y.1 p.in_ok-y.is) in
+    let stop : binds ts y.1 ≤ binds ts m =
+          let far = p.parse_expr-y.ensures.maximal y.0 y.1 p.in_ok-y.is in grind (far, bp) in
+    let e : Expr = (6, p.loop-toks.x, y.0, name_at ts m, []) in
+    let push : Push mid new e z = grind (p.push_expr-x.ensures.value z p.in_ok-x-2.is, p.name_at.ensures.value, p.new.ensures.value) in
+    let g = chain {a = p.args.arena.old} {b = p.loop-toks.arena} {c = mid} was.2 h.2 in
+    node {mid = mid} e (omega (was.0, h.0)) h.1 g push
+      (λ g at. p_infix p.args.min p.args.a m y.1 p.loop-toks.x y.0 z
+        (carry {old = p.loop-toks.arena} {new = new} (chain {a = p.loop-toks.arena} {b = mid} {c = new} h.2 g) was.3)
+        (omega (p.requires.0, le)) le (carry {old = mid} {new = new} g h.3) stop at)
+
+pub parse_expr-returns {𝓁} : needs.parse_expr-returns-goal {𝓁}
+parse_expr-returns p r b eq =
+    at_end p.end-arena (give (Out p.args.toks.now p.args.arena.old p.loop-toks.arena p.args.min p.args.a) eq p.loop-toks.invariant)

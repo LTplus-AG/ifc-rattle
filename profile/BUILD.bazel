@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "profile",
+    visibility = ["//visibility:public"],
+    deps = ["//kinds", "//fields", "//envelope", "//scanner", "//values", "@rattle//library/std"],
+)

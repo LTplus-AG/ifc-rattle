@@ -1,0 +1,88 @@
+//! Exact local squared distances, scaled by 10^12. No binary floating point.
+#![targets("x86_64-linux")]
+#![total]
+use dimensions::Node;
+use parser::Row;
+use metric::XYZ;
+
+pub type Answer = (usize, usize, usize, u64);
+
+fn token(bytes: &[u8], base: usize, span: (usize, usize)) -> Option<u32>
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Token bytes.now base span v }
+{
+    if span.0 >= span.1 || base > bytes.len() || span.1 > bytes.len() - base {
+        return None;
+    }
+    fixed::parse(bytes.split_at(base + span.1).0.split_at(base + span.0).1)
+}
+
+fn position(bytes: &[u8], base: usize, spans: &[(usize, usize)]) -> Option<XYZ>
+    ensures sound { (v : specs.XYZ) → result ≡ Some v → specs.Position bytes.now base spans.now v }
+{
+    if spans.len() < 2 || spans.len() > 3 {
+        return None;
+    }
+    let x = token(bytes, base, spans[0])?;
+    let y = token(bytes, base, spans[1])?;
+    if spans.len() == 2 {
+        return Some((x, y, 1000000000));
+    }
+    let z = token(bytes, base, spans[2])?;
+    Some((x, y, z))
+}
+
+fn vertex(bytes: &[u8], rows: &[Row], nodes: &[Node], id: u32) -> Option<(usize, XYZ, usize)>
+    ensures sound {
+        (i : ℕ) (xyz : specs.XYZ) (dim : ℕ) → result ≡ Some (i, xyz, dim) →
+            specs.Vertex bytes.now rows.now nodes.now id i xyz dim
+    }
+{
+    let i = lookup::find(nodes, id)?;
+    if i >= nodes.len() || i >= rows.len() || nodes[i].1 != 1 || rows[i].0 != id {
+        return None;
+    }
+    let xyz = position(bytes, rows[i].2, &nodes[i].2)?;
+    Some((i, xyz, nodes[i].2.len()))
+}
+
+pub fn edge(nodes: &[Node], id: u32, index: usize) -> Option<(usize, u32, u32)>
+    ensures sound { (i a b : ℕ) → result ≡ Some (i, a, b) → specs.Edge nodes.now id index i a b }
+{
+    let i = lookup::find(nodes, id)?;
+    if i >= nodes.len() || nodes[i].1 != 2 {
+        return None;
+    }
+    let refs = &nodes[i].3;
+    if index >= refs.len() || index + 1 >= refs.len() {
+        return None;
+    }
+    Some((i, refs[index], refs[index + 1]))
+}
+
+/// Query an already loaded graph. The three indexes identify the exact
+/// source rows of the polyline and the two vertices, in reference order.
+pub fn measure(bytes: &[u8], rows: &[Row], nodes: &[Node], id: u32, index: usize) -> Option<Answer>
+    ensures sound { (out : specs.Answer) → result ≡ Some out → specs.Segment bytes.now rows.now nodes.now id index out }
+{
+    let (line, a, b) = edge(nodes, id, index)?;
+    let (left, x, dim) = vertex(bytes, rows, nodes, a)?;
+    let (right, y, other) = vertex(bytes, rows, nodes, b)?;
+    if dim != other {
+        return None;
+    }
+    let squared = metric::squared(x, y)?;
+    Some((line, left, right, squared))
+}
+
+/// A successful answer is justified by the same bytes that produced the
+/// graph. Refuse unsupported numeric encodings instead of approximating.
+pub fn query(bytes: &[u8], id: u32, index: usize) -> Option<(Vec<Row>, Vec<Node>, Answer)>
+    ensures sound {
+        (rs : List specs.Row) (ns : List specs.Node) (out : specs.Answer) →
+            result ≡ Some (rs, ns, out) → specs.Model bytes.now rs ns × specs.Segment bytes.now rs ns id index out
+    }
+{
+    let (rows, nodes) = model::load(bytes)?;
+    let answer = measure(bytes, &rows, &nodes, id, index)?;
+    Some((rows, nodes, answer))
+}

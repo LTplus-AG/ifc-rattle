@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use List, ℤ, ℕ, pos, Some, length, ◌<◌, ◌-ℤ◌, ◌≤ℤ◌, ◌+◌, ◌≡◌
+from native.List use get_elem?
+pub from Rattle.compose.specs use Vector, Matrix, apply, product, image, dot
+
+abbrev pub Fits : ℤ → Type 0
+Fits x = (pos 0 -ℤ pos 9223372036854775808 ≤ℤ x) × (x ≤ℤ pos 9223372036854775807)
+
+abbrev pub FitsRow : Vector → Type 0
+FitsRow r = Fits r.0 × Fits r.1 × Fits r.2 × Fits r.3
+
+abbrev pub FitsMatrix : Matrix → Type 0
+FitsMatrix m = FitsRow m.0 × FitsRow m.1 × FitsRow m.2
+
+abbrev pub identity : Matrix
+identity = ((pos 1, pos 0, pos 0, pos 0),
+            (pos 0, pos 1, pos 0, pos 0),
+            (pos 0, pos 0, pos 1, pos 0))
+
+abbrev pub multiply : Matrix → Matrix → Matrix
+multiply f m = product f.0 f.1 f.2 m.0 m.1 m.2 (pos 1)
+
+-- The accumulator is narrowed only if there is another frame to apply.
+pub data Fold (steps : List Matrix) : ℕ → Matrix → Type 0 where
+  empty : Fold steps 0 identity
+  add : (i : ℕ) (m f : Matrix) → Fold steps i m → get_elem? steps i ≡ Some f
+      → FitsMatrix m → Fold steps (i + 1) (multiply f m)
+
+abbrev pub Triple : Type 0
+Triple = ℤ × ℤ × ℤ
+
+abbrev pub carry : Triple → ℤ → Vector
+carry q w = (q.0, q.1, q.2, w)
+
+-- A second semantics acts directly on a point, without any matrix products.
+pub data Action (steps : List Matrix) (p : Vector) : ℕ → Triple → Type 0 where
+  start : Action steps p 0 (p.0, p.1, p.2)
+  move : (i : ℕ) (q : Triple) (f : Matrix) → Action steps p i q
+      → get_elem? steps i ≡ Some f → Action steps p (i + 1) (apply f (carry q p.3))
+
+abbrev pub Acts : List Matrix → ℕ → Matrix → Type 0
+Acts steps n m = (p : Vector) → Action steps p n (apply m p)
+
+-- A refusal identifies the first nonrepresentable proper prefix.
+abbrev pub Overflow : List Matrix → Type 0
+Overflow steps = (i : ℕ) × (m : Matrix) × (i < length steps) × Fold steps i m × ¬ FitsMatrix m

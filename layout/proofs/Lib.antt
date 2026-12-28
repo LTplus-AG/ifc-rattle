@@ -1,0 +1,136 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.layout.crate.needs as needs
+from RattleGenerated.Prelude use ℕ, List, Some, length, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl
+from Rattle.layout.specs use Prefix, First, Layout, Scan, Line, Verdict, Rows
+from Rattle.layout.specs.Rows use empty, emit
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- A discrepancy cannot lie strictly inside any matching prefix.
+earliest : {slots args : List ℕ} {i j : ℕ}
+    → First slots args i → Prefix slots args j → i < j → ⊥
+earliest {i = i} bad prefix lt =
+    elim bad.1 [
+      | inl missing ↦ omega
+      | inr other ↦ elim other [
+          | inl extra ↦ omega
+          | inr wrong ↦ wrong.2 (prefix.2 i lt)
+        ]
+    ]
+
+first_unique : {slots args : List ℕ} {i j : ℕ}
+    → First slots args i → First slots args j → i ≡ j
+first_unique {i = i} {j = j} a b =
+    let cases : (i < j) ⊎ (i ≡ j) ⊎ (j < i) = omega in
+    elim cases [
+      | inl less ↦ absurd (earliest a b.0 less)
+      | inr rest ↦ elim rest [
+          | inl same ↦ same
+          | inr more ↦ absurd (earliest b a.0 more)
+        ]
+    ]
+
+disjoint : {slots args : List ℕ} {i : ℕ} → First slots args i → Layout slots args → ⊥
+disjoint {i = i} bad good =
+    elim bad.1 [
+      | inl missing ↦ omega
+      | inr other ↦ elim other [
+          | inl extra ↦ omega
+          | inr wrong ↦ wrong.2 (good.1 i wrong.0)
+        ]
+    ]
+
+-- The first delimiter or the exclusive end is uniquely determined.
+scan_le : {bs : List ℕ} {s z b i j : ℕ} → Scan bs s z b i → Scan bs s z b j → i ≤ j
+scan_le {i = i} {j = j} x y =
+    let cases : (i ≤ j) ⊎ (j < i) = omega in
+    elim cases [
+      | inl le ↦ le
+      | inr lt ↦ elim y.3 [
+          | inl eof ↦ absurd omega
+          | inr hit ↦ absurd (x.2 j y.0 lt hit.1)
+        ]
+    ]
+
+scan_unique : {bs : List ℕ} {s z b i j : ℕ} → Scan bs s z b i → Scan bs s z b j → i ≡ j
+scan_unique x y = omega (scan_le x y, scan_le y x)
+
+verdict_unique : {slots args : List ℕ} {a b : ℕ} → Verdict slots args a → Verdict slots args b → a ≡ b
+verdict_unique (inl x) (inl y) = grind
+verdict_unique (inl x) (inr y) = absurd (y.1 x.1)
+verdict_unique (inr x) (inl y) = absurd (x.1 y.1)
+verdict_unique (inr x) (inr y) = grind
+
+line_unique : {bs : List ℕ} {s e a b : ℕ} → Line bs s e a → Line bs s e b → a ≡ b
+line_unique (inl x) (inl y) = grind
+line_unique (inl x) (inr y) = absurd omega
+line_unique (inr x) (inl y) = absurd omega
+line_unique {b = b} (inr x) (inr y) =
+    let eq = scan_unique x.2 y.2 in
+    elim x.3 [
+      | inl absent ↦ grind eq
+      | inr hit ↦ elim y.3 [
+          | inl absent ↦ absurd omega
+          | inr other ↦ verdict_unique {b = b} hit.1 (grind eq)
+        ]
+    ]
+
+-- Before EOF, any nonempty row prefix ends immediately after LF.
+-- A second parse cannot put a row boundary inside this row.
+boundary : {bs out : List ℕ} {s e t : ℕ} → Rows bs t out → Scan bs s (length bs) 10 e
+    → t < length bs → s < t → t ≤ e → ⊥
+boundary empty scan hi lt le = omega
+boundary (emit _ end _ _ _ _ _ prev _ stop) scan hi lt le =
+    scan.2 end (grind stop) (grind stop) (grind (prev.3, stop))
+
+rows_unique : {bs a b : List ℕ} {i j : ℕ} → Rows bs i a → Rows bs j b → i ≡ j → a ≡ b
+rows_unique empty empty eq = refl
+rows_unique empty (emit _ _ _ _ _ _ bound scan _ post) eq = absurd grind
+rows_unique (emit _ _ _ _ _ _ bound scan _ post) empty eq = absurd grind
+rows_unique {bs} (emit s e i c a x lo sx lx after) (emit t f j d b y hi sy ly next) eq =
+    let cases : (s < t) ⊎ (s ≡ t) ⊎ (t < s) = omega in
+    elim cases [
+      | inl lt ↦ absurd (boundary y sx hi lt (grind (after, next)))
+      | inr rest ↦ elim rest [
+          | inl same ↦
+              let end = scan_unique {j = f} sx (grind same) in
+              let code = line_unique {b = d} lx (grind (same, end)) in
+              grind only (rows_unique x y same, code)
+          | inr gt ↦ absurd (boundary x sy lo gt (grind (after, next)))
+        ]
+    ]
+
+pub batch-returns-clause-exact {𝓁} : needs.batch-returns-clause-exact-goal {𝓁}
+batch-returns-clause-exact p out candidate = rows_unique p.prove candidate refl
+
+pub first_error-loop-i-preserved {𝓁} : needs.first_error-loop-i-preserved-goal {𝓁}
+first_error-loop-i-preserved p =
+    let a = p.loop-i in
+    (grind, grind, λ j lt.
+        let cases : (j < a.i) ⊎ (j ≡ a.i) = omega in
+        elim cases [
+          | inl prev ↦ a.invariant.2 j prev
+          | inr now ↦
+              (p.element-slots.value, p.element-actual.value, grind, grind, p.accepts.ensures.sound grind)
+        ])
+
+pub seek-loop-i-preserved {𝓁} : needs.seek-loop-i-preserved-goal {𝓁}
+seek-loop-i-preserved p =
+    let a = p.loop-i in
+    (grind, grind, λ j lo hi at.
+        let cases : (j < a.i) ⊎ (j ≡ a.i) = omega in
+        elim cases [
+          | inl prev ↦ a.invariant.2 j lo prev at
+          | inr now ↦ grind
+        ])
+
+pub batch-loop-pos-init {𝓁} : needs.batch-loop-pos-init-goal {𝓁}
+batch-loop-pos-init p = (omega, rw p.new-out.ensures.value empty)
+
+pub batch-loop-pos-preserved {𝓁} : needs.batch-loop-pos-preserved-goal {𝓁}
+batch-loop-pos-preserved p =
+    let a = p.loop-pos in
+    let step = emit a.pos p.seek-end.result p.if-pos-len.pos p.line-code.result a.out
+        a.invariant.1 grind (grind p.seek-end.ensures.value) p.line-code.ensures.value grind in
+    (grind, grind step)

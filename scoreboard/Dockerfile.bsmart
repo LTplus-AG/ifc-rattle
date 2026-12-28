@@ -1,0 +1,16 @@
+# The oracle side of the comparison: ifcopenshell.validate with EXPRESS rules.
+#
+#   docker build -f Dockerfile.bsmart -t bsmart .
+#   docker run --rm -v "$PWD/model.ifc:/model.ifc:ro" bsmart /model.ifc
+#
+# Not built yet: the machine that produced scoreboard-data.json has no container runtime.
+# The versions are the ones of the virtual environment used there.
+FROM python:3.12.14-slim-bookworm
+# ifcopenshell.validate --rules imports _pytest, but ifcopenshell lists pytest only in its "dev" extra.
+RUN pip install --no-cache-dir ifcopenshell==0.9.0.post1 pytest==9.2.0 numpy==2.5.5 shapely==2.2.0 isodate==0.7.2 \
+    python-dateutil==4.0.0 lark==1.3.1 pyparsing==3.3.4 typing-extensions==4.16.0
+WORKDIR /oracle
+COPY ifcopenshell_worker.py .
+RUN useradd --system oracle
+USER oracle
+ENTRYPOINT ["python", "/oracle/ifcopenshell_worker.py"]

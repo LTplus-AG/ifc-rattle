@@ -1,0 +1,18 @@
+% Written by scripts/render_scoreboard_table.py. Do not edit.
+Table~\ref{tab:diff} compares both validators. Across 634 compared open models both validators agree on 620/634 (97.8\%) verdicts without header checks and 2,566,153/2,567,172 (99.96\%) entity WHERE verdicts; 103 crafted fixtures add targeted edge cases. All disagreements are classified in scoreboard/discrepancies.md (Buckets A-D: 2 schema errors, 9 IfcOpenShell bug classes totaling 335 findings, 9 disclosed rattle-ifc limits, and 1 standard ambiguity).
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Head-to-head comparison of rattle-ifc against ifcopenshell.validate 0.9.0.post1 across 634 compared open models (ignoring STEP header checks that rattle-ifc does not run; 20 of 654 open models were excluded by unsupported schemas or the 120 s limit).}
+\label{tab:diff}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Schema & Models & Agree & Diff & Both & Rattle & IfcOS & WHERE & W. diff \\
+\midrule
+IFC2X3 & 81 & 71 & 10 & 4{,}701 & 192 & 2{,}157 & 1{,}290{,}481 & 0 \\
+IFC4 & 455 & 452 & 3 & 24{,}853 & 105 & 1{,}301 & 1{,}212{,}651 & 1{,}013 \\
+IFC4X3 & 98 & 97 & 1 & 90 & 1 & 9 & 64{,}040 & 6 \\
+Total & 634 & 620 & 14 & 29{,}644 & 298 & 3{,}467 & 2{,}567{,}172 & 1{,}019 \\
+\bottomrule
+\end{tabular}
+\end{table}

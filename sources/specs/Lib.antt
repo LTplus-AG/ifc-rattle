@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌<◌, ◌≤◌, ◌-◌, ◌≡◌, ◌⊎◌, Some, take, drop
+from Rattle.scanner.specs use At
+from Rattle.kinds.specs use Exact
+from Rattle.fields.specs use Fields, Spans
+from native.List use get_elem?
+from Rattle.refs.specs use Refs
+from Rattle.parser.specs use Row
+
+abbrev pub Edge : Type 0
+Edge = ℕ × ℕ × List ℕ
+
+abbrev pub Slice : List ℕ → ℕ → ℕ → List ℕ
+Slice bs a b = drop a (take b bs)
+
+abbrev pub IfcProductRepresentation : List ℕ
+IfcProductRepresentation = [ 73, 70, 67, 80, 82, 79, 68, 85, 67, 84, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78 ]
+
+abbrev pub IfcProductDefinitionShape : List ℕ
+IfcProductDefinitionShape = [ 73, 70, 67, 80, 82, 79, 68, 85, 67, 84, 68, 69, 70, 73, 78, 73, 84, 73, 79, 78, 83, 72, 65, 80, 69 ]
+
+abbrev pub IfcMaterialDefinitionRepresentation : List ℕ
+IfcMaterialDefinitionRepresentation = [ 73, 70, 67, 77, 65, 84, 69, 82, 73, 65, 76, 68, 69, 70, 73, 78, 73, 84, 73, 79, 78, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78 ]
+
+abbrev pub IfcShapeModel : List ℕ
+IfcShapeModel = [ 73, 70, 67, 83, 72, 65, 80, 69, 77, 79, 68, 69, 76 ]
+
+abbrev pub IfcShapeRepresentation : List ℕ
+IfcShapeRepresentation = [ 73, 70, 67, 83, 72, 65, 80, 69, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78 ]
+
+abbrev pub IfcTopologyRepresentation : List ℕ
+IfcTopologyRepresentation = [ 73, 70, 67, 84, 79, 80, 79, 76, 79, 71, 89, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78 ]
+
+abbrev pub IfcRepresentationMap : List ℕ
+IfcRepresentationMap = [ 73, 70, 67, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78, 77, 65, 80 ]
+
+abbrev pub IfcShapeAspect : List ℕ
+IfcShapeAspect = [ 73, 70, 67, 83, 72, 65, 80, 69, 65, 83, 80, 69, 67, 84 ]
+
+abbrev pub Product : List ℕ → Type 0
+Product k = Exact k IfcProductRepresentation ⊎ Exact k IfcProductDefinitionShape ⊎ Exact k IfcMaterialDefinitionRepresentation
+
+abbrev pub Shape : List ℕ → Type 0
+Shape k = Exact k IfcShapeModel ⊎ Exact k IfcShapeRepresentation ⊎ Exact k IfcTopologyRepresentation
+
+abbrev pub Role : List ℕ → ℕ → Type 0
+Role k c = ((c ≡ 1) × Product k)
+    ⊎ ((¬ Product k) × (((c ≡ 2) × Exact k IfcRepresentationMap)
+    ⊎ ((¬ Exact k IfcRepresentationMap) × (((c ≡ 3) × Exact k IfcShapeAspect)
+    ⊎ ((¬ Exact k IfcShapeAspect) × (((c ≡ 4) × Shape k) ⊎ ((c ≡ 0) × (¬ Shape k))))))))
+
+abbrev pub Bare : List ℕ → ℕ → Type 0
+Bare bs i = (i < length bs) × At bs i 35
+
+abbrev pub All : List ℕ → Spans → ℕ → Type 0
+All bs spans n = (i a b : ℕ) → i < n → get_elem? spans i ≡ Some (a, b) → Bare bs a
+
+abbrev pub Valid : List ℕ → ℕ → Type 0
+Valid bs c = ((c ≡ 2) × Bare bs 0)
+    ⊎ ((¬ (c ≡ 2)) × (ss : Spans) × Fields bs ss × (0 < length ss) × All bs ss (length ss))
+
+abbrev pub Slot : List ℕ → ℕ → ℕ → ℕ → Type 0
+Slot bs i a b = (ss : Spans) × Fields bs ss × (i < length ss)
+    × (get_elem? ss i ≡ Some (a, b)) × (a < b) × (b ≤ length bs)
+
+abbrev pub Read : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Read bs c i ids = (a b : ℕ) × Slot bs i a b × Valid (Slice bs a b) c × Refs (Slice bs a b) ids
+
+abbrev pub Links : List ℕ → ℕ → List ℕ → Type 0
+Links bs c ids = ((c ≡ 1) × Read bs c 2 ids)
+    ⊎ ((c ≡ 2) × Read bs c 1 ids)
+    ⊎ ((c ≡ 3) × Read bs c 0 ids)
+    ⊎ ((¬ (c ≡ 1)) × (¬ (c ≡ 2)) × (¬ (c ≡ 3)) × (ids ≡ []))
+
+abbrev pub Event : List ℕ → Row → Edge → Type 0
+Event bs row e = (row.1 < row.2) × (row.2 < row.4) × (row.4 ≤ length bs) × (row.0 ≡ e.0)
+    × Role (Slice bs row.1 row.2) e.1 × Links (Slice bs row.2 (row.4 - 1)) e.1 e.2

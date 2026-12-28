@@ -1,0 +1,22 @@
+//! Instance lookup on a source-ordered slice of typed nodes.
+#![total]
+#![targets("x86_64-linux")]
+
+/// The first matching row index, including when supplied duplicate IDs.
+pub fn find(nodes: &[dimensions::Node], id: u32) -> Option<usize>
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.Found nodes.now id i }
+    ensures first { (i : ℕ) → result ≡ Some i → specs.Before nodes.now id i }
+    ensures absent { result ≡ None → (i : ℕ) → ¬ specs.Found nodes.now id i }
+    ensures complete {
+        (i : ℕ) → specs.Found nodes.now id i → specs.Before nodes.now id i → result ≡ Some i
+    }
+{
+    let mut i = 0;
+    while i < nodes.len() {
+        if nodes[i].0 == id {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}

@@ -1,0 +1,33 @@
+//! The total transformation is in layout::batch. This adapter handles I/O.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 1;
+    }
+    // Keep malformed protocol input distinct from a proved negative verdict.
+    let mut separator = false;
+    let mut complete = true;
+    for &b in &bytes {
+        if b == b'\n' {
+            if !separator { return 2; }
+            separator = false;
+            complete = true;
+        } else {
+            complete = false;
+            if b == b' ' && !separator {
+                separator = true;
+            } else if b < b'0' || b > b'2' {
+                return 2;
+            }
+        }
+    }
+    if !complete { return 2; }
+    let output = layout::batch(&bytes);
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 1 } else { 0 }
+}

@@ -1,0 +1,61 @@
+//! Pure trace encoder. Only the digit writer recurses, at most 20 levels.
+#![targets("x86_64-linux")]
+#![total]
+
+pub type Row = (u32, usize, usize, usize, usize);
+
+pub fn number(out: &mut Vec<u8>, n: usize)
+    ensures { specs.Number out.old n out.new }
+{
+    if n < 10 {
+        out.push(b'0' + n as u8);
+        return;
+    }
+    number(out, n / 10);
+    out.push(b'0' + (n % 10) as u8);
+}
+
+pub fn field(out: &mut Vec<u8>, n: usize)
+    ensures { specs.Field out.old n out.new }
+{
+    out.push(b' ');
+    number(out, n);
+}
+
+fn line(out: &mut Vec<u8>, row: Row)
+    ensures { specs.Line out.old row out.new }
+{
+    out.push(b'R');
+    field(out, row.0 as usize);
+    field(out, row.1);
+    field(out, row.2);
+    field(out, row.3);
+    field(out, row.4);
+    out.push(b'\n');
+}
+
+fn records(rows: &[Row]) -> Vec<u8>
+    ensures { specs.Rows rows.now (length rows.now) result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        line(&mut out, rows[i]);
+        i += 1;
+    }
+    out
+}
+
+pub fn encode(rows: &[Row], status: Option<usize>) -> Vec<u8>
+    ensures { specs.Wire rows.now status result }
+    ensures complete { (out : List ℕ) → specs.Wire rows.now status out → result ≡ out }
+{
+    let mut out = records(rows);
+    if let Some(at) = status {
+        out.push(b'E');
+        field(&mut out, at);
+        out.push(b'\n');
+    }
+    prove! { specs.Wire rows.now status out };
+    out
+}

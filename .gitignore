@@ -1,0 +1,5 @@
+/.rattle
+/bazel-*
+/user.bazelrc
+__pycache__/
+/dist/

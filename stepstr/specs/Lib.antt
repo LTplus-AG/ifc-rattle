@@ -1,0 +1,891 @@
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use
+    List, ℕ, Bool, Option, Some, None, true, false,
+    length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌,
+    ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl,
+    cond, eqb, ltb, leb, ◌&&◌, ◌||◌
+from native.List use get_elem?
+
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At bs i b = get_elem? bs i ≡ Some b
+
+abbrev pub ValidPage : ℕ → Type 0
+ValidPage p = (1 ≤ p) × (p ≤ 9)
+
+abbrev pub Plain : ℕ → Type 0
+Plain b = (32 ≤ b) × (b ≤ 126) × (b ≢ 39) × (b ≢ 92)
+
+-- Unicode scalar value: U+0000..=U+D7FF or U+E000..=U+10FFFF.
+abbrev pub is_scalar : ℕ → Bool
+is_scalar cp = leb cp 1114111 && (ltb cp 55296 || ltb 57343 cp)
+
+abbrev pub hex_val : ℕ → Option ℕ
+hex_val b =
+    cond (leb 48 b && leb b 57) (Some (b - 48))
+    (cond (leb 65 b && leb b 70) (Some (b - 55))
+    (cond (leb 97 b && leb b 102) (Some (b - 87))
+    None))
+
+abbrev pub hex_at : List ℕ → ℕ → Option ℕ
+hex_at bs pos =
+    elim (get_elem? bs pos) [
+      | None ↦ None
+      | Some b ↦ hex_val b
+    ]
+
+abbrev pub hex2_at : List ℕ → ℕ → Option ℕ
+hex2_at bs pos =
+    elim (hex_at bs pos) [
+      | None ↦ None
+      | Some h0 ↦
+        elim (hex_at bs (pos + 1)) [
+          | None ↦ None
+          | Some h1 ↦ Some (h0 * 16 + h1)
+        ]
+    ]
+
+abbrev pub hex4_at : List ℕ → ℕ → Option ℕ
+hex4_at bs pos =
+    elim (hex2_at bs pos) [
+      | None ↦ None
+      | Some hi ↦
+        elim (hex2_at bs (pos + 2)) [
+          | None ↦ None
+          | Some lo ↦ Some (hi * 256 + lo)
+        ]
+    ]
+
+abbrev pub hex8_at : List ℕ → ℕ → Option ℕ
+hex8_at bs pos =
+    elim (hex4_at bs pos) [
+      | None ↦ None
+      | Some hi ↦
+        elim (hex4_at bs (pos + 4)) [
+          | None ↦ None
+          | Some lo ↦ Some (hi * 65536 + lo)
+        ]
+    ]
+
+abbrev pub lookup_hex4 : List ℕ → ℕ → Option ℕ
+lookup_hex4 tbl idx =
+    elim (hex4_at tbl (idx * 4)) [
+      | None ↦ None
+      | Some cp ↦ cond (eqb cp 0) None (Some cp)
+    ]
+
+-- ISO 8859-2..9 upper-half (0xA0..=0xFE) Unicode codepoint hex tables (95 * 4 = 380 ASCII bytes each).
+abbrev pub table2 : List ℕ
+table2 = [
+    48, 48, 65, 48, 48, 49, 48, 52, 48, 50, 68, 56, 48, 49, 52, 49, 48, 48, 65, 52,
+    48, 49, 51, 68, 48, 49, 53, 65, 48, 48, 65, 55, 48, 48, 65, 56, 48, 49, 54, 48,
+    48, 49, 53, 69, 48, 49, 54, 52, 48, 49, 55, 57, 48, 48, 65, 68, 48, 49, 55, 68,
+    48, 49, 55, 66, 48, 48, 66, 48, 48, 49, 48, 53, 48, 50, 68, 66, 48, 49, 52, 50,
+    48, 48, 66, 52, 48, 49, 51, 69, 48, 49, 53, 66, 48, 50, 67, 55, 48, 48, 66, 56,
+    48, 49, 54, 49, 48, 49, 53, 70, 48, 49, 54, 53, 48, 49, 55, 65, 48, 50, 68, 68,
+    48, 49, 55, 69, 48, 49, 55, 67, 48, 49, 53, 52, 48, 48, 67, 49, 48, 48, 67, 50,
+    48, 49, 48, 50, 48, 48, 67, 52, 48, 49, 51, 57, 48, 49, 48, 54, 48, 48, 67, 55,
+    48, 49, 48, 67, 48, 48, 67, 57, 48, 49, 49, 56, 48, 48, 67, 66, 48, 49, 49, 65,
+    48, 48, 67, 68, 48, 48, 67, 69, 48, 49, 48, 69, 48, 49, 49, 48, 48, 49, 52, 51,
+    48, 49, 52, 55, 48, 48, 68, 51, 48, 48, 68, 52, 48, 49, 53, 48, 48, 48, 68, 54,
+    48, 48, 68, 55, 48, 49, 53, 56, 48, 49, 54, 69, 48, 48, 68, 65, 48, 49, 55, 48,
+    48, 48, 68, 67, 48, 48, 68, 68, 48, 49, 54, 50, 48, 48, 68, 70, 48, 49, 53, 53,
+    48, 48, 69, 49, 48, 48, 69, 50, 48, 49, 48, 51, 48, 48, 69, 52, 48, 49, 51, 65,
+    48, 49, 48, 55, 48, 48, 69, 55, 48, 49, 48, 68, 48, 48, 69, 57, 48, 49, 49, 57,
+    48, 48, 69, 66, 48, 49, 49, 66, 48, 48, 69, 68, 48, 48, 69, 69, 48, 49, 48, 70,
+    48, 49, 49, 49, 48, 49, 52, 52, 48, 49, 52, 56, 48, 48, 70, 51, 48, 48, 70, 52,
+    48, 49, 53, 49, 48, 48, 70, 54, 48, 48, 70, 55, 48, 49, 53, 57, 48, 49, 54, 70,
+    48, 48, 70, 65, 48, 49, 55, 49, 48, 48, 70, 67, 48, 48, 70, 68, 48, 49, 54, 51
+]
+
+abbrev pub table3 : List ℕ
+table3 = [
+    48, 48, 65, 48, 48, 49, 50, 54, 48, 50, 68, 56, 48, 48, 65, 51, 48, 48, 65, 52,
+    48, 48, 48, 48, 48, 49, 50, 52, 48, 48, 65, 55, 48, 48, 65, 56, 48, 49, 51, 48,
+    48, 49, 53, 69, 48, 49, 49, 69, 48, 49, 51, 52, 48, 48, 65, 68, 48, 48, 48, 48,
+    48, 49, 55, 66, 48, 48, 66, 48, 48, 49, 50, 55, 48, 48, 66, 50, 48, 48, 66, 51,
+    48, 48, 66, 52, 48, 48, 66, 53, 48, 49, 50, 53, 48, 48, 66, 55, 48, 48, 66, 56,
+    48, 49, 51, 49, 48, 49, 53, 70, 48, 49, 49, 70, 48, 49, 51, 53, 48, 48, 66, 68,
+    48, 48, 48, 48, 48, 49, 55, 67, 48, 48, 67, 48, 48, 48, 67, 49, 48, 48, 67, 50,
+    48, 48, 48, 48, 48, 48, 67, 52, 48, 49, 48, 65, 48, 49, 48, 56, 48, 48, 67, 55,
+    48, 48, 67, 56, 48, 48, 67, 57, 48, 48, 67, 65, 48, 48, 67, 66, 48, 48, 67, 67,
+    48, 48, 67, 68, 48, 48, 67, 69, 48, 48, 67, 70, 48, 48, 48, 48, 48, 48, 68, 49,
+    48, 48, 68, 50, 48, 48, 68, 51, 48, 48, 68, 52, 48, 49, 50, 48, 48, 48, 68, 54,
+    48, 48, 68, 55, 48, 49, 49, 67, 48, 48, 68, 57, 48, 48, 68, 65, 48, 48, 68, 66,
+    48, 48, 68, 67, 48, 49, 54, 67, 48, 49, 53, 67, 48, 48, 68, 70, 48, 48, 69, 48,
+    48, 48, 69, 49, 48, 48, 69, 50, 48, 48, 48, 48, 48, 48, 69, 52, 48, 49, 48, 66,
+    48, 49, 48, 57, 48, 48, 69, 55, 48, 48, 69, 56, 48, 48, 69, 57, 48, 48, 69, 65,
+    48, 48, 69, 66, 48, 48, 69, 67, 48, 48, 69, 68, 48, 48, 69, 69, 48, 48, 69, 70,
+    48, 48, 48, 48, 48, 48, 70, 49, 48, 48, 70, 50, 48, 48, 70, 51, 48, 48, 70, 52,
+    48, 49, 50, 49, 48, 48, 70, 54, 48, 48, 70, 55, 48, 49, 49, 68, 48, 48, 70, 57,
+    48, 48, 70, 65, 48, 48, 70, 66, 48, 48, 70, 67, 48, 49, 54, 68, 48, 49, 53, 68
+]
+
+abbrev pub table4 : List ℕ
+table4 = [
+    48, 48, 65, 48, 48, 49, 48, 52, 48, 49, 51, 56, 48, 49, 53, 54, 48, 48, 65, 52,
+    48, 49, 50, 56, 48, 49, 51, 66, 48, 48, 65, 55, 48, 48, 65, 56, 48, 49, 54, 48,
+    48, 49, 49, 50, 48, 49, 50, 50, 48, 49, 54, 54, 48, 48, 65, 68, 48, 49, 55, 68,
+    48, 48, 65, 70, 48, 48, 66, 48, 48, 49, 48, 53, 48, 50, 68, 66, 48, 49, 53, 55,
+    48, 48, 66, 52, 48, 49, 50, 57, 48, 49, 51, 67, 48, 50, 67, 55, 48, 48, 66, 56,
+    48, 49, 54, 49, 48, 49, 49, 51, 48, 49, 50, 51, 48, 49, 54, 55, 48, 49, 52, 65,
+    48, 49, 55, 69, 48, 49, 52, 66, 48, 49, 48, 48, 48, 48, 67, 49, 48, 48, 67, 50,
+    48, 48, 67, 51, 48, 48, 67, 52, 48, 48, 67, 53, 48, 48, 67, 54, 48, 49, 50, 69,
+    48, 49, 48, 67, 48, 48, 67, 57, 48, 49, 49, 56, 48, 48, 67, 66, 48, 49, 49, 54,
+    48, 48, 67, 68, 48, 48, 67, 69, 48, 49, 50, 65, 48, 49, 49, 48, 48, 49, 52, 53,
+    48, 49, 52, 67, 48, 49, 51, 54, 48, 48, 68, 52, 48, 48, 68, 53, 48, 48, 68, 54,
+    48, 48, 68, 55, 48, 48, 68, 56, 48, 49, 55, 50, 48, 48, 68, 65, 48, 48, 68, 66,
+    48, 48, 68, 67, 48, 49, 54, 56, 48, 49, 54, 65, 48, 48, 68, 70, 48, 49, 48, 49,
+    48, 48, 69, 49, 48, 48, 69, 50, 48, 48, 69, 51, 48, 48, 69, 52, 48, 48, 69, 53,
+    48, 48, 69, 54, 48, 49, 50, 70, 48, 49, 48, 68, 48, 48, 69, 57, 48, 49, 49, 57,
+    48, 48, 69, 66, 48, 49, 49, 55, 48, 48, 69, 68, 48, 48, 69, 69, 48, 49, 50, 66,
+    48, 49, 49, 49, 48, 49, 52, 54, 48, 49, 52, 68, 48, 49, 51, 55, 48, 48, 70, 52,
+    48, 48, 70, 53, 48, 48, 70, 54, 48, 48, 70, 55, 48, 48, 70, 56, 48, 49, 55, 51,
+    48, 48, 70, 65, 48, 48, 70, 66, 48, 48, 70, 67, 48, 49, 54, 57, 48, 49, 54, 66
+]
+
+abbrev pub table5 : List ℕ
+table5 = [
+    48, 48, 65, 48, 48, 52, 48, 49, 48, 52, 48, 50, 48, 52, 48, 51, 48, 52, 48, 52,
+    48, 52, 48, 53, 48, 52, 48, 54, 48, 52, 48, 55, 48, 52, 48, 56, 48, 52, 48, 57,
+    48, 52, 48, 65, 48, 52, 48, 66, 48, 52, 48, 67, 48, 48, 65, 68, 48, 52, 48, 69,
+    48, 52, 48, 70, 48, 52, 49, 48, 48, 52, 49, 49, 48, 52, 49, 50, 48, 52, 49, 51,
+    48, 52, 49, 52, 48, 52, 49, 53, 48, 52, 49, 54, 48, 52, 49, 55, 48, 52, 49, 56,
+    48, 52, 49, 57, 48, 52, 49, 65, 48, 52, 49, 66, 48, 52, 49, 67, 48, 52, 49, 68,
+    48, 52, 49, 69, 48, 52, 49, 70, 48, 52, 50, 48, 48, 52, 50, 49, 48, 52, 50, 50,
+    48, 52, 50, 51, 48, 52, 50, 52, 48, 52, 50, 53, 48, 52, 50, 54, 48, 52, 50, 55,
+    48, 52, 50, 56, 48, 52, 50, 57, 48, 52, 50, 65, 48, 52, 50, 66, 48, 52, 50, 67,
+    48, 52, 50, 68, 48, 52, 50, 69, 48, 52, 50, 70, 48, 52, 51, 48, 48, 52, 51, 49,
+    48, 52, 51, 50, 48, 52, 51, 51, 48, 52, 51, 52, 48, 52, 51, 53, 48, 52, 51, 54,
+    48, 52, 51, 55, 48, 52, 51, 56, 48, 52, 51, 57, 48, 52, 51, 65, 48, 52, 51, 66,
+    48, 52, 51, 67, 48, 52, 51, 68, 48, 52, 51, 69, 48, 52, 51, 70, 48, 52, 52, 48,
+    48, 52, 52, 49, 48, 52, 52, 50, 48, 52, 52, 51, 48, 52, 52, 52, 48, 52, 52, 53,
+    48, 52, 52, 54, 48, 52, 52, 55, 48, 52, 52, 56, 48, 52, 52, 57, 48, 52, 52, 65,
+    48, 52, 52, 66, 48, 52, 52, 67, 48, 52, 52, 68, 48, 52, 52, 69, 48, 52, 52, 70,
+    50, 49, 49, 54, 48, 52, 53, 49, 48, 52, 53, 50, 48, 52, 53, 51, 48, 52, 53, 52,
+    48, 52, 53, 53, 48, 52, 53, 54, 48, 52, 53, 55, 48, 52, 53, 56, 48, 52, 53, 57,
+    48, 52, 53, 65, 48, 52, 53, 66, 48, 52, 53, 67, 48, 48, 65, 55, 48, 52, 53, 69
+]
+
+abbrev pub table6 : List ℕ
+table6 = [
+    48, 48, 65, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 65, 52,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 54, 48, 67, 48, 48, 65, 68, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 54, 49, 66, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 54, 49, 70, 48, 48, 48, 48, 48, 54, 50, 49, 48, 54, 50, 50,
+    48, 54, 50, 51, 48, 54, 50, 52, 48, 54, 50, 53, 48, 54, 50, 54, 48, 54, 50, 55,
+    48, 54, 50, 56, 48, 54, 50, 57, 48, 54, 50, 65, 48, 54, 50, 66, 48, 54, 50, 67,
+    48, 54, 50, 68, 48, 54, 50, 69, 48, 54, 50, 70, 48, 54, 51, 48, 48, 54, 51, 49,
+    48, 54, 51, 50, 48, 54, 51, 51, 48, 54, 51, 52, 48, 54, 51, 53, 48, 54, 51, 54,
+    48, 54, 51, 55, 48, 54, 51, 56, 48, 54, 51, 57, 48, 54, 51, 65, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 54, 52, 48,
+    48, 54, 52, 49, 48, 54, 52, 50, 48, 54, 52, 51, 48, 54, 52, 52, 48, 54, 52, 53,
+    48, 54, 52, 54, 48, 54, 52, 55, 48, 54, 52, 56, 48, 54, 52, 57, 48, 54, 52, 65,
+    48, 54, 52, 66, 48, 54, 52, 67, 48, 54, 52, 68, 48, 54, 52, 69, 48, 54, 52, 70,
+    48, 54, 53, 48, 48, 54, 53, 49, 48, 54, 53, 50, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48
+]
+
+abbrev pub table7 : List ℕ
+table7 = [
+    48, 48, 65, 48, 50, 48, 49, 56, 50, 48, 49, 57, 48, 48, 65, 51, 50, 48, 65, 67,
+    50, 48, 65, 70, 48, 48, 65, 54, 48, 48, 65, 55, 48, 48, 65, 56, 48, 48, 65, 57,
+    48, 51, 55, 65, 48, 48, 65, 66, 48, 48, 65, 67, 48, 48, 65, 68, 48, 48, 48, 48,
+    50, 48, 49, 53, 48, 48, 66, 48, 48, 48, 66, 49, 48, 48, 66, 50, 48, 48, 66, 51,
+    48, 51, 56, 52, 48, 51, 56, 53, 48, 51, 56, 54, 48, 48, 66, 55, 48, 51, 56, 56,
+    48, 51, 56, 57, 48, 51, 56, 65, 48, 48, 66, 66, 48, 51, 56, 67, 48, 48, 66, 68,
+    48, 51, 56, 69, 48, 51, 56, 70, 48, 51, 57, 48, 48, 51, 57, 49, 48, 51, 57, 50,
+    48, 51, 57, 51, 48, 51, 57, 52, 48, 51, 57, 53, 48, 51, 57, 54, 48, 51, 57, 55,
+    48, 51, 57, 56, 48, 51, 57, 57, 48, 51, 57, 65, 48, 51, 57, 66, 48, 51, 57, 67,
+    48, 51, 57, 68, 48, 51, 57, 69, 48, 51, 57, 70, 48, 51, 65, 48, 48, 51, 65, 49,
+    48, 48, 48, 48, 48, 51, 65, 51, 48, 51, 65, 52, 48, 51, 65, 53, 48, 51, 65, 54,
+    48, 51, 65, 55, 48, 51, 65, 56, 48, 51, 65, 57, 48, 51, 65, 65, 48, 51, 65, 66,
+    48, 51, 65, 67, 48, 51, 65, 68, 48, 51, 65, 69, 48, 51, 65, 70, 48, 51, 66, 48,
+    48, 51, 66, 49, 48, 51, 66, 50, 48, 51, 66, 51, 48, 51, 66, 52, 48, 51, 66, 53,
+    48, 51, 66, 54, 48, 51, 66, 55, 48, 51, 66, 56, 48, 51, 66, 57, 48, 51, 66, 65,
+    48, 51, 66, 66, 48, 51, 66, 67, 48, 51, 66, 68, 48, 51, 66, 69, 48, 51, 66, 70,
+    48, 51, 67, 48, 48, 51, 67, 49, 48, 51, 67, 50, 48, 51, 67, 51, 48, 51, 67, 52,
+    48, 51, 67, 53, 48, 51, 67, 54, 48, 51, 67, 55, 48, 51, 67, 56, 48, 51, 67, 57,
+    48, 51, 67, 65, 48, 51, 67, 66, 48, 51, 67, 67, 48, 51, 67, 68, 48, 51, 67, 69
+]
+
+abbrev pub table8 : List ℕ
+table8 = [
+    48, 48, 65, 48, 48, 48, 48, 48, 48, 48, 65, 50, 48, 48, 65, 51, 48, 48, 65, 52,
+    48, 48, 65, 53, 48, 48, 65, 54, 48, 48, 65, 55, 48, 48, 65, 56, 48, 48, 65, 57,
+    48, 48, 68, 55, 48, 48, 65, 66, 48, 48, 65, 67, 48, 48, 65, 68, 48, 48, 65, 69,
+    48, 48, 65, 70, 48, 48, 66, 48, 48, 48, 66, 49, 48, 48, 66, 50, 48, 48, 66, 51,
+    48, 48, 66, 52, 48, 48, 66, 53, 48, 48, 66, 54, 48, 48, 66, 55, 48, 48, 66, 56,
+    48, 48, 66, 57, 48, 48, 70, 55, 48, 48, 66, 66, 48, 48, 66, 67, 48, 48, 66, 68,
+    48, 48, 66, 69, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+    48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 50, 48, 49, 55, 48, 53, 68, 48,
+    48, 53, 68, 49, 48, 53, 68, 50, 48, 53, 68, 51, 48, 53, 68, 52, 48, 53, 68, 53,
+    48, 53, 68, 54, 48, 53, 68, 55, 48, 53, 68, 56, 48, 53, 68, 57, 48, 53, 68, 65,
+    48, 53, 68, 66, 48, 53, 68, 67, 48, 53, 68, 68, 48, 53, 68, 69, 48, 53, 68, 70,
+    48, 53, 69, 48, 48, 53, 69, 49, 48, 53, 69, 50, 48, 53, 69, 51, 48, 53, 69, 52,
+    48, 53, 69, 53, 48, 53, 69, 54, 48, 53, 69, 55, 48, 53, 69, 56, 48, 53, 69, 57,
+    48, 53, 69, 65, 48, 48, 48, 48, 48, 48, 48, 48, 50, 48, 48, 69, 50, 48, 48, 70
+]
+
+abbrev pub table9 : List ℕ
+table9 = [
+    48, 48, 65, 48, 48, 48, 65, 49, 48, 48, 65, 50, 48, 48, 65, 51, 48, 48, 65, 52,
+    48, 48, 65, 53, 48, 48, 65, 54, 48, 48, 65, 55, 48, 48, 65, 56, 48, 48, 65, 57,
+    48, 48, 65, 65, 48, 48, 65, 66, 48, 48, 65, 67, 48, 48, 65, 68, 48, 48, 65, 69,
+    48, 48, 65, 70, 48, 48, 66, 48, 48, 48, 66, 49, 48, 48, 66, 50, 48, 48, 66, 51,
+    48, 48, 66, 52, 48, 48, 66, 53, 48, 48, 66, 54, 48, 48, 66, 55, 48, 48, 66, 56,
+    48, 48, 66, 57, 48, 48, 66, 65, 48, 48, 66, 66, 48, 48, 66, 67, 48, 48, 66, 68,
+    48, 48, 66, 69, 48, 48, 66, 70, 48, 48, 67, 48, 48, 48, 67, 49, 48, 48, 67, 50,
+    48, 48, 67, 51, 48, 48, 67, 52, 48, 48, 67, 53, 48, 48, 67, 54, 48, 48, 67, 55,
+    48, 48, 67, 56, 48, 48, 67, 57, 48, 48, 67, 65, 48, 48, 67, 66, 48, 48, 67, 67,
+    48, 48, 67, 68, 48, 48, 67, 69, 48, 48, 67, 70, 48, 49, 49, 69, 48, 48, 68, 49,
+    48, 48, 68, 50, 48, 48, 68, 51, 48, 48, 68, 52, 48, 48, 68, 53, 48, 48, 68, 54,
+    48, 48, 68, 55, 48, 48, 68, 56, 48, 48, 68, 57, 48, 48, 68, 65, 48, 48, 68, 66,
+    48, 48, 68, 67, 48, 49, 51, 48, 48, 49, 53, 69, 48, 48, 68, 70, 48, 48, 69, 48,
+    48, 48, 69, 49, 48, 48, 69, 50, 48, 48, 69, 51, 48, 48, 69, 52, 48, 48, 69, 53,
+    48, 48, 69, 54, 48, 48, 69, 55, 48, 48, 69, 56, 48, 48, 69, 57, 48, 48, 69, 65,
+    48, 48, 69, 66, 48, 48, 69, 67, 48, 48, 69, 68, 48, 48, 69, 69, 48, 48, 69, 70,
+    48, 49, 49, 70, 48, 48, 70, 49, 48, 48, 70, 50, 48, 48, 70, 51, 48, 48, 70, 52,
+    48, 48, 70, 53, 48, 48, 70, 54, 48, 48, 70, 55, 48, 48, 70, 56, 48, 48, 70, 57,
+    48, 48, 70, 65, 48, 48, 70, 66, 48, 48, 70, 67, 48, 49, 51, 49, 48, 49, 53, 70
+]
+
+abbrev pub iso8859 : ℕ → ℕ → Option ℕ
+iso8859 page c =
+    cond (eqb page 1) (Some (c + 128))
+    (cond (eqb page 2) (lookup_hex4 table2 (c - 32))
+    (cond (eqb page 3) (lookup_hex4 table3 (c - 32))
+    (cond (eqb page 4) (lookup_hex4 table4 (c - 32))
+    (cond (eqb page 5) (lookup_hex4 table5 (c - 32))
+    (cond (eqb page 6) (lookup_hex4 table6 (c - 32))
+    (cond (eqb page 7) (lookup_hex4 table7 (c - 32))
+    (cond (eqb page 8) (lookup_hex4 table8 (c - 32))
+    (cond (eqb page 9) (lookup_hex4 table9 (c - 32))
+    None))))))))
+
+abbrev pub eq_at : List ℕ → ℕ → ℕ → Bool
+eq_at bs i v =
+    elim (get_elem? bs i) [
+      | None ↦ false
+      | Some b ↦ eqb b v
+    ]
+
+abbrev pub is_x0 : List ℕ → ℕ → ℕ → Bool
+is_x0 bs pos end =
+    leb 4 (end - pos)
+    && eq_at bs pos 92
+    && eq_at bs (pos + 1) 88
+    && eq_at bs (pos + 2) 48
+    && eq_at bs (pos + 3) 92
+
+-- Zero or more 4-hex-digit BMP scalar values terminated by \X0\.
+pub data Hex2Tail (bs : List ℕ) (end : ℕ) : ℕ → ℕ → List ℕ → Type 0 where
+  close : (j : ℕ) → j + 4 ≤ end
+      → At bs j 92 → At bs (j + 1) 88 → At bs (j + 2) 48 → At bs (j + 3) 92
+      → Hex2Tail bs end j (j + 4) []
+  step : (j next cp : ℕ) (rest : List ℕ) → j + 4 ≤ end
+      → hex4_at bs j ≡ Some cp → is_scalar cp ≡ true
+      → Hex2Tail bs end (j + 4) next rest
+      → Hex2Tail bs end j next (cp ∷ rest)
+
+-- One or more 4-hex-digit BMP scalar values terminated by \X0\.
+abbrev pub Hex2 : List ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+Hex2 bs end start next chunk =
+    (cp : ℕ) × (rest : List ℕ) × (start + 4 ≤ end)
+    × (hex4_at bs start ≡ Some cp) × (is_scalar cp ≡ true)
+    × Hex2Tail bs end (start + 4) next rest
+    × (chunk ≡ cp ∷ rest)
+
+-- Zero or more 8-hex-digit UCS-4 scalar values terminated by \X0\.
+pub data Hex4Tail (bs : List ℕ) (end : ℕ) : ℕ → ℕ → List ℕ → Type 0 where
+  close : (j : ℕ) → j + 4 ≤ end
+      → At bs j 92 → At bs (j + 1) 88 → At bs (j + 2) 48 → At bs (j + 3) 92
+      → Hex4Tail bs end j (j + 4) []
+  step : (j next cp : ℕ) (rest : List ℕ) → j + 8 ≤ end
+      → hex8_at bs j ≡ Some cp → is_scalar cp ≡ true
+      → Hex4Tail bs end (j + 8) next rest
+      → Hex4Tail bs end j next (cp ∷ rest)
+
+-- One or more 8-hex-digit UCS-4 scalar values terminated by \X0\.
+abbrev pub Hex4 : List ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+Hex4 bs end start next chunk =
+    (cp : ℕ) × (rest : List ℕ) × (start + 8 ≤ end)
+    × (hex8_at bs start ≡ Some cp) × (is_scalar cp ≡ true)
+    × Hex4Tail bs end (start + 8) next rest
+    × (chunk ≡ cp ∷ rest)
+
+-- Independent single-step ISO 10303-21 §6.3.3 / §7.3.3.1 string escape grammar.
+pub data Step (bs : List ℕ) (end : ℕ) : ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0 where
+  plain : (pos page b : ℕ) → pos < end → At bs pos b → Plain b
+      → Step bs end pos page (pos + 1) page [ b ]
+  quote : (pos page : ℕ) → pos + 2 ≤ end → At bs pos 39 → At bs (pos + 1) 39
+      → Step bs end pos page (pos + 2) page [ 39 ]
+  bslash : (pos page : ℕ) → pos + 2 ≤ end → At bs pos 92 → At bs (pos + 1) 92
+      → Step bs end pos page (pos + 2) page [ 92 ]
+  newline : (pos page : ℕ) → pos + 3 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 78 → At bs (pos + 2) 92
+      → Step bs end pos page (pos + 3) page []
+  formfeed : (pos page : ℕ) → pos + 3 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 70 → At bs (pos + 2) 92
+      → Step bs end pos page (pos + 3) page []
+  set_page : (pos page c : ℕ) → pos + 4 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 80 → At bs (pos + 2) c → At bs (pos + 3) 92
+      → 65 ≤ c → c ≤ 73
+      → Step bs end pos page (pos + 4) (c - 64) []
+  ext_s : (pos page c cp : ℕ) → pos + 4 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 83 → At bs (pos + 2) 92 → At bs (pos + 3) c
+      → 32 ≤ c → c ≤ 126 → iso8859 page c ≡ Some cp
+      → Step bs end pos page (pos + 4) page [ cp ]
+  ext_x : (pos page cp : ℕ) → pos + 5 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 88 → At bs (pos + 2) 92
+      → hex2_at bs (pos + 3) ≡ Some cp
+      → Step bs end pos page (pos + 5) page [ cp ]
+  ext_x2 : (pos next page : ℕ) (chunk : List ℕ) → pos + 4 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 88 → At bs (pos + 2) 50 → At bs (pos + 3) 92
+      → Hex2 bs end (pos + 4) next chunk
+      → Step bs end pos page next page chunk
+  ext_x4 : (pos next page : ℕ) (chunk : List ℕ) → pos + 4 ≤ end
+      → At bs pos 92 → At bs (pos + 1) 88 → At bs (pos + 2) 52 → At bs (pos + 3) 92
+      → Hex4 bs end (pos + 4) next chunk
+      → Step bs end pos page next page chunk
+
+-- Independent inductive relation specifying ISO 10303-21 decoding from (pos, page) to end = length bs - 1.
+pub data Decode (bs : List ℕ) : ℕ → ℕ → List ℕ → Type 0 where
+  done : (page : ℕ) → ValidPage page → Decode bs (length bs - 1) page []
+  more : (pos page next page2 : ℕ) (chunk rest : List ℕ)
+      → ValidPage page → ValidPage page2
+      → Step bs (length bs - 1) pos page next page2 chunk
+      → Decode bs next page2 rest
+      → Decode bs pos page (chunk ++ rest)
+
+-- Complete quoted STEP-21 string literal `'...'` decoding to Unicode scalar values `cps`.
+abbrev pub Decoded : List ℕ → List ℕ → Type 0
+Decoded bs cps =
+    (2 ≤ length bs) × At bs 0 39 × At bs (length bs - 1) 39 × Decode bs 1 1 cps
+
+-- Determinism lemmas.
+
+pub hex_val_bslash : hex_val 92 ≡ None
+hex_val_bslash = refl
+
+pub hex4_bslash_none : {bs : List ℕ} {j : ℕ} → At bs j 92 → hex4_at bs j ≡ None
+hex4_bslash_none at = grind
+
+pub hex8_bslash_none : {bs : List ℕ} {j : ℕ} → At bs j 92 → hex8_at bs j ≡ None
+hex8_bslash_none at = grind
+
+pub hex2_tail_unique : {bs : List ℕ} {end j n1 n2 : ℕ} {c1 c2 : List ℕ}
+    → Hex2Tail bs end j n1 c1 → Hex2Tail bs end j n2 c2 → (n1 ≡ n2) × (c1 ≡ c2)
+hex2_tail_unique (Hex2Tail.close _ _ _ _ _ _) (Hex2Tail.close _ _ _ _ _ _) = (refl, refl)
+hex2_tail_unique {bs} {j = j} (Hex2Tail.close _ _ a _ _ _) (Hex2Tail.step _ _ _ _ _ h _ _) =
+    absurd (grind (hex4_bslash_none {bs = bs} {j = j} a))
+hex2_tail_unique {bs} {j = j} (Hex2Tail.step _ _ _ _ _ h _ _) (Hex2Tail.close _ _ a _ _ _) =
+    absurd (grind (hex4_bslash_none {bs = bs} {j = j} a))
+hex2_tail_unique (Hex2Tail.step _ _ _ _ _ h1 _ t1) (Hex2Tail.step _ _ _ _ _ h2 _ t2) =
+    let sub = hex2_tail_unique t1 t2 in
+    (sub.0, grind (h1, h2, sub.1))
+
+pub hex2_unique : {bs : List ℕ} {end s n1 n2 : ℕ} {c1 c2 : List ℕ}
+    → Hex2 bs end s n1 c1 → Hex2 bs end s n2 c2 → (n1 ≡ n2) × (c1 ≡ c2)
+hex2_unique a b =
+    let sub = hex2_tail_unique a.5 b.5 in
+    (sub.0, grind (a.3, b.3, a.6, b.6, sub.1))
+
+pub hex4_tail_unique : {bs : List ℕ} {end j n1 n2 : ℕ} {c1 c2 : List ℕ}
+    → Hex4Tail bs end j n1 c1 → Hex4Tail bs end j n2 c2 → (n1 ≡ n2) × (c1 ≡ c2)
+hex4_tail_unique (Hex4Tail.close _ _ _ _ _ _) (Hex4Tail.close _ _ _ _ _ _) = (refl, refl)
+hex4_tail_unique {bs} {j = j} (Hex4Tail.close _ _ a _ _ _) (Hex4Tail.step _ _ _ _ _ h _ _) =
+    absurd (grind (hex8_bslash_none {bs = bs} {j = j} a))
+hex4_tail_unique {bs} {j = j} (Hex4Tail.step _ _ _ _ _ h _ _) (Hex4Tail.close _ _ a _ _ _) =
+    absurd (grind (hex8_bslash_none {bs = bs} {j = j} a))
+hex4_tail_unique (Hex4Tail.step _ _ _ _ _ h1 _ t1) (Hex4Tail.step _ _ _ _ _ h2 _ t2) =
+    let sub = hex4_tail_unique t1 t2 in
+    (sub.0, grind (h1, h2, sub.1))
+
+pub hex4_unique : {bs : List ℕ} {end s n1 n2 : ℕ} {c1 c2 : List ℕ}
+    → Hex4 bs end s n1 c1 → Hex4 bs end s n2 c2 → (n1 ≡ n2) × (c1 ≡ c2)
+hex4_unique a b =
+    let sub = hex4_tail_unique a.5 b.5 in
+    (sub.0, grind (a.3, b.3, a.6, b.6, sub.1))
+
+pub step_lt : {bs : List ℕ} {end pos page next page2 : ℕ} {chunk : List ℕ}
+    → Step bs end pos page next page2 chunk → pos < end
+step_lt (Step.plain _ _ _ lt _ _) = lt
+step_lt (Step.quote _ _ le _ _) = omega
+step_lt (Step.bslash _ _ le _ _) = omega
+step_lt (Step.newline _ _ le _ _ _) = omega
+step_lt (Step.formfeed _ _ le _ _ _) = omega
+step_lt (Step.set_page _ _ _ le _ _ _ _ _ _) = omega
+step_lt (Step.ext_s _ _ _ _ le _ _ _ _ _ _ _) = omega
+step_lt (Step.ext_x _ _ _ le _ _ _ _) = omega
+step_lt (Step.ext_x2 _ _ _ _ le _ _ _ _ _) = omega
+step_lt (Step.ext_x4 _ _ _ _ le _ _ _ _ _) = omega
+
+pub step_unique : {bs : List ℕ} {end pos page n1 p1 n2 p2 : ℕ} {c1 c2 : List ℕ}
+    → Step bs end pos page n1 p1 c1 → Step bs end pos page n2 p2 c2
+    → (n1 ≡ n2) × (p1 ≡ p2) × (c1 ≡ c2)
+step_unique (Step.plain _ _ _ _ a1 _) (Step.plain _ _ _ _ a2 _) = grind
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.quote _ _ _ a2 _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.bslash _ _ _ a2 _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.newline _ _ _ a2 _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.formfeed _ _ _ a2 _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.set_page _ _ _ _ a2 _ _ _ _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.ext_s _ _ _ _ _ a2 _ _ _ _ _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.ext_x _ _ _ _ a2 _ _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.ext_x2 _ _ _ _ _ a2 _ _ _ _) = absurd (grind pl)
+step_unique (Step.plain _ _ _ _ a1 pl) (Step.ext_x4 _ _ _ _ _ a2 _ _ _ _) = absurd (grind pl)
+step_unique (Step.quote _ _ _ a1 _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.quote _ _ _ _ _) (Step.quote _ _ _ _ _) = (refl, refl, refl)
+step_unique (Step.quote _ _ _ a1 _) (Step.bslash _ _ _ a2 _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.newline _ _ _ a2 _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.formfeed _ _ _ a2 _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.set_page _ _ _ _ a2 _ _ _ _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.ext_s _ _ _ _ _ a2 _ _ _ _ _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.ext_x _ _ _ _ a2 _ _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.ext_x2 _ _ _ _ _ a2 _ _ _ _) = absurd grind
+step_unique (Step.quote _ _ _ a1 _) (Step.ext_x4 _ _ _ _ _ a2 _ _ _ _) = absurd grind
+step_unique (Step.bslash _ _ _ a1 _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.bslash _ _ _ a1 _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.bslash _ _ _ _ _) (Step.bslash _ _ _ _ _) = (refl, refl, refl)
+step_unique (Step.bslash _ _ _ _ b1) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.ext_x _ _ _ _ _ b2 _ _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.ext_x2 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.bslash _ _ _ _ b1) (Step.ext_x4 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.newline _ _ _ a1 _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.newline _ _ _ a1 _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.newline _ _ _ _ _ _) (Step.newline _ _ _ _ _ _) = (refl, refl, refl)
+step_unique (Step.newline _ _ _ _ b1 _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.ext_x _ _ _ _ _ b2 _ _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.ext_x2 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.newline _ _ _ _ b1 _) (Step.ext_x4 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.formfeed _ _ _ a1 _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.formfeed _ _ _ a1 _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ _ _) (Step.formfeed _ _ _ _ _ _) = (refl, refl, refl)
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.ext_x _ _ _ _ _ b2 _ _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.ext_x2 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.formfeed _ _ _ _ b1 _) (Step.ext_x4 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.set_page _ _ _ _ a1 _ _ _ _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.set_page _ _ _ _ a1 _ _ _ _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ _ c1 _ _ _) (Step.set_page _ _ _ _ _ _ c2 _ _ _) = grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.ext_x _ _ _ _ _ b2 _ _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.ext_x2 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.set_page _ _ _ _ _ b1 _ _ _ _) (Step.ext_x4 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ a1 _ _ _ _ _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.ext_s _ _ _ _ _ a1 _ _ _ _ _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ _ _ c1 _ _ m1) (Step.ext_s _ _ _ _ _ _ _ _ c2 _ _ m2) = grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.ext_x _ _ _ _ _ b2 _ _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.ext_x2 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.ext_s _ _ _ _ _ _ b1 _ _ _ _ _) (Step.ext_x4 _ _ _ _ _ _ b2 _ _ _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ a1 _ _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.ext_x _ _ _ _ a1 _ _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ b1 _ _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ b1 _ _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ b1 _ _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ b1 _ _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ b1 _ _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ _ _ h1) (Step.ext_x _ _ _ _ _ _ _ h2) = grind
+step_unique (Step.ext_x _ _ _ _ _ _ k1 _) (Step.ext_x2 _ _ _ _ _ _ _ k2 _ _) = absurd grind
+step_unique (Step.ext_x _ _ _ _ _ _ k1 _) (Step.ext_x4 _ _ _ _ _ _ _ k2 _ _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ a1 _ _ _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.ext_x2 _ _ _ _ _ a1 _ _ _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ b1 _ _ _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ b1 _ _ _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ b1 _ _ _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ b1 _ _ _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ b1 _ _ _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ _ k1 _ _) (Step.ext_x _ _ _ _ _ _ k2 _) = absurd grind
+step_unique (Step.ext_x2 _ _ _ _ _ _ _ _ _ h1) (Step.ext_x2 _ _ _ _ _ _ _ _ _ h2) =
+    let eq = hex2_unique h1 h2 in (eq.0, refl, eq.1)
+step_unique (Step.ext_x2 _ _ _ _ _ _ _ k1 _ _) (Step.ext_x4 _ _ _ _ _ _ _ k2 _ _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ a1 _ _ _ _) (Step.plain _ _ _ _ a2 pl) = absurd (grind pl)
+step_unique (Step.ext_x4 _ _ _ _ _ a1 _ _ _ _) (Step.quote _ _ _ a2 _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ b1 _ _ _) (Step.bslash _ _ _ _ b2) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ b1 _ _ _) (Step.newline _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ b1 _ _ _) (Step.formfeed _ _ _ _ b2 _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ b1 _ _ _) (Step.set_page _ _ _ _ _ b2 _ _ _ _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ b1 _ _ _) (Step.ext_s _ _ _ _ _ _ b2 _ _ _ _ _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ _ k1 _ _) (Step.ext_x _ _ _ _ _ _ k2 _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ _ k1 _ _) (Step.ext_x2 _ _ _ _ _ _ _ k2 _ _) = absurd grind
+step_unique (Step.ext_x4 _ _ _ _ _ _ _ _ _ h1) (Step.ext_x4 _ _ _ _ _ _ _ _ _ h2) =
+    let eq = hex4_unique h1 h2 in (eq.0, refl, eq.1)
+
+decode_unique_eq : {bs : List ℕ} {p1 p2 g1 g2 : ℕ} {a b : List ℕ}
+    → p1 ≡ p2 → g1 ≡ g2 → Decode bs p1 g1 a → Decode bs p2 g2 b → a ≡ b
+decode_unique_eq _ _ (Decode.done _ _) (Decode.done _ _) = refl
+decode_unique_eq eq _ (Decode.done _ _) (Decode.more _ _ _ _ _ _ _ _ st _) =
+    absurd (omega (step_lt st, eq))
+decode_unique_eq eq _ (Decode.more _ _ _ _ _ _ _ _ st _) (Decode.done _ _) =
+    absurd (omega (step_lt st, eq))
+decode_unique_eq ep eg (Decode.more _ _ _ _ _ _ _ _ s1 d1) (Decode.more _ _ n2 p2 c2 _ _ _ s2 d2) =
+    let eq = step_unique {n2 = n2} {p2 = p2} {c2 = c2} s1 (grind (ep, eg, s2)) in
+    grind (decode_unique_eq eq.0 eq.1 d1 d2, eq)
+
+pub decode_unique : {bs : List ℕ} {pos page : ℕ} {a b : List ℕ}
+    → Decode bs pos page a → Decode bs pos page b → a ≡ b
+decode_unique d1 d2 = decode_unique_eq refl refl d1 d2
+
+pub decoded_unique : {bs a b : List ℕ} → Decoded bs a → Decoded bs b → a ≡ b
+decoded_unique d1 d2 = decode_unique d1.3 d2.3
+
+-- Pure executable reference evaluator for kernel-level `refl` sanity theorems.
+
+eval_hex2_tail : ℕ → List ℕ → ℕ → ℕ → Option (ℕ × List ℕ)
+eval_hex2_tail zero _ _ _ = None
+eval_hex2_tail (suc fuel) bs end j =
+    cond (is_x0 bs j end) (Some (j + 4, []))
+    (cond (leb 4 (end - j))
+      (elim (hex4_at bs j) [
+        | None ↦ None
+        | Some cp ↦
+          cond (is_scalar cp)
+            (elim (eval_hex2_tail fuel bs end (j + 4)) [
+              | None ↦ None
+              | Some res ↦ Some (res.0, cp ∷ res.1)
+            ])
+            None
+      ])
+      None)
+
+eval_hex2 : ℕ → List ℕ → ℕ → ℕ → Option (ℕ × List ℕ)
+eval_hex2 fuel bs end start =
+    cond (leb 4 (end - start))
+      (elim (hex4_at bs start) [
+        | None ↦ None
+        | Some cp ↦
+          cond (is_scalar cp)
+            (elim (eval_hex2_tail fuel bs end (start + 4)) [
+              | None ↦ None
+              | Some res ↦ Some (res.0, cp ∷ res.1)
+            ])
+            None
+      ])
+      None
+
+eval_hex4_tail : ℕ → List ℕ → ℕ → ℕ → Option (ℕ × List ℕ)
+eval_hex4_tail zero _ _ _ = None
+eval_hex4_tail (suc fuel) bs end j =
+    cond (is_x0 bs j end) (Some (j + 4, []))
+    (cond (leb 8 (end - j))
+      (elim (hex8_at bs j) [
+        | None ↦ None
+        | Some cp ↦
+          cond (is_scalar cp)
+            (elim (eval_hex4_tail fuel bs end (j + 8)) [
+              | None ↦ None
+              | Some res ↦ Some (res.0, cp ∷ res.1)
+            ])
+            None
+      ])
+      None)
+
+eval_hex4 : ℕ → List ℕ → ℕ → ℕ → Option (ℕ × List ℕ)
+eval_hex4 fuel bs end start =
+    cond (leb 8 (end - start))
+      (elim (hex8_at bs start) [
+        | None ↦ None
+        | Some cp ↦
+          cond (is_scalar cp)
+            (elim (eval_hex4_tail fuel bs end (start + 8)) [
+              | None ↦ None
+              | Some res ↦ Some (res.0, cp ∷ res.1)
+            ])
+            None
+      ])
+      None
+
+eval_bslash : ℕ → List ℕ → ℕ → ℕ → ℕ → Option (ℕ × ℕ × List ℕ)
+eval_bslash fuel bs end pos page =
+    cond (leb 2 (end - pos))
+      (elim (get_elem? bs (pos + 1)) [
+        | None ↦ None
+        | Some d ↦
+          cond (eqb d 92) (Some (pos + 2, page, [ 92 ]))
+          (cond (eqb d 78)
+            (cond (leb 3 (end - pos) && eq_at bs (pos + 2) 92) (Some (pos + 3, page, [])) None)
+          (cond (eqb d 70)
+            (cond (leb 3 (end - pos) && eq_at bs (pos + 2) 92) (Some (pos + 3, page, [])) None)
+          (cond (eqb d 80)
+            (cond (leb 4 (end - pos) && eq_at bs (pos + 3) 92)
+              (elim (get_elem? bs (pos + 2)) [
+                | None ↦ None
+                | Some p ↦ cond (leb 65 p && leb p 73) (Some (pos + 4, p - 64, [])) None
+              ])
+              None)
+          (cond (eqb d 83)
+            (cond (leb 4 (end - pos) && eq_at bs (pos + 2) 92)
+              (elim (get_elem? bs (pos + 3)) [
+                | None ↦ None
+                | Some c ↦
+                  cond (leb 32 c && leb c 126)
+                    (elim (iso8859 page c) [
+                      | None ↦ None
+                      | Some cp ↦ Some (pos + 4, page, [ cp ])
+                    ])
+                    None
+              ])
+              None)
+          (cond (eqb d 88)
+            (cond (leb 3 (end - pos))
+              (elim (get_elem? bs (pos + 2)) [
+                | None ↦ None
+                | Some k ↦
+                  cond (eqb k 92)
+                    (cond (leb 5 (end - pos))
+                      (elim (hex2_at bs (pos + 3)) [
+                        | None ↦ None
+                        | Some cp ↦ Some (pos + 5, page, [ cp ])
+                      ])
+                      None)
+                  (cond (eqb k 50)
+                    (cond (leb 4 (end - pos) && eq_at bs (pos + 3) 92)
+                      (elim (eval_hex2 fuel bs end (pos + 4)) [
+                        | None ↦ None
+                        | Some res ↦ Some (res.0, page, res.1)
+                      ])
+                      None)
+                  (cond (eqb k 52)
+                    (cond (leb 4 (end - pos) && eq_at bs (pos + 3) 92)
+                      (elim (eval_hex4 fuel bs end (pos + 4)) [
+                        | None ↦ None
+                        | Some res ↦ Some (res.0, page, res.1)
+                      ])
+                      None)
+                    None))
+              ])
+              None)
+            None)))))
+      ])
+      None
+
+eval_loop : ℕ → List ℕ → ℕ → ℕ → ℕ → Option (List ℕ)
+eval_loop zero _ _ _ _ = None
+eval_loop (suc fuel) bs end pos page =
+    cond (eqb pos end) (Some [])
+    (cond (ltb pos end)
+      (elim (get_elem? bs pos) [
+        | None ↦ None
+        | Some b ↦
+          cond (eqb b 39)
+            (cond (leb 2 (end - pos) && eq_at bs (pos + 1) 39)
+              (elim (eval_loop fuel bs end (pos + 2) page) [
+                | None ↦ None
+                | Some rest ↦ Some (39 ∷ rest)
+              ])
+              None)
+          (cond (eqb b 92)
+            (elim (eval_bslash fuel bs end pos page) [
+              | None ↦ None
+              | Some st ↦
+                elim (eval_loop fuel bs end st.0 st.1) [
+                  | None ↦ None
+                  | Some rest ↦ Some (st.2 ++ rest)
+                ]
+            ])
+          (cond (leb 32 b && leb b 126)
+            (elim (eval_loop fuel bs end (pos + 1) page) [
+              | None ↦ None
+              | Some rest ↦ Some (b ∷ rest)
+            ])
+            None))
+      ])
+      None)
+
+pub eval : List ℕ → Option (List ℕ)
+eval bs =
+    cond (leb 2 (length bs) && eq_at bs 0 39 && eq_at bs (length bs - 1) 39)
+      (eval_loop (length bs) bs (length bs - 1) 1 1)
+      None
+
+-- Concrete `refl` sanity theorems directly checked by AnTT's kernel.
+
+-- Uniqueness H2 counterexample: 'M\X\FCller' == 'M\X2\00FC\X0\ller' == 'M\S\|ller'
+abbrev pub ex_muller_x : List ℕ
+ex_muller_x = [ 39, 77, 92, 88, 92, 70, 67, 108, 108, 101, 114, 39 ]
+
+abbrev pub ex_muller_x2 : List ℕ
+ex_muller_x2 = [ 39, 77, 92, 88, 50, 92, 48, 48, 70, 67, 92, 88, 48, 92, 108, 108, 101, 114, 39 ]
+
+abbrev pub ex_muller_s : List ℕ
+ex_muller_s = [ 39, 77, 92, 83, 92, 124, 108, 108, 101, 114, 39 ]
+
+abbrev pub muller_cps : List ℕ
+muller_cps = [ 77, 252, 108, 108, 101, 114 ]
+
+pub sanity_muller_x : eval ex_muller_x ≡ Some muller_cps
+unfolding eval eval_loop eval_bslash
+sanity_muller_x = refl
+
+pub sanity_muller_x2 : eval ex_muller_x2 ≡ Some muller_cps
+unfolding eval eval_loop eval_bslash eval_hex2 eval_hex2_tail
+sanity_muller_x2 = refl
+
+pub sanity_muller_s : eval ex_muller_s ≡ Some muller_cps
+unfolding eval eval_loop eval_bslash
+sanity_muller_s = refl
+
+pub sanity_muller_equiv : (eval ex_muller_x ≡ eval ex_muller_x2) × (eval ex_muller_x2 ≡ eval ex_muller_s)
+unfolding eval eval_loop eval_bslash eval_hex2 eval_hex2_tail
+sanity_muller_equiv = (refl, refl)
+
+-- WhereVM L2 counterexample: '\X\41' == 'A'
+abbrev pub ex_x41 : List ℕ
+ex_x41 = [ 39, 92, 88, 92, 52, 49, 39 ]
+
+abbrev pub ex_a : List ℕ
+ex_a = [ 39, 65, 39 ]
+
+pub sanity_x41_eq_a : (eval ex_x41 ≡ Some [ 65 ]) × (eval ex_a ≡ Some [ 65 ]) × (eval ex_x41 ≡ eval ex_a)
+unfolding eval eval_loop eval_bslash
+sanity_x41_eq_a = (refl, refl, refl)
+
+-- ISO 8859-5 (Cyrillic \PE\) and ISO 8859-2 (Latin-2 \PB\) codepage selection + \S\
+abbrev pub ex_cyrillic_a : List ℕ
+ex_cyrillic_a = [ 39, 92, 80, 69, 92, 92, 83, 92, 48, 39 ]
+
+pub sanity_cyrillic_a : eval ex_cyrillic_a ≡ Some [ 1040 ]
+unfolding eval eval_loop eval_bslash
+sanity_cyrillic_a = refl
+
+abbrev pub ex_latin2_aogonek : List ℕ
+ex_latin2_aogonek = [ 39, 92, 80, 66, 92, 92, 83, 92, 33, 39 ]
+
+pub sanity_latin2_aogonek : eval ex_latin2_aogonek ≡ Some [ 260 ]
+unfolding eval eval_loop eval_bslash
+sanity_latin2_aogonek = refl
+
+-- UCS-4 \X4\ non-BMP scalar (U+1F600 = 128512)
+abbrev pub ex_emoji : List ℕ
+ex_emoji = [ 39, 92, 88, 52, 92, 48, 48, 48, 49, 70, 54, 48, 48, 92, 88, 48, 92, 39 ]
+
+pub sanity_emoji : eval ex_emoji ≡ Some [ 128512 ]
+unfolding eval eval_loop eval_bslash eval_hex4 eval_hex4_tail
+sanity_emoji = refl
+
+-- Escaped quote, backslash, and print control directives (\N\, \F\ emit []): '''\\\N\\F\'
+abbrev pub ex_escapes : List ℕ
+ex_escapes = [ 39, 39, 39, 92, 92, 92, 78, 92, 92, 70, 92, 39 ]
+
+pub sanity_escapes : eval ex_escapes ≡ Some [ 39, 92 ]
+unfolding eval eval_loop eval_bslash
+sanity_escapes = refl
+
+-- ISO 10303-21 §6.3.3 print control directives: 'a\N\b' == 'ab', '\N\' != '\X\0A', '\F\' == ''
+abbrev pub ex_anb : List ℕ
+ex_anb = [ 39, 97, 92, 78, 92, 98, 39 ]
+
+abbrev pub ex_ab : List ℕ
+ex_ab = [ 39, 97, 98, 39 ]
+
+abbrev pub ex_lf_hex : List ℕ
+ex_lf_hex = [ 39, 92, 88, 92, 48, 65, 39 ]
+
+abbrev pub ex_ctrl_n : List ℕ
+ex_ctrl_n = [ 39, 92, 78, 92, 39 ]
+
+abbrev pub ex_ctrl_f : List ℕ
+ex_ctrl_f = [ 39, 92, 70, 92, 39 ]
+
+abbrev pub ex_bad_tab : List ℕ
+ex_bad_tab = [ 39, 92, 84, 92, 39 ]
+
+pub sanity_print_controls :
+    (eval ex_anb ≡ eval ex_ab)
+    × (eval ex_ctrl_n ≡ Some [])
+    × (eval ex_ctrl_f ≡ Some [])
+    × (eval ex_lf_hex ≡ Some [ 10 ])
+    × (eval ex_bad_tab ≡ None)
+unfolding eval eval_loop eval_bslash
+sanity_print_controls = (refl, refl, refl, refl, refl)
+
+-- Malformed refusals: bare quote, unclosed \X2\, empty \X2\\X0\
+abbrev pub ex_bare_quote : List ℕ
+ex_bare_quote = [ 39, 97, 39, 98, 39 ]
+
+abbrev pub ex_unclosed_x2 : List ℕ
+ex_unclosed_x2 = [ 39, 92, 88, 50, 92, 48, 48, 70, 67, 39 ]
+
+abbrev pub ex_empty_x2 : List ℕ
+ex_empty_x2 = [ 39, 92, 88, 50, 92, 92, 88, 48, 92, 39 ]
+
+pub sanity_refusals : (eval ex_bare_quote ≡ None) × (eval ex_unclosed_x2 ≡ None) × (eval ex_empty_x2 ≡ None)
+unfolding eval eval_loop eval_bslash eval_hex2 eval_hex2_tail
+sanity_refusals = (refl, refl, refl)
+
+-- Direct witnesses of the inductive Decoded relation for the three 'Müller' encodings.
+pub decoded_muller_x : Decoded ex_muller_x muller_cps
+decoded_muller_x =
+    (omega, refl, refl,
+      Decode.more 1 1 2 1 [ 77 ] [ 252, 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 1 1 77 omega refl (omega, omega, omega, omega))
+      (Decode.more 2 1 7 1 [ 252 ] [ 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.ext_x 2 1 252 omega refl refl refl refl)
+      (Decode.more 7 1 8 1 [ 108 ] [ 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 7 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 8 1 9 1 [ 108 ] [ 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 8 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 9 1 10 1 [ 101 ] [ 114 ] (omega, omega) (omega, omega)
+        (Step.plain 9 1 101 omega refl (omega, omega, omega, omega))
+      (Decode.more 10 1 11 1 [ 114 ] [] (omega, omega) (omega, omega)
+        (Step.plain 10 1 114 omega refl (omega, omega, omega, omega))
+      (Decode.done 1 (omega, omega))))))))
+
+pub decoded_muller_x2 : Decoded ex_muller_x2 muller_cps
+decoded_muller_x2 =
+    (omega, refl, refl,
+      Decode.more 1 1 2 1 [ 77 ] [ 252, 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 1 1 77 omega refl (omega, omega, omega, omega))
+      (Decode.more 2 1 14 1 [ 252 ] [ 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.ext_x2 2 14 1 [ 252 ] omega refl refl refl refl
+          (252, [], omega, refl, refl, Hex2Tail.close 10 omega refl refl refl refl, refl))
+      (Decode.more 14 1 15 1 [ 108 ] [ 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 14 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 15 1 16 1 [ 108 ] [ 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 15 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 16 1 17 1 [ 101 ] [ 114 ] (omega, omega) (omega, omega)
+        (Step.plain 16 1 101 omega refl (omega, omega, omega, omega))
+      (Decode.more 17 1 18 1 [ 114 ] [] (omega, omega) (omega, omega)
+        (Step.plain 17 1 114 omega refl (omega, omega, omega, omega))
+      (Decode.done 1 (omega, omega))))))))
+
+pub decoded_muller_s : Decoded ex_muller_s muller_cps
+decoded_muller_s =
+    (omega, refl, refl,
+      Decode.more 1 1 2 1 [ 77 ] [ 252, 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 1 1 77 omega refl (omega, omega, omega, omega))
+      (Decode.more 2 1 6 1 [ 252 ] [ 108, 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.ext_s 2 1 124 252 omega refl refl refl refl omega omega refl)
+      (Decode.more 6 1 7 1 [ 108 ] [ 108, 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 6 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 7 1 8 1 [ 108 ] [ 101, 114 ] (omega, omega) (omega, omega)
+        (Step.plain 7 1 108 omega refl (omega, omega, omega, omega))
+      (Decode.more 8 1 9 1 [ 101 ] [ 114 ] (omega, omega) (omega, omega)
+        (Step.plain 8 1 101 omega refl (omega, omega, omega, omega))
+      (Decode.more 9 1 10 1 [ 114 ] [] (omega, omega) (omega, omega)
+        (Step.plain 9 1 114 omega refl (omega, omega, omega, omega))
+      (Decode.done 1 (omega, omega))))))))

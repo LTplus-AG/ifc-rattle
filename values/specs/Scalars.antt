@@ -1,0 +1,154 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, length, refl
+from Rattle.scanner.specs use At, Key, Literal, Stopped, Away, Trivia, Ended, NotClass, Digits, digit, letter, key_rest, space
+from Rattle.scanner.specs.Spacing use trivia_unique, trivia_before, trivia_done
+from Rattle.scanner.specs.Numbers use key_unique, key_first, class_clash, digits_unique, no_number_clash
+from Rattle.scanner.specs.Strings use literal-unique, literal-unclosed
+from Rattle.scanner.specs.Records use ended_at, break_at, walk_break, clash
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.values.specs.Grammar use Parse, Fault, Decimal, Binary, BadEnum, BadAtom
+from Rattle.values.specs.Grammar.Kind use atom, pending, complete
+from Rattle.values.specs.Grammar.Parse use marker, reference, string, binary, enumeration, numeric, aggregate, wrapped, empty, begin, comma, finish
+from Rattle.values.specs.Grammar.Fault use scalar, limit, nested, typed
+from Rattle.values.specs.Numbers use First, decimal_first, decimal_clash, decimal_unique, binary_clash, binary_unique
+from Rattle.values.specs.Lists use Groups
+
+pending_start : {bs : List ℕ} {d i j : ℕ} {t : Bool}
+    → Parse bs d (pending t) i j → At bs i 40
+pending_start (begin _ _ _ _ at _) = at
+pending_start (comma _ _ _ _ _ _ prev _ _ _ _) = pending_start prev
+
+opens : {bs : List ℕ} {d i j : ℕ} {t : Bool}
+    → Parse bs d (complete t) i j → At bs i 40
+opens (empty _ _ _ at _ _) = at
+opens (finish _ _ _ _ _ _ prev _ _ _) = pending_start prev
+
+abbrev Ref : List ℕ → ℕ → ℕ → Type 0
+Ref bs i j = (v : ℕ) × (i + 1 < j) × (v ≤ 4294967295)
+    × Digits bs (i + 1) j v × NotClass digit bs j
+
+abbrev Enum : List ℕ → ℕ → ℕ → Type 0
+Enum bs i j = (h : ℕ) × Key bs (i + 1) h × At bs h 46 × (j ≡ h + 1)
+
+abbrev Word : List ℕ → ℕ → Type 0
+Word bs i = (b : ℕ) × At bs i b × (letter b ≡ true)
+
+abbrev Typed : List ℕ → ℕ → ℕ → ℕ → Type 0
+Typed bs d i j = (h k : ℕ) × (0 < d) × Key bs i h × NotClass key_rest bs h
+    × Trivia bs h k × Ended bs k × Parse bs (d - 1) (complete true) k j
+
+-- Expose the discriminating bytes alongside each payload. Only an enum
+-- and a leading-dot decimal can share a first byte. Their second bytes
+-- belong to disjoint classes.
+abbrev Form : List ℕ → ℕ → ℕ → ℕ → Type 0
+Form bs d i j =
+    (((At bs i 36 ⊎ At bs i 42) × (j ≡ i + 1))
+    ⊎ (At bs i 35 × Ref bs i j)
+    ⊎ (At bs i 39 × Literal bs (i + 1) j)
+    ⊎ (At bs i 34 × Binary bs (i + 1) j)
+    ⊎ (At bs i 46 × Word bs (i + 1) × Enum bs i j)
+    ⊎ (First bs i × Decimal bs i j)
+    ⊎ (At bs i 40 × (0 < d) × Parse bs (d - 1) (complete false) i j)
+    ⊎ (Word bs i × Typed bs d i j))
+
+form : {bs : List ℕ} {d i j : ℕ} → Parse bs d atom i j → Form bs d i j
+form (marker d i at) = inl (at, refl)
+form (reference d i j v at lo hi ds stop) = inr (inl (at, (v, lo, hi, ds, stop)))
+form (string d i j at lit) = inr (inr (inl (at, lit)))
+form (binary d i j at bits) = inr (inr (inr (inl (at, bits))))
+form (enumeration d i j at key dot) =
+    inr (inr (inr (inr (inl (at, key_first key, (j, key, dot, refl))))))
+form (numeric d i j num) =
+    inr (inr (inr (inr (inr (inl (decimal_first num, num))))))
+form (aggregate d i j pos g) =
+    inr (inr (inr (inr (inr (inr (inl (opens g, pos, g)))))))
+form (wrapped d i h k j pos key gap g) =
+    let a = opens g in
+    let stop = walk_break (trivia_before gap trivia_done) (break_at a (grind) (grind)) in
+    inr (inr (inr (inr (inr (inr (inr (key_first key, (h, k, pos, key, stop.1, gap,
+      ended_at a (grind) (λ u. grind), g))))))))
+
+pub atom_starts : {bs : List ℕ} {d i j : ℕ}
+    → Parse bs d atom i j → Stopped bs i × Away bs i 41
+atom_starts a = grind only (form a)
+
+typed_align : {bs : List ℕ} {d i j h k : ℕ}
+    → (x : Typed bs d i j) → Key bs i h → NotClass key_rest bs h → Trivia bs h k → Ended bs k → x.1 ≡ k
+typed_align x word stop gap end =
+    let same = key_unique x.3 word x.4 stop in
+    trivia_unique x.5 x.6 (grind same) end
+
+pub atom_unique : {bs : List ℕ} {d i j k : ℕ}
+    → Groups bs d → Parse bs d atom i j → Parse bs d atom i k → j ≡ k
+atom_unique ih (marker d i at) other = grind only (at, form other)
+atom_unique {bs} {k = k} ih (reference d i j v at lo hi ds stop) other =
+    let r : Ref bs i k = grind only (at, form other) in
+    (digits_unique ds r.3 stop r.4).0
+atom_unique ih (string d i j at lit) other = literal-unique lit (grind only (at, form other))
+atom_unique ih (binary d i j at bits) other = binary_unique bits (grind only (at, form other))
+atom_unique {bs} {k = k} ih (enumeration d i j at key dot) other =
+    let r : Enum bs i k = grind only (at, key_first key, form other) in
+    let same = key_unique key r.1 (break_at dot (grind) (grind)).1 (break_at r.2 (grind) (grind)).1 in
+    omega
+atom_unique ih (numeric d i j num) other =
+    decimal_unique num (grind only (decimal_first num, form other))
+atom_unique {k = k} ih (aggregate d i j pos g) other =
+    (ih pos i j false g).0 k (grind only (opens g, form other))
+atom_unique {bs} {k = z} ih (wrapped d i h k j pos key gap g) other =
+    let r : Typed bs d i z = grind only (key_first key, form other) in
+    let a = opens g in
+    let stop = walk_break (trivia_before gap trivia_done) (break_at a (grind) (grind)) in
+    let same = typed_align r key stop.1 gap (ended_at a (grind) (λ u. grind)) in
+    (ih pos k j true g).0 z (grind only (same, r.7))
+
+enum_clash : {bs : List ℕ} {s j : ℕ} → Enum bs s j → BadEnum bs (s + 1) → ⊥
+enum_clash a bad =
+    let first = key_first a.1 in
+    elim bad.1 [
+      | inl absent_letter ↦ class_clash absent_letter first.1 first.2
+      | inr v ↦
+          let same = key_unique a.1 v.1 (break_at a.2 (grind) (grind)).1 v.2 in
+          clash v.3 (grind same)
+    ]
+
+-- Faults with a decimal introducer and faults with an enum introducer
+-- both test a dot, so retain the next byte until the case is resolved.
+bad_scalar : {bs : List ℕ} {d i j : ℕ} → Parse bs d atom i j → BadAtom bs i → ⊥
+bad_scalar {bs} {d} {i} {j} p bad =
+    let ok = form p in
+    let head = (atom_starts p).0 in
+    let bounded = at_bound bs i head.1 in
+    elim bad [
+      | inl eof ↦ omega
+      | inr a ↦ elim a [
+        | inl hash ↦
+            let r : Ref bs i j = grind only (hash.0, ok) in
+            no_number_clash hash.1 r.3 r.1 r.2 r.4
+        | inr b ↦ elim b [
+          | inl quote ↦ literal-unclosed {i = j} (grind only (quote.0, ok)) quote.1
+          | inr c ↦ elim c [
+            | inl bits ↦ binary_clash {i = j} (grind only (bits.0, ok)) bits.1
+            | inr e ↦ elim e [
+              | inl dot ↦
+                  let word : Enum bs i j = grind only (dot.0, dot.1.0, ok, at_bound bs (i + 1)) in
+                  enum_clash word dot.1
+              | inr f ↦ elim f [
+                | inl num ↦ decimal_clash {i = j} (grind only (num.0, ok, at_bound bs (i + 1))) num.1
+                | inr unknown ↦ grind only (ok, unknown, bounded)
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]
+
+pub atom_clash : {bs : List ℕ} {d i j : ℕ}
+    → Groups bs d → Parse bs d atom i j → Fault bs atom i d → ⊥
+atom_clash ih p (scalar _ _ bad) = bad_scalar p bad
+atom_clash ih p (limit _ (inl at)) = grind only (at, form p)
+atom_clash ih p (limit _ (inr w)) = grind only (key_first w.1, form p)
+atom_clash {j = j} ih p (nested s d at bad pos) =
+    (ih pos s j false (grind only (at, form p))).1 bad
+atom_clash {bs} {j = j} ih p (typed s d h k key stop gap end bad pos) =
+    let r : Typed bs d s j = grind only (key_first key, form p) in
+    let same = typed_align r key stop gap end in
+    (ih pos k j true (grind only (same, r.7))).1 bad

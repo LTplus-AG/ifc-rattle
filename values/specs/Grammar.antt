@@ -1,0 +1,119 @@
+from RattleGenerated.Prelude use length, ℕ, Bool, List, true, false, leb, eqb, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.scanner.specs use NoNumber, Text, key_rest, letter, Stopped, Ended, digit, Trivia, At, Literal, Key, Digits, NotClass, Away
+
+abbrev pub byte_ok : Bool → ℕ → Bool
+byte_ok hex b = digit b || (hex && ((leb 65 b && leb b 70) || (leb 97 b && leb b 102)))
+
+-- No numeric interpretation. A span may be arbitrarily long.
+pub data Run (bs : List ℕ) (start : ℕ) (hex : Bool) : ℕ → Type 0 where
+  nil : Run bs start hex start
+  extend : (i b : ℕ) → Run bs start hex i → At bs i b → byte_ok hex b ≡ true → Run bs start hex (i + 1)
+
+abbrev pub Sign : List ℕ → ℕ → ℕ → Type 0
+Sign bs i j = (i ≡ j) ⊎ ((j ≡ i + 1) × (At bs i 43 ⊎ At bs i 45))
+
+abbrev pub Exponent : List ℕ → ℕ → ℕ → Type 0
+Exponent bs i j = (i ≡ j) ⊎ ((k : ℕ) × (At bs i 69 ⊎ At bs i 101) × Sign bs (i + 1) k × (k < j) × Run bs k false j)
+
+abbrev pub CompleteExponent : List ℕ → ℕ → ℕ → Type 0
+CompleteExponent bs i j = Exponent bs i j ×
+    (((i ≡ j) × Away bs i 69 × Away bs i 101) ⊎ ((i < j) × NotClass digit bs j))
+
+pub data Decimal (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  integer : (i k j : ℕ) → Sign bs start i → Run bs i false k → i < k → Away bs k 46
+      → NotClass digit bs k → CompleteExponent bs k j → Decimal bs start j
+  fraction : (i dot k j : ℕ) → Sign bs start i → Run bs i false dot → At bs dot 46
+      → Run bs (dot + 1) false k → i + 1 < k → NotClass digit bs k → CompleteExponent bs k j → Decimal bs start j
+
+-- Inside the double quotes, one padding digit precedes hexadecimal data.
+abbrev pub Binary : List ℕ → ℕ → ℕ → Type 0
+Binary bs i j = (b : ℕ) × At bs i b × (48 ≤ b) × (b ≤ 51)
+    × ((b ≡ 48) ⊎ (i + 1 < j - 1)) × Run bs (i + 1) true (j - 1) × At bs (j - 1) 34
+
+pub data Kind : Type 0 where
+  atom : Kind
+  pending : Bool → Kind
+  complete : Bool → Kind
+
+-- pending covers the opening parenthesis, zero or more comma-terminated
+-- items and all trivia before the next item. A typed group cannot take a comma.
+-- The first index counts available descents inside the current group.
+pub data Parse (bs : List ℕ) : ℕ → Kind → ℕ → ℕ → Type 0 where
+  marker : (d i : ℕ) → (At bs i 36 ⊎ At bs i 42) → Parse bs d atom i (i + 1)
+  reference : (d i j id : ℕ) → At bs i 35 → i + 1 < j → id ≤ 4294967295
+      → Digits bs (i + 1) j id → NotClass digit bs j → Parse bs d atom i j
+  string : (d i j : ℕ) → At bs i 39 → Literal bs (i + 1) j → Parse bs d atom i j
+  binary : (d i j : ℕ) → At bs i 34 → Binary bs (i + 1) j → Parse bs d atom i j
+  enumeration : (d i j : ℕ) → At bs i 46 → Key bs (i + 1) j → At bs j 46 → Parse bs d atom i (j + 1)
+  numeric : (d i j : ℕ) → Decimal bs i j → Parse bs d atom i j
+  aggregate : (d i j : ℕ) → 0 < d → Parse bs (d - 1) (complete false) i j → Parse bs d atom i j
+  wrapped : (d i h k j : ℕ) → 0 < d → Key bs i h → Trivia bs h k → Parse bs (d - 1) (complete true) k j → Parse bs d atom i j
+  empty : (d i j : ℕ) → At bs i 40 → Trivia bs (i + 1) j → At bs j 41 → Parse bs d (complete false) i (j + 1)
+  begin : (d i j : ℕ) (t : Bool) → At bs i 40 → Trivia bs (i + 1) j → Parse bs d (pending t) i j
+  comma : (d i j k c n : ℕ) → Parse bs d (pending false) i j → Parse bs d atom j k → Trivia bs k c
+      → At bs c 44 → Trivia bs (c + 1) n → Parse bs d (pending false) i n
+  finish : (d i j k c : ℕ) (t : Bool) → Parse bs d (pending t) i j → Parse bs d atom j k → Trivia bs k c
+      → At bs c 41 → Parse bs d (complete t) i (c + 1)
+
+abbrev pub Framed : List ℕ → ℕ → ℕ → Type 0
+Framed bs start end = (start < end) × At bs start 40 × At bs (end - 1) 41
+
+abbrev pub Arguments : List ℕ → ℕ → Type 0
+Arguments bs n = (start end : ℕ) × Trivia bs 0 start × Parse bs 127 (complete false) start end × Trivia bs end n
+
+-- An omitted optional sign must be absent, not merely left unread.
+abbrev pub SignedStart : List ℕ → ℕ → ℕ → Type 0
+SignedStart bs i j = Sign bs i j × (i ≡ j → Away bs i 43 × Away bs i 45)
+
+abbrev pub BadExponent : List ℕ → ℕ → Type 0
+BadExponent bs i = (j : ℕ) × (At bs i 69 ⊎ At bs i 101)
+    × SignedStart bs (i + 1) j × NotClass digit bs j
+
+abbrev pub BadBinary : List ℕ → ℕ → Type 0
+BadBinary bs i = NotClass (λ b. leb 48 b && leb b 51) bs i
+    ⊎ ((b k : ℕ) × At bs i b × (48 ≤ b) × (b ≤ 51) × Run bs (i + 1) true k
+        × NotClass (byte_ok true) bs k × (Away bs k 34 ⊎ ((48 < b) × (k ≡ i + 1))))
+
+-- Missing digits in either a mantissa or an exponent.
+abbrev pub BadDecimal : List ℕ → ℕ → Type 0
+BadDecimal bs s = (i d : ℕ) × SignedStart bs s i × Run bs i false d × NotClass digit bs d
+    × ((Away bs d 46 × ((i ≡ d) ⊎ BadExponent bs d))
+        ⊎ ((k : ℕ) × At bs d 46 × Run bs (d + 1) false k × NotClass digit bs k
+            × (((i ≡ d) × (k ≡ d + 1)) ⊎ BadExponent bs k)))
+
+abbrev pub BadEnum : List ℕ → ℕ → Type 0
+BadEnum bs i = NotClass digit bs i × (NotClass letter bs i
+    ⊎ ((h : ℕ) × Key bs i h × NotClass key_rest bs h × Away bs h 46))
+
+abbrev pub BadAtom : List ℕ → ℕ → Type 0
+BadAtom bs s =
+    (s ≡ length bs)
+    ⊎ (At bs s 35 × NoNumber bs (s + 1))
+    ⊎ (At bs s 39 × Text bs (s + 1) (length bs))
+    ⊎ (At bs s 34 × BadBinary bs (s + 1))
+    ⊎ (At bs s 46 × BadEnum bs (s + 1))
+    ⊎ (((At bs s 46 × NotClass letter bs (s + 1)) ⊎ At bs s 43 ⊎ At bs s 45
+        ⊎ ((b : ℕ) × At bs s b × digit b ≡ true)) × BadDecimal bs s)
+    ⊎ (NotClass letter bs s × NotClass digit bs s × Away bs s 36 × Away bs s 42
+       × Away bs s 35 × Away bs s 39 × Away bs s 34 × Away bs s 46 × Away bs s 43
+       × Away bs s 45 × Away bs s 40)
+
+-- Every descent consumes one nesting level. A failed group has a genuine
+-- opening fault, a failed next item, or a missing separator after an item.
+pub data Fault (bs : List ℕ) : Kind → ℕ → ℕ → Type 0 where
+  scalar : (s d : ℕ) → BadAtom bs s → Fault bs atom s d
+  limit : (s : ℕ) → (At bs s 40 ⊎ ((h : ℕ) × Key bs s h)) → Fault bs atom s 0
+  nested : (s d : ℕ) → At bs s 40 → Fault bs (complete false) s (d - 1) → 0 < d → Fault bs atom s d
+  typed : (s d h k : ℕ) → Key bs s h → NotClass key_rest bs h → Trivia bs h k → Ended bs k
+      → Fault bs (complete true) k (d - 1) → 0 < d → Fault bs atom s d
+  absent : (s d : ℕ) (t : Bool) → Away bs s 40 → Fault bs (complete t) s d
+  item : (s d j : ℕ) (t : Bool) → Parse bs d (pending t) s j → Ended bs j
+      → ((t ≡ true) ⊎ ((k : ℕ) × Trivia bs (s + 1) k × Ended bs k × Away bs k 41))
+      → Fault bs atom j d → Fault bs (complete t) s d
+  separator : (s d j k c : ℕ) (t : Bool) → Parse bs d (pending t) s j → Parse bs d atom j k
+      → Trivia bs k c → Ended bs c → Away bs c 41 → ((t ≡ true) ⊎ Away bs c 44)
+      → Fault bs (complete t) s d
+
+abbrev pub Refusal : List ℕ → Type 0
+Refusal bs = (s : ℕ) × Trivia bs 0 s × Ended bs s × (Fault bs (complete false) s 127
+    ⊎ ((j k : ℕ) × Parse bs 127 (complete false) s j × Trivia bs j k × Stopped bs k))

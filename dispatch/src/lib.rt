@@ -1,0 +1,21 @@
+//! Dispatch a source keyword to its first matching field policy.
+#![total]
+#![targets("x86_64-linux")]
+
+/// Table names use uppercase ASCII. The first equal name wins, including
+/// when two entries for that name carry different policies.
+pub fn find(key: &[u8], table: &[(Vec<u8>, Vec<u8>, bool)]) -> Option<usize>
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.First key.now table.now i }
+    ensures bound { (i : ℕ) → result ≡ Some i → i < length table.now }
+    ensures absent { result ≡ None → (i : ℕ) → ¬ specs.Found key.now table.now i }
+    ensures complete { (i : ℕ) → specs.First key.now table.now i → result ≡ Some i }
+{
+    let mut i = 0;
+    while i < table.len() {
+        if kinds::same(key, &table[i].0) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}

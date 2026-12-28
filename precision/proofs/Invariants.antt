@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≤◌, ◌-◌
+from Rattle.precision.specs use Before, Extract, Digits
+from Rattle.precision.crate.given use cut-given, digits-given
+
+abbrev pub cut {𝓁} : cut-given {𝓁, _}
+cut = record {
+    loop-i = λ p. (p.i ≤ p.limit) × Before p.bytes.now p.a p.b p.i;
+    loop-i-measure = λ p. p.limit - p.i;
+}
+
+abbrev pub digits {𝓁} : digits-given {𝓁, _}
+digits = record {
+    loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × Digits p.out × Extract p.bytes.now p.end p.i p.out;
+    loop-i-measure = λ p. p.i;
+}

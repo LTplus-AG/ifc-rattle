@@ -1,0 +1,171 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use
+    List, ℕ, ℤ, Bool, true, false, Option, Some, None, pos, length, [], ◌++◌,
+    ◌+◌, ◌-◌, ◌*◌, ◌+ℤ◌, ◌-ℤ◌, ◌≡◌, ◌≤◌, ◌<◌, ◌≤ℤ◌, ◌<ℤ◌, ◌⊎◌
+from Rattle.placement.specs use
+    Row, ScaledFrame, IrrationalBasis, IrrationalLocal,
+    ValidFrame, ScaledActs, ValidSteps, IdentitySteps, identity,
+    Decimal, SortedRows, UniqueRows, RowAt,
+    Chain, ChainPrefix, DistinctLinks, VisitedMatches,
+    WR21Chain, LocalRationalAt, LocalIrrationalAt, UnitAxis3DAt, NotSquare, OrthogonalBasis
+from Rattle.placement.crate.given use
+    pow10_i128-given, isqrt-given, gcd-given, compose_steps-given,
+    run_digits-given, parse_exponent-given, strip_zeros-given,
+    is_sorted_rows-given, find_row_sorted-given, find_row_linear-given,
+    contains_u32-given, walk_chain-given, evaluate_loaded-given
+
+abbrev pub pow10_i128 {𝓁} : pow10_i128-given {𝓁, _}
+pow10_i128 = record {
+  pow = λ p. (p.i ≤ p.k) × (pos 0 <ℤ p.acc) × (p.acc ≡ pos (10 ^ p.i));
+  pow-measure = λ p. p.k - p.i;
+}
+
+abbrev pub isqrt {𝓁} : isqrt-given {𝓁, _}
+isqrt = record {
+  root = λ p.
+      (p.lo < p.hi) × (p.hi ≤ 18446744073709551616) ×
+      (p.lo * p.lo ≤ p.n) × (p.n < p.hi * p.hi);
+  root-measure = λ p. p.hi - p.lo;
+}
+
+abbrev pub gcd {𝓁} : gcd-given {𝓁, _}
+gcd = record {
+  euclid = λ p. (((0 < p.a-initial) ⊎ (0 < p.b-initial)) → (0 < p.a) ⊎ (0 < p.b));
+  euclid-measure = λ p. p.b;
+}
+
+abbrev pub compose_steps {𝓁} : compose_steps-given {𝓁, _}
+compose_steps = record {
+  compose = λ p.
+      (p.i ≤ length p.steps.now) ×
+      ValidFrame p.acc_m p.acc_d ×
+      ScaledActs p.steps.now p.i p.acc_m p.acc_d ×
+      (IdentitySteps p.steps.now (length p.steps.now) → (p.acc_m ≡ identity) × (p.acc_d ≡ pos 1));
+  compose-measure = λ p. length p.steps - p.i;
+}
+
+abbrev pub run_digits {𝓁} : run_digits-given {𝓁, _}
+run_digits = record {
+  digits = λ p.
+      (p.start ≤ p.i) × (p.i ≤ length p.bytes.now) ×
+      (p.n ≤ 10000000000000000000000000000000000) ×
+      Decimal p.bytes.now p.start p.prefix p.i p.n;
+  digits-measure = λ p. length p.bytes - p.i;
+}
+
+abbrev pub parse_exponent {𝓁} : parse_exponent-given {𝓁, _}
+parse_exponent = record {
+  exp = λ p.
+      (p.begin ≤ p.i) × (p.i ≤ length p.bytes.now) ×
+      (p.mag ≤ 512) ×
+      Decimal p.bytes.now p.begin 0 p.i p.mag;
+  exp-measure = λ p. length p.bytes - p.i;
+}
+
+abbrev pub strip_zeros {𝓁} : strip_zeros-given {𝓁, _}
+strip_zeros = record {
+  strip = λ p.
+      (0 < p.raw) ×
+      (p.raw ≤ 10000000000000000000000000000000000) ×
+      (pos 0 -ℤ pos 1024 ≤ℤ p.exp) × (p.exp ≤ℤ pos 1024) ×
+      ((k : ℕ) × (p.exp ≡ p.exp-initial +ℤ pos k) × (p.raw-initial ≡ p.raw * 10 ^ k));
+  strip-measure = λ p. p.raw;
+}
+
+abbrev pub is_sorted_rows {𝓁} : is_sorted_rows-given {𝓁, _}
+is_sorted_rows = record {
+  sorted = λ p.
+      (1 ≤ p.i) ×
+      (length p.rows.now ≡ 0 ⊎ p.i ≤ length p.rows.now) ×
+      SortedRows p.rows.now p.i;
+  sorted-measure = λ p. length p.rows - p.i;
+}
+
+abbrev pub find_row_sorted {𝓁} : find_row_sorted-given {𝓁, _}
+find_row_sorted = record {
+  bsearch = λ p.
+      (p.lo ≤ p.hi) × (p.hi ≤ length p.rows.now) ×
+      (SortedRows p.rows.now (length p.rows.now) →
+       (k : ℕ) (rk : Row) → RowAt p.rows.now p.id k rk → (p.lo ≤ k) × (k < p.hi));
+  bsearch-measure = λ p. p.hi - p.lo;
+}
+
+abbrev pub find_row_linear {𝓁} : find_row_linear-given {𝓁, _}
+find_row_linear = record {
+  lsearch = λ p.
+      (p.i ≤ length p.rows.now) ×
+      ((k : ℕ) (rk : Row) → k < p.i → ¬ RowAt p.rows.now p.id k rk);
+  lsearch-measure = λ p. length p.rows - p.i;
+}
+
+abbrev pub contains_u32 {𝓁} : contains_u32-given {𝓁, _}
+contains_u32 = record {
+  seen = λ p.
+      (p.i ≤ length p.xs.now) ×
+      ((k : ℕ) → k < p.i → ¬ (get_elem? p.xs.now k ≡ Some p.target));
+  seen-measure = λ p. length p.xs - p.i;
+}
+
+abbrev pub walk_chain {𝓁} : walk_chain-given {𝓁, _}
+walk_chain = record {
+  walk = λ p.
+      (length p.links ≤ 64) ×
+      ChainPrefix p.bytes.now p.rows.now p.target_id p.links p.cur ×
+      DistinctLinks p.links ×
+      VisitedMatches p.links p.visited ×
+      ((p.sorted ≡ true → SortedRows p.rows.now (length p.rows.now)) →
+       UniqueRows p.rows.now →
+       (full : List (ℕ × ℕ)) →
+       Chain p.bytes.now p.rows.now p.target_id full →
+       DistinctLinks full →
+       length full ≤ 64 →
+       (rem : List (ℕ × ℕ)) × (full ≡ p.links ++ rem) ×
+       (((p.cur ≡ None) × (rem ≡ []))
+        ⊎ ((nid : ℕ) × (p.cur ≡ Some nid) × Chain p.bytes.now p.rows.now nid rem)));
+  walk-measure = λ p. 64 - length p.links;
+}
+
+abbrev pub evaluate_loaded {𝓁} : evaluate_loaded-given {𝓁, _}
+evaluate_loaded = record {
+  eval = λ p.
+      (p.i ≤ p.depth) ×
+      (length p.dims ≡ p.i) ×
+      WR21Chain p.dims p.i ×
+      ((0 < p.i) → get_elem? p.dims (p.i - 1) ≡ Some p.prev_dim) ×
+      ((j lp_id axis_id d : ℕ) →
+        j < p.i →
+        get_elem? p.links j ≡ Some (lp_id, axis_id) →
+        get_elem? p.dims j ≡ Some d →
+        ((f : ScaledFrame) × LocalRationalAt p.bytes.now p.rows.now axis_id d f)
+        ⊎ ((loc : IrrationalLocal) × LocalIrrationalAt p.bytes.now p.rows.now axis_id d loc)) ×
+      (p.first_irr ≡ None →
+        (length p.steps ≡ p.i) ×
+        ValidSteps p.steps p.i ×
+        ((j lp_id axis_id d : ℕ) (f : ScaledFrame) →
+          j < p.i →
+          get_elem? p.links j ≡ Some (lp_id, axis_id) →
+          get_elem? p.dims j ≡ Some d →
+          get_elem? p.steps j ≡ Some f →
+          LocalRationalAt p.bytes.now p.rows.now axis_id d f)) ×
+      ((w : IrrationalBasis) → p.first_irr ≡ Some w →
+        (w.2 ≡ p.depth) ×
+        NotSquare w.4 w.5 ×
+        OrthogonalBasis w.6 w.7 w.8 ×
+        (pos 0 <ℤ w.10) ×
+        ((k d : ℕ) × (k < p.i) ×
+         (get_elem? p.links k ≡ Some (w.0, w.1)) ×
+         (get_elem? p.dims k ≡ Some d) ×
+         LocalIrrationalAt p.bytes.now p.rows.now w.1 d (w.3, w.4, w.5, w.6, w.7, w.8, w.9, w.10))) ×
+      (((j lp_id axis_id : ℕ) → get_elem? p.links j ≡ Some (lp_id, axis_id) →
+          UnitAxis3DAt p.bytes.now p.rows.now axis_id) →
+       (p.sorted ≡ true → SortedRows p.rows.now (length p.rows.now)) →
+       UniqueRows p.rows.now →
+       (p.first_irr ≡ None) ×
+       ((0 < p.i) → p.prev_dim ≡ 3) ×
+       IdentitySteps p.steps p.i);
+  eval-measure = λ p. p.depth - p.i;
+}

@@ -1,0 +1,1372 @@
+//! End-to-end verified IFC Local Placement extractor and exact chain composer.
+//! Operates directly on raw IFC-SPF bytes with machine-checked byte-to-matrix
+//! semantic binding, orthogonality, right-handedness, AxisAndRefDirProvision,
+//! WR21 across full chains, irrational-norm witnesses, and chain action.
+#![targets("x86_64-linux")]
+#![total]
+
+use parser::Row;
+use compose::Matrix;
+use compose::Wide;
+
+ghost { from native.List use get_elem? };
+ghost { from RattleOwnership.References use RefValue };
+
+pub type Vec3 = (i128, i128, i128);
+pub type ScaledFrame = (Matrix, i128);
+pub type RationalFrame = (usize, i128, Matrix);
+// (step_lp_id, axis_row_id, depth, axis_tag, norm_sq, root, xv, yv, zv, origin, origin_scale)
+// axis_tag: 0 = z, 1 = y, 2 = x
+pub type IrrationalBasis = (u32, u32, usize, u8, u128, u128, Vec3, Vec3, Vec3, Vec3, i128);
+pub type IrrationalLocal = (u8, u128, u128, Vec3, Vec3, Vec3, Vec3, i128);
+pub type LocalEval = (usize, Result<ScaledFrame, IrrationalLocal>);
+pub type Outcome = Result<Result<RationalFrame, IrrationalBasis>, u8>;
+
+// ---- Checked i128 / u128 arithmetic ----
+
+fn abs_u128(x: i128) -> Option<u128>
+    ensures sound { (a : ℕ) → result ≡ Some a → (x ≡ pos a) ⊎ (x ≡ pos 0 -ℤ pos a) }
+    ensures bound { (a : ℕ) → result ≡ Some a → a ≤ 170141183460469231731687303715884105727 }
+    ensures complete { specs.Fits128 x → ¬ (result ≡ None) }
+{
+    if x < -170141183460469231731687303715884105727 {
+        return None;
+    }
+    if x < 0 {
+        return Some((-x) as u128);
+    }
+    Some(x as u128)
+}
+
+fn neg_i128(x: i128) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ pos 0 -ℤ x }
+    ensures complete { specs.Fits128 x → ¬ (result ≡ None) }
+{
+    if x < -170141183460469231731687303715884105727 {
+        return None;
+    }
+    Some(-x)
+}
+
+fn add_i128(a: i128, b: i128) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ a +ℤ b }
+    ensures complete { specs.Fits128 (a +ℤ b) → ¬ (result ≡ None) }
+{
+    if b >= 0 {
+        if a > 170141183460469231731687303715884105727 - b {
+            return None;
+        }
+        return Some(a + b);
+    }
+    if a < -170141183460469231731687303715884105727 - b {
+        return None;
+    }
+    Some(a + b)
+}
+
+fn sub_i128(a: i128, b: i128) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ a -ℤ b }
+    ensures complete { specs.Fits128 b → specs.Fits128 (a -ℤ b) → ¬ (result ≡ None) }
+{
+    let nb = neg_i128(b)?;
+    add_i128(a, nb)
+}
+
+fn mul_i128(a: i128, b: i128) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ a *ℤ b }
+    ensures unit { (a ≡ pos 1) ⊎ (b ≡ pos 1) → specs.Fits128 a → specs.Fits128 b → result ≡ Some (a *ℤ b) }
+    ensures small { specs.SmallInt a → specs.SmallInt b → result ≡ Some (a *ℤ b) }
+{
+    let ua = abs_u128(a)?;
+    let ub = abs_u128(b)?;
+    if ua == 0 || ub == 0 {
+        return Some(0);
+    }
+    if ub > 170141183460469231731687303715884105727 / ua {
+        return None;
+    }
+    prove! { ua * ub ≤ 170141183460469231731687303715884105727 };
+    let prod = ua * ub;
+    let neg = (a < 0) != (b < 0);
+    if neg {
+        return Some(-(prod as i128));
+    }
+    Some(prod as i128)
+}
+
+fn div_exact(x: i128, g: i128) -> Option<i128>
+    requires { pos 0 <ℤ g }
+    ensures sound { (q : ℤ) → result ≡ Some q → x ≡ g *ℤ q }
+{
+    if x % g != 0 {
+        return None;
+    }
+    Some(x / g)
+}
+
+fn add_u128(a: u128, b: u128) -> Option<u128>
+    ensures sound { (v : ℕ) → result ≡ Some v → v ≡ a + b }
+    ensures complete { a + b ≤ 340282366920938463463374607431768211455 → result ≡ Some (a + b) }
+{
+    if a > 340282366920938463463374607431768211455 - b {
+        return None;
+    }
+    Some(a + b)
+}
+
+fn sq_u128(x: i128) -> Option<u128>
+    ensures sound { (n : ℕ) → result ≡ Some n → pos n ≡ x *ℤ x }
+    ensures small { specs.SmallInt x → (n : ℕ) × (result ≡ Some n) × (pos n ≡ x *ℤ x) }
+{
+    let a = abs_u128(x)?;
+    if a > 18446744073709551615 {
+        return None;
+    }
+    prove! { a * a ≤ 340282366920938463426481119284349108225 };
+    Some(a * a)
+}
+
+fn norm_sq_u128(v: Vec3) -> Option<u128>
+    ensures sound { (n : ℕ) → result ≡ Some n → pos n ≡ specs.dot3 v v }
+    ensures small {
+        specs.SmallInt v.0 → specs.SmallInt v.1 → specs.SmallInt v.2 →
+        (n : ℕ) × (result ≡ Some n) × (pos n ≡ specs.dot3 v v)
+    }
+{
+    let x = sq_u128(v.0)?;
+    let y = sq_u128(v.1)?;
+    let z = sq_u128(v.2)?;
+    let xy = add_u128(x, y)?;
+    add_u128(xy, z)
+}
+
+fn cross3_i128(a: Vec3, b: Vec3) -> Option<Vec3>
+    ensures sound { (v : specs.Vec3) → result ≡ Some v → v ≡ specs.cross3 a b }
+    ensures unit_zx {
+        a ≡ (pos 0, pos 0, pos 1) → b ≡ (pos 1, pos 0, pos 0) →
+        result ≡ Some (pos 0, pos 1, pos 0)
+    }
+    ensures unit_yz {
+        a ≡ (pos 0, pos 1, pos 0) → b ≡ (pos 0, pos 0, pos 1) →
+        result ≡ Some (pos 1, pos 0, pos 0)
+    }
+{
+    let p0 = mul_i128(a.1, b.2)?;
+    let q0 = mul_i128(a.2, b.1)?;
+    let c0 = sub_i128(p0, q0)?;
+    let p1 = mul_i128(a.2, b.0)?;
+    let q1 = mul_i128(a.0, b.2)?;
+    let c1 = sub_i128(p1, q1)?;
+    let p2 = mul_i128(a.0, b.1)?;
+    let q2 = mul_i128(a.1, b.0)?;
+    let c2 = sub_i128(p2, q2)?;
+    Some((c0, c1, c2))
+}
+
+fn scale3_i128(k: i128, v: Vec3) -> Option<Vec3>
+    ensures sound { (out : specs.Vec3) → result ≡ Some out → out ≡ specs.scale3 k v }
+    ensures one {
+        k ≡ pos 1 → specs.Fits128 v.0 → specs.Fits128 v.1 → specs.Fits128 v.2 →
+        result ≡ Some v
+    }
+{
+    let x = mul_i128(k, v.0)?;
+    let y = mul_i128(k, v.1)?;
+    let z = mul_i128(k, v.2)?;
+    Some((x, y, z))
+}
+
+fn dot4_i128(r: Wide, p: Wide) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ specs.dot r p }
+{
+    let a = mul_i128(r.0, p.0)?;
+    let b = mul_i128(r.1, p.1)?;
+    let c = mul_i128(r.2, p.2)?;
+    let d = mul_i128(r.3, p.3)?;
+    let ab = add_i128(a, b)?;
+    let abc = add_i128(ab, c)?;
+    add_i128(abc, d)
+}
+
+fn pow10_i128(k: usize) -> Option<i128>
+    ensures sound { (v : ℤ) → result ≡ Some v → (pos 0 <ℤ v) × (v ≡ pos (10 ^ k)) × (k ≤ 37) }
+    ensures zero { k ≡ 0 → result ≡ Some (pos 1) }
+{
+    if k > 37 {
+        return None;
+    }
+    let mut acc: i128 = 1;
+    let mut i: usize = 0;
+    'pow: while i < k {
+        acc = mul_i128(acc, 10)?;
+        i += 1;
+    }
+    Some(acc)
+}
+
+// ---- Verified integer square root ----
+
+pub fn isqrt(n: u128) -> u128
+    ensures { specs.SqrtBounds n result }
+    ensures bound { result ≤ 18446744073709551615 }
+    ensures one { n ≡ 1 → result ≡ 1 }
+{
+    let mut lo: u128 = 0;
+    let mut hi: u128 = 18446744073709551616;
+    'root: while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        prove! { mid ≤ 18446744073709551615 };
+        prove! { mid * mid ≤ 340282366920938463426481119284349108225 };
+        if mid * mid <= n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+// ---- GCD & verified exact frame reduction ----
+
+fn gcd(mut a: u128, mut b: u128) -> u128
+    ensures pos { (0 < a) ⊎ (0 < b) → 0 < result }
+{
+    'euclid: while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+fn abs_or_zero(x: i128) -> u128 {
+    match abs_u128(x) {
+        Some(v) => v,
+        None => 0,
+    }
+}
+
+fn gcd_row(g: u128, r: Wide) -> u128 {
+    let g0 = gcd(g, abs_or_zero(r.0));
+    let g1 = gcd(g0, abs_or_zero(r.1));
+    let g2 = gcd(g1, abs_or_zero(r.2));
+    gcd(g2, abs_or_zero(r.3))
+}
+
+fn div_row(r: Wide, g: i128) -> Option<Wide>
+    requires { pos 0 <ℤ g }
+    ensures sound { (out : specs.Vector) → result ≡ Some out → r ≡ specs.scale_row g out }
+{
+    let a = div_exact(r.0, g)?;
+    let b = div_exact(r.1, g)?;
+    let c = div_exact(r.2, g)?;
+    let d = div_exact(r.3, g)?;
+    Some((a, b, c, d))
+}
+
+fn try_reduce_frame(m: Matrix, d: i128, g: i128) -> Option<(Matrix, i128)>
+    requires { (pos 0 <ℤ g) × specs.ValidFrame m d }
+    ensures sound {
+        (res : specs.ScaledFrame) → result ≡ Some res →
+        (m ≡ specs.scale_mat g res.0) × (d ≡ g *ℤ res.1) × specs.ValidFrame res.0 res.1
+    }
+{
+    let r0 = div_row(m.0, g)?;
+    let r1 = div_row(m.1, g)?;
+    let r2 = div_row(m.2, g)?;
+    let dr = div_exact(d, g)?;
+    let out = (r0, r1, r2);
+    prove! { specs.ValidFrame out dr };
+    Some((out, dr))
+}
+
+fn reduce_frame(m: Matrix, d: i128) -> (Matrix, i128, i128)
+    requires { specs.ValidFrame m d }
+    ensures {
+        (pos 0 <ℤ result.2) × (m ≡ specs.scale_mat result.2 result.0) ×
+        (d ≡ result.2 *ℤ result.1) × specs.ValidFrame result.0 result.1
+    }
+    ensures id_kept {
+        m ≡ specs.identity → d ≡ pos 1 → (result.0 ≡ specs.identity) × (result.1 ≡ pos 1)
+    }
+{
+    let g0 = abs_or_zero(d);
+    let g1 = gcd_row(g0, m.0);
+    let g2 = gcd_row(g1, m.1);
+    let g3 = gcd_row(g2, m.2);
+    if g3 <= 1 || g3 > 170141183460469231731687303715884105727 {
+        return (m, d, 1);
+    }
+    let gi = g3 as i128;
+    match try_reduce_frame(m, d, gi) {
+        Some((mr, dr)) => (mr, dr, gi),
+        None => (m, d, 1),
+    }
+}
+
+fn reduce_vec3(v: Vec3) -> (Vec3, i128)
+    ensures { (pos 0 <ℤ result.1) × (v ≡ specs.scale3 result.1 result.0) }
+{
+    let g0 = gcd(abs_or_zero(v.0), abs_or_zero(v.1));
+    let g1 = gcd(g0, abs_or_zero(v.2));
+    if g1 <= 1 || g1 > 170141183460469231731687303715884105727 {
+        return (v, 1);
+    }
+    let gi = g1 as i128;
+    let Some(x) = div_exact(v.0, gi) else { return (v, 1); };
+    let Some(y) = div_exact(v.1, gi) else { return (v, 1); };
+    let Some(z) = div_exact(v.2, gi) else { return (v, 1); };
+    ((x, y, z), gi)
+}
+
+// ---- Verified orthogonal basis construction (IfcBuildAxes) ----
+
+fn from_cols(x: Vec3, y: Vec3, z: Vec3, t: Vec3) -> Matrix
+    ensures { result ≡ specs.from_cols x y z t }
+{
+    ((x.0, y.0, z.0, t.0),
+     (x.1, y.1, z.1, t.1),
+     (x.2, y.2, z.2, t.2))
+}
+
+fn build_basis_3d(z: Vec3, ref_vec: Vec3)
+    -> Result<Result<ScaledFrame, (u8, u128, u128, Vec3, Vec3, Vec3)>, u8>
+    ensures rational {
+        (f : specs.ScaledFrame) → result ≡ Ok (Ok f) → specs.Basis3D z ref_vec f.0 f.1
+    }
+    ensures irrational {
+        (tag ns r : ℕ) (xv yv zv : specs.Vec3) → result ≡ Ok (Err (tag, ns, r, xv, yv, zv)) →
+        specs.Irrational3D z ref_vec tag ns r xv yv zv
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+    ensures unit {
+        z ≡ (pos 0, pos 0, pos 1) → ref_vec ≡ (pos 1, pos 0, pos 0) →
+        result ≡ Ok (Ok (specs.identity, pos 1))
+    }
+{
+    let Some(zz) = norm_sq_u128(z) else { return Err(9); };
+    if zz == 0 {
+        return Err(7);
+    }
+    let Some(y) = cross3_i128(z, ref_vec) else { return Err(9); };
+    let Some(yy) = norm_sq_u128(y) else { return Err(9); };
+    if yy == 0 {
+        return Err(8);
+    }
+    let Some(x) = cross3_i128(y, z) else { return Err(9); };
+    let Some(xx) = norm_sq_u128(x) else { return Err(9); };
+    if xx == 0 {
+        return Err(8);
+    }
+    prove! { specs.OrthogonalBasis x y z };
+    let nz = isqrt(zz);
+    if nz * nz != zz {
+        return Ok(Err((0, zz, nz, x, y, z)));
+    }
+    let ny = isqrt(yy);
+    if ny * ny != yy {
+        return Ok(Err((1, yy, ny, x, y, z)));
+    }
+    let nx = isqrt(xx);
+    if nx * nx != xx {
+        return Ok(Err((2, xx, nx, x, y, z)));
+    }
+    let nz_i = nz as i128;
+    let ny_i = ny as i128;
+    let Some(denom) = mul_i128(ny_i, nz_i) else { return Err(9); };
+    let Some(y_col) = scale3_i128(nz_i, y) else { return Err(9); };
+    let Some(z_col) = scale3_i128(ny_i, z) else { return Err(9); };
+    let m = from_cols(x, y_col, z_col, (0, 0, 0));
+    prove! { specs.ValidFrame m denom };
+    let (mr, dr, _g) = reduce_frame(m, denom);
+    Ok(Ok((mr, dr)))
+}
+
+fn build_basis_2d(dx: i128, dy: i128)
+    -> Result<Result<ScaledFrame, (u8, u128, u128, Vec3, Vec3, Vec3)>, u8>
+    ensures rational {
+        (f : specs.ScaledFrame) → result ≡ Ok (Ok f) → specs.Basis2D dx dy f.0 f.1
+    }
+    ensures irrational {
+        (tag ns r : ℕ) (xv yv zv : specs.Vec3) → result ≡ Ok (Err (tag, ns, r, xv, yv, zv)) →
+        specs.Irrational2D dx dy tag ns r xv yv zv
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+{
+    let Some(ndy) = neg_i128(dy) else { return Err(9); };
+    let x: Vec3 = (dx, dy, 0);
+    let y: Vec3 = (ndy, dx, 0);
+    let z: Vec3 = (0, 0, 1);
+    let Some(xx) = norm_sq_u128(x) else { return Err(9); };
+    if xx == 0 {
+        return Err(7);
+    }
+    prove! { specs.OrthogonalBasis x y z };
+    let r = isqrt(xx);
+    if r * r != xx {
+        return Ok(Err((2, xx, r, x, y, z)));
+    }
+    let ri = r as i128;
+    let m = from_cols(x, y, (0, 0, ri), (0, 0, 0));
+    prove! { specs.ValidFrame m ri };
+    let (mr, dr, _g) = reduce_frame(m, ri);
+    Ok(Ok((mr, dr)))
+}
+
+// ---- Verified local frame alignment (rotation + translation) ----
+
+fn align_factors(dr: i128, st: i128) -> (i128, i128)
+    requires { (pos 0 <ℤ dr) × (pos 0 <ℤ st) }
+    ensures { (pos 0 <ℤ result.0) × (pos 0 <ℤ result.1) × (dr *ℤ result.0 ≡ st *ℤ result.1) }
+    ensures one { dr ≡ pos 1 → st ≡ pos 1 → result ≡ (pos 1, pos 1) }
+{
+    let g = gcd(dr as u128, st as u128);
+    if g <= 1 || g > 170141183460469231731687303715884105727 {
+        return (st, dr);
+    }
+    let gi = g as i128;
+    let Some(kr) = div_exact(st, gi) else { return (st, dr); };
+    let Some(kt) = div_exact(dr, gi) else { return (st, dr); };
+    if kr <= 0 || kt <= 0 {
+        return (st, dr);
+    }
+    (kr, kt)
+}
+
+fn align_frame(rot: Matrix, dr: i128, origin: Vec3, st: i128) -> Option<ScaledFrame>
+    requires { specs.ValidFrame rot dr × (pos 0 <ℤ st) }
+    ensures sound {
+        (res : specs.ScaledFrame) → result ≡ Some res →
+        specs.AlignedFrame rot dr origin st res
+    }
+    ensures unit {
+        rot ≡ specs.identity → dr ≡ pos 1 → origin ≡ (pos 0, pos 0, pos 0) → st ≡ pos 1 →
+        result ≡ Some (specs.identity, pos 1)
+    }
+{
+    let (kr, kt) = align_factors(dr, st);
+    let denom = mul_i128(dr, kr)?;
+    let c0 = scale3_i128(kr, (rot.0.0, rot.1.0, rot.2.0))?;
+    let c1 = scale3_i128(kr, (rot.0.1, rot.1.1, rot.2.1))?;
+    let c2 = scale3_i128(kr, (rot.0.2, rot.1.2, rot.2.2))?;
+    let ct = scale3_i128(kt, origin)?;
+    let m = from_cols(c0, c1, c2, ct);
+    prove! { specs.ValidFrame m denom };
+    prove! { specs.AlignedTranslation m denom origin st };
+    Some((m, denom))
+}
+
+// ---- Verified scaled matrix composition (using compose::chain + i128 fallback) ----
+
+fn fits_i32(x: i128) -> Option<i32>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ x }
+    ensures small { specs.SmallInt x → result ≡ Some x }
+{
+    if x < -2147483648 || x > 2147483647 {
+        return None;
+    }
+    Some(x as i32)
+}
+
+fn fits_i64(x: i128) -> Option<i64>
+    ensures sound { (v : ℤ) → result ≡ Some v → v ≡ x }
+    ensures small { specs.SmallInt x → result ≡ Some x }
+{
+    if x < -9223372036854775808 || x > 9223372036854775807 {
+        return None;
+    }
+    Some(x as i64)
+}
+
+fn row_i32(r: Wide) -> Option<frame::Row>
+    ensures sound { (v : specs.Vector) → result ≡ Some v → v ≡ r }
+    ensures small {
+        specs.SmallInt r.0 → specs.SmallInt r.1 → specs.SmallInt r.2 → specs.SmallInt r.3 →
+        result ≡ Some r
+    }
+{
+    Some((fits_i32(r.0)?, fits_i32(r.1)?, fits_i32(r.2)?, fits_i32(r.3)?))
+}
+
+fn row_i64(r: Wide) -> Option<frame::Point>
+    ensures sound { (v : specs.Vector) → result ≡ Some v → v ≡ r }
+    ensures small {
+        specs.SmallInt r.0 → specs.SmallInt r.1 → specs.SmallInt r.2 → specs.SmallInt r.3 →
+        result ≡ Some r
+    }
+{
+    Some((fits_i64(r.0)?, fits_i64(r.1)?, fits_i64(r.2)?, fits_i64(r.3)?))
+}
+
+fn product_row_i128(x: Wide, a: Wide, b: Wide, c: Wide, w: i128) -> Option<Wide>
+    ensures sound {
+        (v : specs.Vector) → result ≡ Some v →
+        v ≡ (specs.dot x (a.0, b.0, c.0, pos 0),
+             specs.dot x (a.1, b.1, c.1, pos 0),
+             specs.dot x (a.2, b.2, c.2, pos 0),
+             specs.dot x (a.3, b.3, c.3, w))
+    }
+{
+    let c0 = dot4_i128(x, (a.0, b.0, c.0, 0))?;
+    let c1 = dot4_i128(x, (a.1, b.1, c.1, 0))?;
+    let c2 = dot4_i128(x, (a.2, b.2, c.2, 0))?;
+    let c3 = dot4_i128(x, (a.3, b.3, c.3, w))?;
+    Some((c0, c1, c2, c3))
+}
+
+fn product_i128(p: Matrix, c: Matrix, w: i128) -> Option<Matrix>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+        out ≡ specs.product p.0 p.1 p.2 c.0 c.1 c.2 w
+    }
+{
+    let r0 = product_row_i128(p.0, c.0, c.1, c.2, w)?;
+    let r1 = product_row_i128(p.1, c.0, c.1, c.2, w)?;
+    let r2 = product_row_i128(p.2, c.0, c.1, c.2, w)?;
+    Some((r0, r1, r2))
+}
+
+fn try_compose_small(p: Matrix, c: Matrix, w: i128) -> Option<Matrix>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+        out ≡ specs.product p.0 p.1 p.2 c.0 c.1 c.2 w
+    }
+    ensures id_id {
+        p ≡ specs.identity → c ≡ specs.identity → w ≡ pos 1 →
+        result ≡ Some specs.identity
+    }
+{
+    let x = row_i32(p.0)?;
+    let y = row_i32(p.1)?;
+    let z = row_i32(p.2)?;
+    let a = row_i64(c.0)?;
+    let b = row_i64(c.1)?;
+    let d = row_i64(c.2)?;
+    let wi = fits_i64(w)?;
+    Some(compose::chain(x, y, z, a, b, d, wi))
+}
+
+fn multiply_frames(parent: ScaledFrame, child: ScaledFrame) -> Option<ScaledFrame>
+    requires { specs.ValidFrame parent.0 parent.1 × specs.ValidFrame child.0 child.1 }
+    ensures sound {
+        (res : specs.ScaledFrame) → result ≡ Some res →
+        (res.0 ≡ specs.product parent.0.0 parent.0.1 parent.0.2 child.0.0 child.0.1 child.0.2 child.1) ×
+        (res.1 ≡ parent.1 *ℤ child.1) ×
+        specs.ValidFrame res.0 res.1
+    }
+    ensures id_id {
+        parent ≡ (specs.identity, pos 1) → child ≡ (specs.identity, pos 1) →
+        result ≡ Some (specs.identity, pos 1)
+    }
+{
+    let denom = mul_i128(parent.1, child.1)?;
+    let mat = match try_compose_small(parent.0, child.0, child.1) {
+        Some(m) => m,
+        None => product_i128(parent.0, child.0, child.1)?,
+    };
+    prove! { specs.ValidFrame mat denom };
+    Some((mat, denom))
+}
+
+/// Compose verified child-to-parent local frames into a single reduced frame.
+pub fn compose_steps(steps: &[ScaledFrame]) -> Option<ScaledFrame>
+    requires { specs.ValidSteps steps.now (length steps.now) }
+    ensures sound {
+        (res : specs.ScaledFrame) → result ≡ Some res →
+        specs.ValidFrame res.0 res.1 × specs.ScaledActs steps.now (length steps.now) res.0 res.1
+    }
+    ensures complete_id {
+        specs.IdentitySteps steps.now (length steps.now) →
+        result ≡ Some (specs.identity, pos 1)
+    }
+{
+    let mut acc_m: Matrix = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0));
+    let mut acc_d: i128 = 1;
+    let mut i: usize = 0;
+    'compose: while i < steps.len() {
+        let step = steps[i];
+        let (raw_m, raw_d) = multiply_frames(step, (acc_m, acc_d))?;
+        let (red_m, red_d, _g) = reduce_frame(raw_m, raw_d);
+        acc_m = red_m;
+        acc_d = red_d;
+        i += 1;
+    }
+    Some((acc_m, acc_d))
+}
+
+// ---- Exact STEP decimal parser directly on raw bytes ----
+
+fn parse_sign(bytes: &[u8]) -> (usize, bool)
+    ensures { specs.Sign bytes.now result.0 result.1 }
+    ensures bound { result.0 ≤ length bytes.now }
+    ensures zero_tok { specs.ZeroDecimalTok bytes.now → result ≡ (0, false) }
+{
+    if bytes.len() > 0 {
+        if bytes[0] == b'-' { return (1, true); }
+        if bytes[0] == b'+' { return (1, false); }
+    }
+    (0, false)
+}
+
+fn run_digits(bytes: &[u8], start: usize, prefix: u128) -> Option<(usize, u128)>
+    requires { (start ≤ length bytes.now) × (prefix ≤ 10000000000000000000000000000000000) }
+    ensures sound { (j v : ℕ) → result ≡ Some (j, v) → specs.Run bytes.now start prefix j v }
+    ensures bound { (j v : ℕ) → result ≡ Some (j, v) → v ≤ 10000000000000000000000000000000000 }
+    ensures zero_head {
+        specs.ZeroDecimalTok bytes.now → start ≡ 0 → prefix ≡ 0 → result ≡ Some (1, 0)
+    }
+    ensures zero_tail {
+        specs.ZeroDecimalTok bytes.now → start ≡ 2 → prefix ≡ 0 → result ≡ Some (2, 0)
+    }
+{
+    let mut i = start;
+    let mut n = prefix;
+    'digits: while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return Some((i, n));
+        }
+        n = n * 10 + (b - b'0') as u128;
+        if n > 10000000000000000000000000000000000 {
+            return None;
+        }
+        i += 1;
+    }
+    Some((i, n))
+}
+
+fn parse_mantissa(bytes: &[u8], start: usize) -> Option<(usize, u128, usize)>
+    requires { start ≤ length bytes.now }
+    ensures sound {
+        (j v k : ℕ) → result ≡ Some (j, v, k) → specs.Mantissa bytes.now start j v k
+    }
+    ensures bound {
+        (j v k : ℕ) → result ≡ Some (j, v, k) →
+        (j ≤ length bytes.now) × (v ≤ 10000000000000000000000000000000000)
+    }
+    ensures zero_tok {
+        specs.ZeroDecimalTok bytes.now → start ≡ 0 → result ≡ Some (2, 0, 0)
+    }
+{
+    let (j, whole) = run_digits(bytes, start, 0)?;
+    if j < bytes.len() && bytes[j] == b'.' {
+        let (end, raw) = run_digits(bytes, j + 1, whole)?;
+        if j == start && end == j + 1 {
+            return None;
+        }
+        return Some((end, raw, end - (j + 1)));
+    }
+    if j == start {
+        return None;
+    }
+    Some((j, whole, 0))
+}
+
+fn parse_exponent(bytes: &[u8], start: usize) -> Option<i32>
+    requires { start ≤ length bytes.now }
+    ensures sound {
+        (e : ℤ) → result ≡ Some e →
+        specs.SciExponent bytes.now start e × (pos 0 -ℤ pos 512 ≤ℤ e) × (e ≤ℤ pos 512)
+    }
+    ensures end_zero { start ≡ length bytes.now → result ≡ Some (pos 0) }
+{
+    if start == bytes.len() {
+        return Some(0);
+    }
+    if bytes[start] != b'E' && bytes[start] != b'e' {
+        return None;
+    }
+    let (s_off, neg) = parse_sign(bytes.split_at(start + 1).1);
+    let begin = start + 1 + s_off;
+    let mut i = begin;
+    let mut mag: u128 = 0;
+    'exp: while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        mag = mag * 10 + (b - b'0') as u128;
+        if mag > 512 {
+            return None;
+        }
+        i += 1;
+    }
+    if i == begin {
+        return None;
+    }
+    let m = mag as i32;
+    if neg {
+        return Some(-m);
+    }
+    Some(m)
+}
+
+fn strip_zeros(mut raw: u128, mut exp: i32) -> (u128, i32)
+    requires {
+        (raw ≤ 10000000000000000000000000000000000) ×
+        (pos 0 -ℤ pos 1024 ≤ℤ exp) × (exp ≤ℤ pos 512)
+    }
+    ensures {
+        (result.0 ≤ 10000000000000000000000000000000000) ×
+        specs.ExpBounds result.1 ×
+        specs.Stripped raw exp result.0 result.1
+    }
+    ensures zero { raw ≡ 0 → result ≡ (0, pos 0) }
+{
+    if raw == 0 {
+        return (0, 0);
+    }
+    'strip: while raw > 0 && raw % 10 == 0 && exp < 1024 {
+        raw = raw / 10;
+        exp += 1;
+    }
+    (raw, exp)
+}
+
+/// Parse an exact STEP real/integer token into normalized (mantissa, exp10).
+pub fn parse_decimal(bytes: &[u8]) -> Option<(i128, i32)>
+    ensures sound {
+        (m e : ℤ) → result ≡ Some (m, e) → specs.DecimalVal bytes.now m e × specs.ExpBounds e
+    }
+    ensures zero_tok {
+        specs.ZeroDecimalTok bytes.now → result ≡ Some (pos 0, pos 0)
+    }
+{
+    let (start, neg) = parse_sign(bytes);
+    let (end, raw, places) = parse_mantissa(bytes, start)?;
+    if places > 512 {
+        return None;
+    }
+    let exp = parse_exponent(bytes, end)?;
+    let net_exp = exp - (places as i32);
+    let (norm_raw, norm_exp) = strip_zeros(raw, net_exp);
+    if norm_raw == 0 {
+        return Some((0, 0));
+    }
+    let val = norm_raw as i128;
+    if neg {
+        return Some((-val, norm_exp));
+    }
+    Some((val, norm_exp))
+}
+
+fn scale_component(val: i128, exp: i32, base_exp: i32) -> Option<i128>
+    requires { specs.ExpBounds exp × specs.ExpBounds base_exp }
+    ensures sound { (out : ℤ) → result ≡ Some out → specs.ScaledComp val exp base_exp out }
+    ensures zero { val ≡ pos 0 → result ≡ Some (pos 0) }
+{
+    if val == 0 {
+        return Some(0);
+    }
+    if exp < base_exp {
+        return None;
+    }
+    let shift = (exp - base_exp) as usize;
+    let factor = pow10_i128(shift)?;
+    mul_i128(val, factor)
+}
+
+fn min_exp_point(a: (i128, i32), b: (i128, i32), c: (i128, i32)) -> i32
+    requires { specs.ExpBounds a.1 × specs.ExpBounds b.1 × specs.ExpBounds c.1 }
+    ensures { (pos 0 -ℤ pos 1024 ≤ℤ result) × (result ≤ℤ pos 0) }
+    ensures zeros { a.0 ≡ pos 0 → b.0 ≡ pos 0 → c.0 ≡ pos 0 → result ≡ pos 0 }
+{
+    let mut m: i32 = 0;
+    if a.0 != 0 && a.1 < m { m = a.1; }
+    if b.0 != 0 && b.1 < m { m = b.1; }
+    if c.0 != 0 && c.1 < m { m = c.1; }
+    m
+}
+
+fn align_point(a: (i128, i32), b: (i128, i32), c: (i128, i32)) -> Option<(Vec3, i128)>
+    requires { specs.ExpBounds a.1 × specs.ExpBounds b.1 × specs.ExpBounds c.1 }
+    ensures sound { (v : specs.Vec3) (s : ℤ) → result ≡ Some (v, s) → specs.AlignedPoint a b c v s }
+    ensures zeros {
+        a ≡ (pos 0, pos 0) → b ≡ (pos 0, pos 0) → c ≡ (pos 0, pos 0) →
+        result ≡ Some ((pos 0, pos 0, pos 0), pos 1)
+    }
+{
+    let base = min_exp_point(a, b, c);
+    let scale_exp = (-base) as usize;
+    let scale = pow10_i128(scale_exp)?;
+    let x = scale_component(a.0, a.1, base)?;
+    let y = scale_component(b.0, b.1, base)?;
+    let z = scale_component(c.0, c.1, base)?;
+    Some(((x, y, z), scale))
+}
+
+fn min_exp_dir(a: (i128, i32), b: (i128, i32), c: (i128, i32)) -> Option<i32>
+    requires { specs.ExpBounds a.1 × specs.ExpBounds b.1 × specs.ExpBounds c.1 }
+    ensures sound { (e : ℤ) → result ≡ Some e → specs.ExpBounds e }
+{
+    let mut found = false;
+    let mut m: i32 = 0;
+    if a.0 != 0 {
+        m = a.1;
+        found = true;
+    }
+    if b.0 != 0 {
+        if !found || b.1 < m {
+            m = b.1;
+            found = true;
+        }
+    }
+    if c.0 != 0 {
+        if !found || c.1 < m {
+            m = c.1;
+            found = true;
+        }
+    }
+    if !found {
+        return None;
+    }
+    Some(m)
+}
+
+fn align_dir_3d(a: (i128, i32), b: (i128, i32), c: (i128, i32)) -> Result<Vec3, u8>
+    requires { specs.ExpBounds a.1 × specs.ExpBounds b.1 × specs.ExpBounds c.1 }
+    ensures sound { (v : specs.Vec3) → result ≡ Ok v → specs.AlignedDir a b c v }
+    ensures err { (code : ℕ) → result ≡ Err code → (2 ≤ code) × (code ≤ 9) }
+{
+    let Some(base) = min_exp_dir(a, b, c) else { return Err(7); };
+    let Some(x) = scale_component(a.0, a.1, base) else { return Err(9); };
+    let Some(y) = scale_component(b.0, b.1, base) else { return Err(9); };
+    let Some(z) = scale_component(c.0, c.1, base) else { return Err(9); };
+    let (red, _g) = reduce_vec3((x, y, z));
+    Ok(red)
+}
+
+// ---- Row lookup & STEP entity parsing directly on raw bytes ----
+
+pub fn is_sorted_rows(rows: &[Row]) -> bool
+    ensures sound { result ≡ true → specs.SortedRows rows.now (length rows.now) }
+{
+    let mut i: usize = 1;
+    'sorted: while i < rows.len() {
+        if rows[i - 1].0 >= rows[i].0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn find_row_sorted(rows: &[Row], id: u32) -> Option<usize>
+    ensures sound {
+        (i : ℕ) → result ≡ Some i → (r : specs.Row) × specs.RowAt rows.now id i r
+    }
+    ensures complete {
+        specs.SortedRows rows.now (length rows.now) →
+        (k : ℕ) (rk : specs.Row) → specs.RowAt rows.now id k rk →
+        (i : ℕ) × (result ≡ Some i)
+    }
+{
+    let mut lo: usize = 0;
+    let mut hi: usize = rows.len();
+    'bsearch: while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let cur = rows[mid].0;
+        if cur == id {
+            return Some(mid);
+        }
+        if cur < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    None
+}
+
+fn find_row_linear(rows: &[Row], id: u32) -> Option<usize>
+    ensures sound {
+        (i : ℕ) → result ≡ Some i → (r : specs.Row) × specs.RowAt rows.now id i r
+    }
+    ensures complete {
+        (k : ℕ) (rk : specs.Row) → specs.RowAt rows.now id k rk →
+        (i : ℕ) × (result ≡ Some i)
+    }
+{
+    let mut i: usize = 0;
+    'lsearch: while i < rows.len() {
+        if rows[i].0 == id {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_row(rows: &[Row], sorted: bool, id: u32) -> Option<usize>
+    ensures sound {
+        (i : ℕ) → result ≡ Some i → (r : specs.Row) × specs.RowAt rows.now id i r
+    }
+    ensures complete {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        (k : ℕ) (rk : specs.Row) → specs.RowAt rows.now id k rk →
+        (i : ℕ) × (result ≡ Some i)
+    }
+{
+    if sorted {
+        return find_row_sorted(rows, id);
+    }
+    find_row_linear(rows, id)
+}
+
+fn lookup_row(rows: &[Row], sorted: bool, id: u32) -> Option<Row>
+    ensures sound { (r : specs.Row) → result ≡ Some r → (i : ℕ) × specs.RowAt rows.now id i r }
+    ensures complete {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        (k : ℕ) (rk : specs.Row) → specs.RowAt rows.now id k rk →
+        result ≡ Some rk
+    }
+{
+    let idx = find_row(rows, sorted, id)?;
+    Some(rows[idx])
+}
+
+fn row_slices<'a>(bytes: &'a [u8], row: Row) -> Option<(&'a [u8], &'a [u8])>
+    ensures sound {
+        (kw args : RefValue (List ℕ)) → result ≡ Some (kw, args) → specs.RowSlices bytes.now row kw.now args.now
+    }
+    ensures complete {
+        (kw args : List ℕ) → specs.RowSlices bytes.now row kw args →
+        (rk ra : RefValue (List ℕ)) × (result ≡ Some (rk, ra)) × (rk.now ≡ kw) × (ra.now ≡ args)
+    }
+{
+    let (_, key, h, _, end) = row;
+    if key >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    let kw = bytes.split_at(h).0.split_at(key).1;
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    Some((kw, args))
+}
+
+fn slice_span<'a>(bytes: &'a [u8], span: (usize, usize)) -> Option<&'a [u8]>
+    ensures sound { (tok : RefValue (List ℕ)) → result ≡ Some tok → specs.SpanSlice bytes.now span tok.now }
+    ensures complete {
+        (tok : List ℕ) → specs.SpanSlice bytes.now span tok →
+        (rt : RefValue (List ℕ)) × (result ≡ Some rt) × (rt.now ≡ tok)
+    }
+{
+    if span.0 >= span.1 || span.1 > bytes.len() {
+        return None;
+    }
+    Some(bytes.split_at(span.1).0.split_at(span.0).1)
+}
+
+pub fn is_local_placement(bytes: &[u8], row: Row) -> bool {
+    let Some((kw, _)) = row_slices(bytes, row) else { return false; };
+    kinds::same(kw, b"IFCLOCALPLACEMENT")
+}
+
+fn parse_ref(tok: &[u8]) -> Option<u32>
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.RefTok tok.now id }
+    ensures complete { (id : ℕ) → specs.RefTok tok.now id → result ≡ Some id }
+{
+    if tok.len() < 2 || tok[0] != b'#' {
+        return None;
+    }
+    let (id, end) = scanner::number(tok, 1)?;
+    if end != tok.len() {
+        return None;
+    }
+    Some(id)
+}
+
+fn parse_opt_ref(tok: &[u8]) -> Option<Option<u32>>
+    ensures sound { (opt : Option ℕ) → result ≡ Some opt → specs.OptRefTok tok.now opt }
+    ensures complete { (opt : Option ℕ) → specs.OptRefTok tok.now opt → result ≡ Some opt }
+    ensures none { specs.OptRefTok tok.now None → result ≡ Some None }
+{
+    if tok.len() == 1 && tok[0] == b'$' {
+        return Some(None);
+    }
+    Some(Some(parse_ref(tok)?))
+}
+
+fn read_point(bytes: &[u8], rows: &[Row], sorted: bool, id: u32, expected_dim: usize)
+    -> Result<(Vec3, i128), u8>
+    requires { (expected_dim ≡ 2) ⊎ (expected_dim ≡ 3) }
+    ensures sound {
+        (v : specs.Vec3) (s : ℤ) → result ≡ Ok (v, s) →
+        specs.PointAt bytes.now rows.now id expected_dim v s
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+    ensures unit {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        expected_dim ≡ 3 →
+        (idx : ℕ) (r : specs.Row) (kw args plist t0 t1 t2 : List ℕ)
+        (outer coords : specs.Spans) (sp_l sp0 sp1 sp2 : ℕ × ℕ) →
+        specs.RowAt rows.now id idx r → specs.RowSlices bytes.now r kw args →
+        specs.Exact kw specs.point →
+        specs.Fields args outer → length outer ≡ 1 → get_elem? outer 0 ≡ Some sp_l →
+        specs.SpanSlice args sp_l plist →
+        specs.Fields plist coords → length coords ≡ 3 →
+        get_elem? coords 0 ≡ Some sp0 → specs.SpanSlice plist sp0 t0 → specs.ZeroDecimalTok t0 →
+        get_elem? coords 1 ≡ Some sp1 → specs.SpanSlice plist sp1 t1 → specs.ZeroDecimalTok t1 →
+        get_elem? coords 2 ≡ Some sp2 → specs.SpanSlice plist sp2 t2 → specs.ZeroDecimalTok t2 →
+        result ≡ Ok ((pos 0, pos 0, pos 0), pos 1)
+    }
+{
+    let Some(row) = lookup_row(rows, sorted, id) else { return Err(2); };
+    let Some((kw, args)) = row_slices(bytes, row) else { return Err(6); };
+    if !kinds::same(kw, b"IFCCARTESIANPOINT") {
+        return Err(5);
+    }
+    let Some(outer) = fields::split(args) else { return Err(6); };
+    if outer.len() != 1 {
+        return Err(6);
+    }
+    let Some(list_tok) = slice_span(args, outer[0]) else { return Err(6); };
+    let Some(coords) = fields::split(list_tok) else { return Err(6); };
+    if coords.len() != expected_dim {
+        return Err(6);
+    }
+    let Some(s0) = slice_span(list_tok, coords[0]) else { return Err(6); };
+    let Some(s1) = slice_span(list_tok, coords[1]) else { return Err(6); };
+    let Some(d0) = parse_decimal(s0) else { return Err(6); };
+    let Some(d1) = parse_decimal(s1) else { return Err(6); };
+    let d2 = if expected_dim == 3 {
+        let Some(s2) = slice_span(list_tok, coords[2]) else { return Err(6); };
+        let Some(v2) = parse_decimal(s2) else { return Err(6); };
+        v2
+    } else {
+        (0, 0)
+    };
+    let Some(aligned) = align_point(d0, d1, d2) else { return Err(9); };
+    Ok(aligned)
+}
+
+fn read_direction(bytes: &[u8], rows: &[Row], sorted: bool, id: u32, expected_dim: usize)
+    -> Result<Vec3, u8>
+    requires { (expected_dim ≡ 2) ⊎ (expected_dim ≡ 3) }
+    ensures sound {
+        (v : specs.Vec3) → result ≡ Ok v → specs.DirAt bytes.now rows.now id expected_dim v
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+{
+    let Some(row) = lookup_row(rows, sorted, id) else { return Err(2); };
+    let Some((kw, args)) = row_slices(bytes, row) else { return Err(6); };
+    if !kinds::same(kw, b"IFCDIRECTION") {
+        return Err(5);
+    }
+    let Some(outer) = fields::split(args) else { return Err(6); };
+    if outer.len() != 1 {
+        return Err(6);
+    }
+    let Some(list_tok) = slice_span(args, outer[0]) else { return Err(6); };
+    let Some(ratios) = fields::split(list_tok) else { return Err(6); };
+    if ratios.len() != expected_dim {
+        return Err(6);
+    }
+    let Some(s0) = slice_span(list_tok, ratios[0]) else { return Err(6); };
+    let Some(s1) = slice_span(list_tok, ratios[1]) else { return Err(6); };
+    let Some(d0) = parse_decimal(s0) else { return Err(6); };
+    let Some(d1) = parse_decimal(s1) else { return Err(6); };
+    let d2 = if expected_dim == 3 {
+        let Some(s2) = slice_span(list_tok, ratios[2]) else { return Err(6); };
+        let Some(v2) = parse_decimal(s2) else { return Err(6); };
+        v2
+    } else {
+        (0, 0)
+    };
+    align_dir_3d(d0, d1, d2)
+}
+
+fn eval_axis_placement(bytes: &[u8], rows: &[Row], sorted: bool, axis_id: u32)
+    -> Result<LocalEval, u8>
+    ensures sound {
+        (ev : specs.LocalEval) → result ≡ Ok ev → specs.LocalEvalAt bytes.now rows.now axis_id ev
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+    ensures unit {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        (idx loc_id p_idx : ℕ) (r pr : specs.Row)
+        (kw args f0 f1 f2 pkw pargs plist t0 t1 t2 : List ℕ)
+        (fs pouter pcoords : specs.Spans)
+        (sp0 sp1 sp2 psp_list psp0 psp1 psp2 : ℕ × ℕ) →
+        specs.RowAt rows.now axis_id idx r → specs.RowSlices bytes.now r kw args →
+        specs.Exact kw specs.axis3d_kw →
+        specs.Fields args fs → length fs ≡ 3 →
+        get_elem? fs 0 ≡ Some sp0 → specs.SpanSlice args sp0 f0 → specs.RefTok f0 loc_id →
+        get_elem? fs 1 ≡ Some sp1 → specs.SpanSlice args sp1 f1 → specs.OptRefTok f1 None →
+        get_elem? fs 2 ≡ Some sp2 → specs.SpanSlice args sp2 f2 → specs.OptRefTok f2 None →
+        specs.RowAt rows.now loc_id p_idx pr → specs.RowSlices bytes.now pr pkw pargs →
+        specs.Exact pkw specs.point →
+        specs.Fields pargs pouter → length pouter ≡ 1 → get_elem? pouter 0 ≡ Some psp_list →
+        specs.SpanSlice pargs psp_list plist →
+        specs.Fields plist pcoords → length pcoords ≡ 3 →
+        get_elem? pcoords 0 ≡ Some psp0 → specs.SpanSlice plist psp0 t0 → specs.ZeroDecimalTok t0 →
+        get_elem? pcoords 1 ≡ Some psp1 → specs.SpanSlice plist psp1 t1 → specs.ZeroDecimalTok t1 →
+        get_elem? pcoords 2 ≡ Some psp2 → specs.SpanSlice plist psp2 t2 → specs.ZeroDecimalTok t2 →
+        result ≡ Ok (3, Ok (specs.identity, pos 1))
+    }
+{
+    let Some(row) = lookup_row(rows, sorted, axis_id) else { return Err(2); };
+    let Some((kw, args)) = row_slices(bytes, row) else { return Err(6); };
+    if kinds::same(kw, b"IFCAXIS2PLACEMENT3D") {
+        let Some(fs) = fields::split(args) else { return Err(6); };
+        if fs.len() != 3 {
+            return Err(6);
+        }
+        let Some(f0) = slice_span(args, fs[0]) else { return Err(6); };
+        let Some(f1) = slice_span(args, fs[1]) else { return Err(6); };
+        let Some(f2) = slice_span(args, fs[2]) else { return Err(6); };
+        let Some(loc_id) = parse_ref(f0) else { return Err(6); };
+        let Some(axis_opt) = parse_opt_ref(f1) else { return Err(6); };
+        let Some(ref_opt) = parse_opt_ref(f2) else { return Err(6); };
+        // H2: IFC4 AxisAndRefDirProvision — Axis and RefDirection must be both present or both omitted
+        if axis_opt.is_some() != ref_opt.is_some() {
+            return Err(6);
+        }
+        let (origin, oscale) = read_point(bytes, rows, sorted, loc_id, 3)?;
+        let (z, ref_vec) = match axis_opt {
+            Some(aid) => {
+                let Some(rid) = ref_opt else { return Err(6); };
+                let zv = read_direction(bytes, rows, sorted, aid, 3)?;
+                let rv = read_direction(bytes, rows, sorted, rid, 3)?;
+                (zv, rv)
+            }
+            None => ((0, 0, 1), (1, 0, 0)),
+        };
+        match build_basis_3d(z, ref_vec)? {
+            Ok((rot, dr)) => {
+                let Some(frame) = align_frame(rot, dr, origin, oscale) else { return Err(9); };
+                return Ok((3, Ok(frame)));
+            }
+            Err((tag, ns, r, xv, yv, zv)) => {
+                return Ok((3, Err((tag, ns, r, xv, yv, zv, origin, oscale))));
+            }
+        }
+    }
+    if kinds::same(kw, b"IFCAXIS2PLACEMENT2D") {
+        let Some(fs) = fields::split(args) else { return Err(6); };
+        if fs.len() != 2 {
+            return Err(6);
+        }
+        let Some(f0) = slice_span(args, fs[0]) else { return Err(6); };
+        let Some(f1) = slice_span(args, fs[1]) else { return Err(6); };
+        let Some(loc_id) = parse_ref(f0) else { return Err(6); };
+        let Some(ref_opt) = parse_opt_ref(f1) else { return Err(6); };
+        let (origin, oscale) = read_point(bytes, rows, sorted, loc_id, 2)?;
+        let (dx, dy) = match ref_opt {
+            Some(rid) => {
+                let v = read_direction(bytes, rows, sorted, rid, 2)?;
+                (v.0, v.1)
+            }
+            None => (1, 0),
+        };
+        match build_basis_2d(dx, dy)? {
+            Ok((rot, dr)) => {
+                let Some(frame) = align_frame(rot, dr, origin, oscale) else { return Err(9); };
+                return Ok((2, Ok(frame)));
+            }
+            Err((tag, ns, r, xv, yv, zv)) => {
+                return Ok((2, Err((tag, ns, r, xv, yv, zv, origin, oscale))));
+            }
+        }
+    }
+    Err(5)
+}
+
+fn read_local_placement(bytes: &[u8], rows: &[Row], sorted: bool, id: u32, is_root_query: bool)
+    -> Result<(Option<u32>, u32), u8>
+    ensures sound {
+        (p_opt : Option ℕ) (rel : ℕ) → result ≡ Ok (p_opt, rel) →
+        specs.LocalPlacementAt bytes.now rows.now id p_opt rel
+    }
+    ensures complete {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        (p_opt : Option ℕ) (rel idx : ℕ) (r : specs.Row)
+        (kw args f0 f1 : List ℕ) (fs : specs.Spans) (sp0 sp1 : ℕ × ℕ) →
+        specs.RowAt rows.now id idx r → specs.RowSlices bytes.now r kw args →
+        specs.Exact kw specs.local_placement_kw →
+        specs.Fields args fs → length fs ≡ 2 →
+        get_elem? fs 0 ≡ Some sp0 → specs.SpanSlice args sp0 f0 → specs.OptRefTok f0 p_opt →
+        get_elem? fs 1 ≡ Some sp1 → specs.SpanSlice args sp1 f1 → specs.RefTok f1 rel →
+        result ≡ Ok (p_opt, rel)
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+{
+    let Some(row) = lookup_row(rows, sorted, id) else { return Err(2); };
+    let Some((kw, args)) = row_slices(bytes, row) else { return Err(6); };
+    if !kinds::same(kw, b"IFCLOCALPLACEMENT") {
+        if is_root_query {
+            return Err(2);
+        }
+        return Err(5);
+    }
+    let Some(fs) = fields::split(args) else { return Err(6); };
+    if fs.len() != 2 {
+        return Err(6);
+    }
+    let Some(f0) = slice_span(args, fs[0]) else { return Err(6); };
+    let Some(f1) = slice_span(args, fs[1]) else { return Err(6); };
+    let Some(parent_opt) = parse_opt_ref(f0) else { return Err(6); };
+    let Some(rel_id) = parse_ref(f1) else { return Err(6); };
+    Ok((parent_opt, rel_id))
+}
+
+fn contains_u32(xs: &[u32], target: u32) -> bool
+    ensures found {
+        result ≡ true → (i : ℕ) × (i < length xs.now) × (get_elem? xs.now i ≡ Some target)
+    }
+    ensures absent {
+        result ≡ false → (i : ℕ) → i < length xs.now → ¬ (get_elem? xs.now i ≡ Some target)
+    }
+{
+    let mut i: usize = 0;
+    'seen: while i < xs.len() {
+        if xs[i] == target {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+// Phase 1: walk PlacementRelTo chain up to bounded depth 64, refusing cycles.
+fn walk_chain(bytes: &[u8], rows: &[Row], sorted: bool, target_id: u32)
+    -> Result<Vec<(u32, u32)>, u8>
+    ensures sound {
+        (xs : List (ℕ × ℕ)) → result ≡ Ok xs →
+        specs.Chain bytes.now rows.now target_id xs ×
+        specs.DistinctLinks xs ×
+        (1 ≤ length xs) × (length xs ≤ 64)
+    }
+    ensures complete {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        (xs : List (ℕ × ℕ)) →
+        specs.Chain bytes.now rows.now target_id xs →
+        specs.DistinctLinks xs →
+        length xs ≤ 64 →
+        result ≡ Ok xs
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+{
+    let mut visited: Vec<u32> = Vec::new();
+    let mut links: Vec<(u32, u32)> = Vec::new();
+    let mut cur: Option<u32> = Some(target_id);
+    let mut first = true;
+    'walk: loop {
+        let Some(id) = cur else { break; };
+        if contains_u32(&visited, id) {
+            return Err(3);
+        }
+        if links.len() >= 64 {
+            return Err(4);
+        }
+        let (parent_opt, rel_id) = read_local_placement(bytes, rows, sorted, id, first)?;
+        visited.push(id);
+        links.push((id, rel_id));
+        cur = parent_opt;
+        first = false;
+    }
+    if links.len() == 0 {
+        return Err(2);
+    }
+    Ok(links)
+}
+
+/// Evaluate one placement on an already validated file.
+pub fn evaluate_loaded(bytes: &[u8], rows: &[Row], sorted: bool, target_id: u32) -> Outcome
+    ensures rational {
+        (res : specs.RationalFrame) → result ≡ Ok (Ok res) →
+        (links : List (ℕ × ℕ)) × (dims : List ℕ) × (steps : List specs.ScaledFrame) ×
+        specs.Chain bytes.now rows.now target_id links × specs.DistinctLinks links ×
+        (length links ≡ res.0) × (1 ≤ res.0) × (res.0 ≤ 64) ×
+        specs.EvalRationalChain bytes.now rows.now links dims steps ×
+        specs.ValidFrame res.2 res.1 ×
+        specs.ScaledActs steps res.0 res.2 res.1
+    }
+    ensures irrational {
+        (w : specs.IrrationalBasis) → result ≡ Ok (Err w) →
+        (links : List (ℕ × ℕ)) × (dims : List ℕ) ×
+        specs.Chain bytes.now rows.now target_id links × specs.DistinctLinks links ×
+        (length links ≡ w.2) × (1 ≤ w.2) × (w.2 ≤ 64) ×
+        specs.EvalIrrationalChain bytes.now rows.now links dims w ×
+        specs.NotSquare w.4 w.5 ×
+        specs.OrthogonalBasis w.6 w.7 w.8 × (pos 0 <ℤ w.10)
+    }
+    ensures err { (c : ℕ) → result ≡ Err c → (2 ≤ c) × (c ≤ 9) }
+    ensures complete_unit {
+        (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) →
+        specs.UniqueRows rows.now →
+        (links : List (ℕ × ℕ)) →
+        specs.UnitChain bytes.now rows.now target_id links →
+        (res : specs.RationalFrame) × (result ≡ Ok (Ok res))
+    }
+{
+    let links = walk_chain(bytes, rows, sorted, target_id)?;
+    let depth = links.len();
+    let mut dims: Vec<usize> = Vec::new();
+    let mut steps: Vec<ScaledFrame> = Vec::new();
+    let mut first_irr: Option<IrrationalBasis> = None;
+    let mut prev_dim: usize = 0;
+    let mut i: usize = 0;
+    // H1: Evaluate ALL steps and enforce WR21 across the entire chain even after an irrational step.
+    'eval: while i < depth {
+        let (lp_id, axis_id) = links[i];
+        let (dim, local_res) = eval_axis_placement(bytes, rows, sorted, axis_id)?;
+        // WR21: 3D child (prev_dim == 3) cannot be relative to 2D parent (dim == 2)
+        if prev_dim == 3 && dim == 2 {
+            return Err(6);
+        }
+        prev_dim = dim;
+        dims.push(dim);
+        match local_res {
+            Ok(frame) => {
+                if first_irr.is_none() {
+                    steps.push(frame);
+                }
+            }
+            Err((tag, ns, r, xv, yv, zv, origin, oscale)) => {
+                if first_irr.is_none() {
+                    first_irr = Some((lp_id, axis_id, depth, tag, ns, r, xv, yv, zv, origin, oscale));
+                }
+            }
+        }
+        i += 1;
+    }
+    if let Some(w) = first_irr {
+        return Ok(Err(w));
+    }
+    let Some((mat, denom)) = compose_steps(&steps) else { return Err(9); };
+    Ok(Ok((depth, denom, mat)))
+}
+
+/// Validate a raw IFC file (syntax, unique IDs, all references resolved).
+pub fn load(bytes: &[u8]) -> Option<Vec<Row>>
+    ensures sound { (rs : List specs.Row) → result ≡ Some rs → specs.CheckedWith bytes.now rs }
+    ensures refused { result ≡ None → ¬ specs.Checked bytes.now }
+    ensures complete { (rs : List specs.Row) → specs.CheckedWith bytes.now rs → result ≡ Some rs }
+{
+    let (rows, err) = parser::parse(bytes);
+    if err.is_some() {
+        return None;
+    }
+    let declared = ids::index(&rows);
+    if !ids::unique(&declared) {
+        return None;
+    }
+    if !graph::links(bytes, &rows, &declared) {
+        return None;
+    }
+    Some(rows)
+}
+
+/// End-to-end verified placement evaluation directly from raw IFC bytes.
+pub fn evaluate(bytes: &[u8], target_id: u32) -> Outcome
+    ensures { specs.OutcomeSpec bytes.now target_id result }
+{
+    let Some(rows) = load(bytes) else { return Err(1); };
+    let sorted = is_sorted_rows(&rows);
+    evaluate_loaded(bytes, &rows, sorted, target_id)
+}

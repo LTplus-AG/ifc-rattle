@@ -1,0 +1,119 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.bignat.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, [], Some, ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌≡◌, ◌<◌, ◌≤◌, length, drop, refl
+from Rattle.bignat.specs use Digits, value, place, remaining
+from Prim.Native.Nat use suc, zero
+from native.Nat use mul-le-mul, add-mul, mul-add, mul_assoc, mul_comm
+from native.List use get_elem?, drop_of_length-le, drop-length
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub step-prove {𝓁} : needs.step-prove-goal {𝓁}
+step-prove p =
+    let x : p.args.x ≤ 9 = omega in
+    let d : p.args.d ≤ 9 = omega in
+    mul-le-mul x d
+
+-- One digit of an input and the rest above it.
+read_at : (xs : List ℕ) (i d : ℕ) → Digits xs → get_elem? xs i ≡ Some d
+    → (d < 10) × (remaining xs i ≡ d + 10 * remaining xs (suc i))
+read_at [] i d ok hit = absurd grind
+read_at (x ∷ xs) zero d ok hit = (grind, grind)
+read_at (x ∷ xs) (suc i) d ok hit = read_at xs i d ok.1 hit
+
+exhausted : (xs : List ℕ) (i : ℕ) → length xs ≤ i → remaining xs i ≡ 0
+exhausted xs i done = grind (drop_of_length-le xs done)
+
+snoc : (xs : List ℕ) (d : ℕ) → Digits xs → d < 10 → Digits (xs ++ [ d ])
+snoc [] d ok lo = (lo, omega)
+snoc (x ∷ xs) d ok lo = (ok.0, snoc xs d ok.1 lo)
+
+-- The high part is an ordinary natural, never a machine word.
+place_snoc : (xs : List ℕ) (d k : ℕ) → place (xs ++ [ d ]) k ≡ place xs (d + 10 * k)
+place_snoc [] d k = refl
+place_snoc (x ∷ xs) d k = grind (place_snoc xs d k)
+
+advance : (a b : List ℕ) (i d x y lo hi carry : ℕ)
+    → remaining a i ≡ x + 10 * remaining a (i + 1)
+    → remaining b i ≡ y + 10 * remaining b (i + 1)
+    → x * d + y + carry ≡ lo + 10 * hi
+    → remaining a i * d + remaining b i + carry
+      ≡ lo + 10 * (remaining a (i + 1) * d + remaining b (i + 1) + hi)
+advance a b i d x y lo hi carry left right moved =
+    grind (add-mul x (10 * remaining a (i + 1)) d, mul_assoc 10 (remaining a (i + 1)) d)
+
+finish : (a b out : List ℕ) (i d carry : ℕ)
+    → length a ≤ i → length b ≤ i
+    → place out (remaining a i * d + remaining b i + carry) ≡ value a * d + value b
+    → place out carry ≡ value a * d + value b
+finish a b out i d carry left right inv =
+    grind (exhausted a i left, exhausted b i right)
+
+pub accumulate-loop-i-preserved {𝓁} : needs.accumulate-loop-i-preserved-goal {𝓁}
+accumulate-loop-i-preserved p =
+    let w = p.loop-i in
+    let a = p.args.a.now in
+    let b = p.args.b.now in
+    let d = p.args.d in
+    let low = p.step-low.result.0 in
+    let high = p.step-low.result.1 in
+    let ok = p.step-low.ensures.value in
+    let eq = advance a b w.i d p.digit-x.result p.digit-y.result low high w.carry
+        p.digit-x.ensures.split p.digit-y.ensures.split ok.2 in
+    let expand = place_snoc w.out low (remaining a (w.i + 1) * d + remaining b (w.i + 1) + high) in
+    (grind (snoc w.out low w.invariant.0 ok.0), grind, grind (eq, expand))
+
+pub accumulate-returns-then-carry-eq0 {𝓁} : needs.accumulate-returns-then-carry-eq0-goal {𝓁}
+accumulate-returns-then-carry-eq0 p =
+    let w = p.loop-i in
+    let eq = finish p.args.a.now p.args.b.now w.out w.i p.args.d w.carry
+        (grind) (grind) w.invariant.2 in
+    (w.invariant.0, grind eq)
+
+pub accumulate-returns {𝓁} : needs.accumulate-returns-goal {𝓁}
+accumulate-returns p =
+    let w = p.loop-i in
+    let eq = finish p.args.a.now p.args.b.now w.out w.i p.args.d w.carry
+        (grind) (grind) w.invariant.2 in
+    (grind (snoc w.out w.carry w.invariant.0 w.invariant.1), grind (eq, place_snoc w.out w.carry 0))
+
+horner : (x d y : ℕ) → x * d + 10 * (x * y) ≡ x * (d + 10 * y)
+horner x d y = grind (mul-add x d (10 * y), mul_assoc x 10 y, mul_comm x 10, mul_assoc 10 x y)
+
+pub mul-loop-i-init {𝓁} : needs.mul-loop-i-init-goal {𝓁}
+mul-loop-i-init p = grind (default_tactic, drop-length p.args.b.now)
+
+pub mul-loop-i-preserved {𝓁} : needs.mul-loop-i-preserved-goal {𝓁}
+mul-loop-i-preserved p =
+    let i = p.loop-i.i in
+    let d = p.digit-d.result in
+    let x = value p.args.a.now in
+    let y = remaining p.args.b.now i in
+    grind (default_tactic, horner x d y)
+
+pub sub-loop-i-preserved {𝓁} : needs.sub-loop-i-preserved-goal {𝓁}
+sub-loop-i-preserved p =
+    let w = p.loop-i in
+    let lo = p.subtract_digit-low.result.0 in
+    let ok = p.subtract_digit-low.ensures.value in
+    (grind (snoc w.out lo w.invariant.0 ok.0), grind,
+      λ possible. grind (w.invariant.2 possible, p.digit-x.ensures.split, p.digit-y.ensures.split, ok),
+      λ k tail. grind (place_snoc w.out lo k,
+          w.invariant.3 (lo + 10 * k) (grind (p.digit-x.ensures.split, p.digit-y.ensures.split, ok))))
+
+pub sub-returns-clause-sound {𝓁} : needs.sub-returns-clause-sound-goal {𝓁}
+sub-returns-clause-sound p xs eq =
+    let w = p.loop-i in
+    let left = exhausted p.args.a.now w.i (grind) in
+    let right = exhausted p.args.b.now w.i (grind) in
+    (grind, grind (w.invariant.3 0 (grind (left, right))))
+
+pub digit-returns-then-i-len {𝓁} : needs.digit-returns-then-i-len-goal {𝓁}
+digit-returns-then-i-len p = (read_at p.args.xs.now p.args.i p.element-xs.value p.requires p.element-xs.is).0
+
+pub digit-returns-then-i-len-clause-split {𝓁} : needs.digit-returns-then-i-len-clause-split-goal {𝓁}
+digit-returns-then-i-len-clause-split p =
+    grind (read_at p.args.xs.now p.args.i p.element-xs.value p.requires p.element-xs.is)

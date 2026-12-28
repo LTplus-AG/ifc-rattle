@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use List, ℕ, length, Some, None, take, drop, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+from native.List use get_elem?
+from Rattle.fields.specs use Fields, Spans
+from Rattle.kinds.specs use Exact
+pub from Rattle.parser.specs use Row
+from Rattle.parser.specs use File
+from Rattle.scanner.specs use At, Ended, Trivia, Key, NotClass, key_rest
+from Rattle.values.specs use Decimal
+from Rattle.magnitude.specs use PositiveDigit
+
+abbrev pub Name : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Name bs start tag end = Key bs start end × NotClass key_rest bs end × Exact (drop start (take end bs)) tag
+
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+-- Only mantissa digits count. Exponent digits do not contribute to zero.
+abbrev pub Zero : List ℕ → ℕ → ℕ → ℕ → Type 0
+Zero bs start at end = Trivia bs start at × Ended bs at × Decimal bs at end
+    × (start ≤ at) × (at < end) × (end ≤ length bs) × ¬ PositiveDigit bs at end
+
+abbrev pub Wrapped : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+Wrapped bs start end tag at =
+    (h inner stop : ℕ) × Name bs start tag h × Mark bs h 40 inner
+    × Zero bs inner at stop × Mark bs stop 41 end × (start < at) × (at < end)
+
+-- Anchor every token in the original file, even though Fields uses a slice.
+abbrev pub Selected : List ℕ → Row → ℕ → List ℕ → List ℕ → ℕ → Type 0
+Selected bs r field tag wrapper offset =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bs)
+    × Exact (drop r.1 (take r.2 bs)) tag
+    × (spans : Spans) × Fields (drop r.2 (take (r.4 - 1) bs)) spans
+    × (field < length spans) × (a b : ℕ) × (get_elem? spans field ≡ Some (a, b))
+    × (a < b) × (r.2 + b ≤ r.4 - 1)
+    × Wrapped bs (r.2 + a) (r.2 + b) wrapper offset
+
+abbrev pub Witness : List ℕ → ℕ → ℕ → List ℕ → List ℕ → List Row → ℕ → Type 0
+Witness bs index field tag wrapper rows offset =
+    File bs rows None × (index < length rows) × (r : Row) × (get_elem? rows index ≡ Some r)
+    × Selected bs r field tag wrapper offset

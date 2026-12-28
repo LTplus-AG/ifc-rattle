@@ -1,0 +1,63 @@
+//! Locate one omitted required field in the original file, using the
+//! schema keyword and positional layout supplied by the caller.
+#![total]
+#![targets("x86_64-linux")]
+
+use parser::Row;
+
+fn inspect(bytes: &[u8], row: Row, field: usize, keyword: &[u8], slots: &[u8]) -> Option<usize>
+    ensures sound {
+        (at : ℕ) → result ≡ Some at → specs.Omitted bytes.now row field keyword.now slots.now at
+    }
+    ensures complete {
+        (at : ℕ) → specs.Omitted bytes.now row field keyword.now slots.now at → result ≡ Some at
+    }
+{
+    let (_, k, h, _, end) = row;
+    if k >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    if field >= slots.len() || slots[field] != b'0' {
+        return None;
+    }
+    let key = bytes.split_at(h).0.split_at(k).1;
+    if !kinds::same(key, keyword) {
+        return None;
+    }
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let spans = fields::split(args)?;
+    if field >= spans.len() {
+        return None;
+    }
+    let (a, b) = spans[field];
+    if a >= b || b - a != 1 || b > end - 1 - h {
+        return None;
+    }
+    let offset = h + a;
+    if bytes[offset] != b'$' {
+        return None;
+    }
+    Some(offset)
+}
+
+/// Require a complete successful file parse. Both indices are zero-based.
+/// The returned byte offset and rows refer to the same immutable input.
+pub fn missing(bytes: &[u8], row_index: usize, field: usize, keyword: &[u8], slots: &[u8])
+    -> Option<(Vec<Row>, usize)>
+    ensures sound {
+        (rows : List specs.Row) (at : ℕ) → result ≡ Some (rows, at) →
+            specs.Missing bytes.now row_index field keyword.now slots.now rows at
+    }
+    ensures complete {
+        (rows : List specs.Row) (at : ℕ) →
+            specs.Missing bytes.now row_index field keyword.now slots.now rows at →
+            result ≡ Some (rows, at)
+    }
+{
+    let (rows, status) = parser::parse(bytes);
+    if status.is_some() || row_index >= rows.len() {
+        return None;
+    }
+    let at = inspect(bytes, rows[row_index], field, keyword, slots)?;
+    Some((rows, at))
+}

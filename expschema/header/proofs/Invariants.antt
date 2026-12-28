@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.expheader.specs use Cursor
+from Rattle.expheader.crate.given use header-given
+
+abbrev pub header {𝓁} : header-given {𝓁, _}
+header = record {
+  scan = λ p. (p.i ≤ length p.bytes.now) × Cursor p.bytes.now p.exp.now p.start p.i p.seen;
+  scan-measure = λ p. length p.bytes - p.i;
+}

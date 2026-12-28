@@ -1,0 +1,127 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, ◌-◌, length, ◌+◌, ◌++◌, [], false
+from Rattle.exptype.crate.given use tokens-given, collect-given, class-given, find-given, unwrap-size-type, listed-given,
+    slot-given, gather-given, gather-size-type, number-given, spellings-given, known-given, lower-given, lower-size-type,
+    own_of-given, definitions-given, changes-given, retype-given, extend-given, flatten-size-type, row-given, rows-given,
+    words32-given, wire_names-given, wire_domains-given, wire_classes-given, cells-given, render-given, literal-given, stated-given, bounds-size-type
+use Rattle.exptype.specs as S
+
+abbrev pub tokens {𝓁} : tokens-given {𝓁, _}
+tokens = record { loop-w = λ p. p.out ++ p.w-iterator ≡ p.s.now; }
+
+abbrev pub collect {𝓁} : collect-given {𝓁, _}
+collect = record { loop-s = λ p. S.run p.state p.s-iterator ≡ S.collect p.lines.now; }
+
+abbrev pub class {𝓁} : class-given {𝓁, _}
+class = record { loop-e = λ p. S.class_from p.e-iterator p.key.now p.i ≡ S.class p.table.now p.key.now; }
+
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record { loop-d = λ p. S.find p.d-iterator p.key.now ≡ S.find p.defs.now p.key.now; }
+
+abbrev pub unwrap-size {𝓁} : unwrap-size-type {𝓁}
+unwrap-size defs e fuel = fuel
+
+abbrev pub listed {𝓁} : listed-given {𝓁, _}
+listed = record { loop-w = λ p. p.out ++ S.listed p.w-iterator ≡ S.listed p.s.now; }
+
+abbrev pub slot {𝓁} : slot-given {𝓁, _}
+slot = record {
+  loop-w = λ p. (S.slot p.w-iterator p.key.now p.i ≡ S.slot p.names.now p.key.now 0)
+      × (p.i + length p.w-iterator ≡ length p.names.now);
+}
+
+abbrev pub gather-size {𝓁} : gather-size-type {𝓁}
+gather-size defs words acc fuel = fuel
+
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-w = λ p. S.walk (S.gather p.defs.now (p.fuel - 1)) p.defs.now p.w-iterator p.acc
+      ≡ S.gather p.defs.now p.fuel p.words.now p.args.acc;
+}
+
+abbrev pub number {𝓁} : number-given {𝓁, _}
+number = record { loop-b = λ p. S.number p.b-iterator p.n ≡ S.number p.w.now 0; }
+
+abbrev pub literal {𝓁} : literal-given {𝓁, _}
+literal = record { loop-b = λ p. (S.literal p.b-iterator p.n p.dot ≡ S.literal p.w.now 0 false) × (p.n ≤ 1073741823); }
+
+abbrev pub stated {𝓁} : stated-given {𝓁, _}
+stated = record { loop-r = λ p. p.out ++ S.stated p.r-iterator p.key.now ≡ p.args.out ++ S.stated p.rules.now p.key.now; }
+
+abbrev pub bounds-size {𝓁} : bounds-size-type {𝓁}
+bounds-size types out e fuel = fuel
+
+abbrev pub spellings {𝓁} : spellings-given {𝓁, _}
+spellings = record { loop-w = λ p. p.out ++ S.spellings p.w-iterator ≡ S.spellings p.words.now; }
+
+abbrev pub known {𝓁} : known-given {𝓁, _}
+known = record { loop-m = λ p. S.known p.m-iterator p.e.now ≡ S.known p.memo.now p.e.now; }
+
+abbrev pub lower-size {𝓁} : lower-size-type {𝓁}
+lower-size types table e st fuel = fuel
+
+abbrev pub lower {𝓁} : lower-given {𝓁, _}
+lower = record {
+  loop-w = λ p. S.members (S.lower p.types.now p.table.now (p.fuel - 1)) p.table.now p.w-iterator p.st p.ids p.names
+      ≡ S.members (S.lower p.types.now p.table.now (p.fuel - 1)) p.table.now p.members p.args.st [] [];
+}
+
+abbrev pub own_of {𝓁} : own_of-given {𝓁, _}
+own_of = record { loop-own = λ p. S.own_of p.own-iterator p.key.now ≡ S.own_of p.owns.now p.key.now; }
+
+abbrev pub definitions {𝓁} : definitions-given {𝓁, _}
+definitions = record { loop-d = λ p. p.out ++ p.d-iterator ≡ p.ds.now; }
+
+abbrev pub changes {𝓁} : changes-given {𝓁, _}
+changes = record { loop-c = λ p. p.out ++ p.c-iterator ≡ p.cs.now; }
+
+abbrev pub retype {𝓁} : retype-given {𝓁, _}
+retype = record { loop-c = λ p. S.retype p.slot p.c-iterator ≡ S.retype p.slot p.cs.now; }
+
+abbrev pub extend {𝓁} : extend-given {𝓁, _}
+extend = record {
+  loop-slot = λ p. p.out ++ S.retyped p.slot-iterator p.own.now.2 ≡ S.retyped p.args.slots p.own.now.2;
+  loop-d = λ p. p.out ++ S.added p.own.now.0 p.d-iterator ≡ S.extend p.args.slots p.own.now;
+}
+
+abbrev pub flatten-size {𝓁} : flatten-size-type {𝓁}
+flatten-size owns table ps id fuel = fuel
+
+abbrev pub row {𝓁} : row-given {𝓁, _}
+row = record {
+  loop-slot = λ p. S.row p.types.now p.table.now p.slot-iterator p.st p.ids
+      ≡ S.row p.types.now p.table.now p.slots.now p.args.st [];
+}
+
+abbrev pub rows {𝓁} : rows-given {𝓁, _}
+rows = record {
+  loop-_e = λ p. S.rows_from p.src.now p.table.now p.ps.now p._e-iterator p.st p.layout ≡ S.rows p.src.now p.table.now p.ps.now;
+}
+
+abbrev pub words32 {𝓁} : words32-given {𝓁, _}
+words32 = record { loop-n = λ p. p.out ++ S.words32 p.n-iterator ≡ p.args.out ++ S.words32 p.ns.now; }
+
+abbrev pub wire_names {𝓁} : wire_names-given {𝓁, _}
+wire_names = record { loop-n = λ p. p.out ++ S.wire_names p.n-iterator ≡ p.args.out ++ S.wire_names p.names.now; }
+
+abbrev pub wire_domains {𝓁} : wire_domains-given {𝓁, _}
+wire_domains = record { loop-d = λ p. p.out ++ S.wire_domains p.d-iterator ≡ p.args.out ++ S.wire_domains p.ds.now; }
+
+abbrev pub wire_classes {𝓁} : wire_classes-given {𝓁, _}
+wire_classes = record {
+  loop-e = λ p. (S.wire_classes p.e-iterator p.parents.now p.layout.now p.i p.out
+      ≡ S.wire_classes p.table.now p.parents.now p.layout.now 0 p.args.out) × (p.i ≤ length p.layout.now);
+}
+
+abbrev pub cells {𝓁} : cells-given {𝓁, _}
+cells = record {
+  loop-i = λ p. (p.i ≤ length p.cs.now) × S.Items p.args.out p.cs.now p.i p.out;
+  loop-i-measure = λ p. length p.cs - p.i;
+}
+
+abbrev pub render {𝓁} : render-given {𝓁, _}
+render = record {
+  loop-i = λ p. (p.i ≤ length p.rs.now) × S.Lines p.rs.now p.i p.out;
+  loop-i-measure = λ p. length p.rs - p.i;
+}

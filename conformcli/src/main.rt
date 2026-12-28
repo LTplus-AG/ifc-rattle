@@ -1,0 +1,35 @@
+//! First line is the parent table, including slot zero. Each later line
+//! gives an actual class followed by its permitted classes. IDs are u32.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn row(input: &[u8], mut pos: usize) -> Option<(usize, Vec<u32>)> {
+    let mut ids = Vec::new();
+    loop {
+        if pos >= input.len() { return None; }
+        let (id, end) = scanner::number(input, pos)?;
+        ids.push(id);
+        if end == input.len() { return None; }
+        if input[end] == b'\n' { return Some((end + 1, ids)); }
+        if input[end] != b' ' { return None; }
+        pos = end + 1;
+    }
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let Some((mut pos, parents)) = row(&input, 0) else { return 1; };
+    let mut out = Vec::new();
+    while pos < input.len() {
+        let Some((end, query)) = row(&input, pos) else { return 1; };
+        let accepted = conformance::accepts(&parents, query[0], query.split_at(1).1);
+        out.push(if accepted { b'0' } else { b'1' });
+        out.push(b'\n');
+        pos = end;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

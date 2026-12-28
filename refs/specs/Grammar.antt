@@ -1,0 +1,35 @@
+from RattleGenerated.Prelude use
+    ℕ, List, [], ◌∷◌, ◌≡◌, ◌≢◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, length, inl, inr, ◌⊎◌
+from Rattle.scanner.specs use
+    At, Pair, Digits, digit, NotClass, Literal, Comment, Text, Clear, NoNumber
+
+-- An ordinary byte cannot consume any opening delimiter. The number rule
+-- accounts for every digit, preserving zeroes in the value calculation.
+abbrev pub Number : List ℕ → ℕ → ℕ → ℕ → Type 0
+Number bs s j v = (s < j) × (v ≤ 4294967295) × Digits bs s j v × NotClass digit bs j
+
+abbrev pub Step : List ℕ → ℕ → List ℕ → ℕ → List ℕ → Type 0
+Step bs i xs j ys =
+    (i < length bs) × (
+        (At bs i 39 × Literal bs (i + 1) j × (ys ≡ xs))
+      ⊎ (Pair bs i 47 42 × Comment bs (i + 2) j × (ys ≡ xs))
+      ⊎ ((v : ℕ) × At bs i 35 × Number bs (i + 1) j v × (ys ≡ xs ++ [ v ]))
+      ⊎ ((b : ℕ) × At bs i b × (b ≢ 39) × (b ≢ 35) × (Pair bs i 47 42 → ⊥)
+          × (j ≡ i + 1) × (ys ≡ xs)))
+
+pub data Path (bs : List ℕ) : ℕ → List ℕ → Type 0 where
+  begin : Path bs 0 []
+  advance : (i j : ℕ) (xs ys : List ℕ) → Path bs i xs → Step bs i xs j ys → Path bs j ys
+
+abbrev pub Refs : List ℕ → List ℕ → Type 0
+Refs bs ids = Path bs (length bs) ids
+
+-- Even a refusal must account for the complete prefix before the error.
+abbrev pub Bad : List ℕ → ℕ → Type 0
+Bad bs i =
+    (At bs i 39 × Text bs (i + 1) (length bs))
+    ⊎ (Pair bs i 47 42 × Clear bs (i + 2) (length bs))
+    ⊎ (At bs i 35 × NoNumber bs (i + 1))
+
+abbrev pub NoRefs : List ℕ → Type 0
+NoRefs bs = (i : ℕ) × (ids : List ℕ) × Path bs i ids × Bad bs i

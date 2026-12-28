@@ -1,0 +1,603 @@
+-- Determinism of the envelope grammar. Every scanner below is a relation on
+-- the original bytes. The argument checker is supplied as an explicit premise.
+from RattleGenerated.Prelude use
+    List, ℕ, length, true, false, [], ◌∷◌, ◌++◌, ◌≡◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl
+from Rattle.envelope.specs.Grammar use
+    Beginning, Matched, upper, Mismatch, Semicolon, NoSemi, Lead, NoLead, Tail, NoTail,
+    Trimmed, Blanks, Different, Reserved, Field, NoField, Fields, Header, NoHeader,
+    Envelope, NoEnvelope, magic, heading, endsec, data_marker, trailer,
+    Preamble, NoPreamble, DataOpen, NoDataOpen, DataRecords, DataBody, NoDataBody,
+    DataSection, NoDataSection, TrailerEnd, NoTrailerEnd, Sections,
+    EnvelopeMulti, NoDataSections, NoEnvelopeMulti
+from Rattle.envelope.specs.Grammar.Matched use empty, extend
+from Rattle.envelope.specs.Grammar.Blanks use nil, prepend
+from Rattle.envelope.specs.Grammar.Fields use begin, add
+from Rattle.envelope.specs.Grammar.DataRecords use no_records, next_record
+from Rattle.envelope.specs.Grammar.Sections use no_sections, add_section
+from Rattle.scanner.specs.Grammar.Key use first as key_begin, more as key_extend
+from Rattle.scanner.specs use At, Key, Ended, letter, space, NotClass, key_rest, Trivia, AnyRecord, RefusalAny, Stopped
+from Rattle.scanner.specs.Spacing use trivia_unique, trivia_before, trivia_done, trivia_forward
+from Rattle.scanner.specs.Groups use group_opens, group_unique, group_clash
+from Rattle.scanner.specs.Numbers use key_first, key_unique, class_clash
+from Rattle.scanner.specs.Records use clash, ended_at, walk_break, break_at, any_record_unique, excludes_any_record, any_record_start, any_record_not_eof
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.values.specs use Arguments, Refusal
+
+abbrev pub GoodArgs : Type 0
+GoodArgs = (bs : List ℕ) → Arguments bs (length bs) → Refusal bs → ⊥
+
+-- A successful comparison supplies a byte witness at each offset,
+-- including whichever offset a negative derivation claims failed.
+matched_at : {bs tag : List ℕ} {s n : ℕ}
+    → Matched bs s tag n → (k : ℕ) → k < n → (b : ℕ) × At bs (s + k) b × At tag k (upper b)
+matched_at empty k lt = absurd omega
+matched_at (extend i b prev a t) k lt =
+    let cases : (k < i) ⊎ (k ≡ i) = omega in
+    elim cases [
+      | inl less ↦ matched_at prev k less
+      | inr same ↦ (b, grind, grind)
+    ]
+
+mismatch_clash : {bs tag : List ℕ} {s : ℕ}
+    → Matched bs s tag (length tag) → Mismatch bs s tag → ⊥
+mismatch_clash {bs} {tag} {s} good bad =
+    let at = matched_at good bad.0 bad.1 in
+    grind (at_bound bs (s + bad.0) at.1)
+
+different_clash : {bs tag : List ℕ} {i j : ℕ}
+    → Different bs i j tag → Reserved bs i j tag → ⊥
+different_clash (inl wrong) good = wrong good.0
+different_clash (inr bad) good = mismatch_clash good.1 bad
+
+beginning_unique : {bs : List ℕ} {i j : ℕ}
+    → Beginning bs i → Beginning bs j → i ≡ j
+beginning_unique (inl a) (inl b) = omega
+beginning_unique (inr a) (inr b) = omega
+beginning_unique (inl a) (inr b) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+beginning_unique (inr b) (inl a) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+
+semi_unique : {bs : List ℕ} {s i j : ℕ}
+    → Semicolon bs s i → Semicolon bs s j → i ≡ j
+semi_unique a b =
+    let eq = trivia_unique a.1 (ended_at a.2 (grind) (λ p. grind))
+      b.1 (ended_at b.2 (grind) (λ p. grind)) in
+    omega
+
+semi_clash : {bs : List ℕ} {s i : ℕ} → Semicolon bs s i → NoSemi bs s → ⊥
+semi_clash a b =
+    let same = trivia_unique a.1 (ended_at a.2 (grind) (λ p. grind)) b.1 b.2 in
+    clash b.3 (grind same)
+
+abbrev First : List ℕ → Type 0
+First tag = (0 < length tag) × ((t : ℕ) × At tag 0 t × (letter t ≡ true))
+
+marked : {bs tag : List ℕ} {s : ℕ} → First tag
+    → Matched bs s tag (length tag) → Ended bs s × (s < length bs)
+marked {bs} {tag} {s} f m =
+    let a = matched_at m 0 f.0 in
+    (ended_at {b = a.0} (grind) (grind) (λ p. grind), omega (at_bound bs (s + 0) a.1))
+
+lead_unique : {bs tag : List ℕ} {s i j : ℕ}
+    → First tag → Lead bs s tag i → Lead bs s tag j → i ≡ j
+lead_unique f a b =
+    let same = trivia_unique a.1 (marked f a.2).0 b.1 (marked f b.2).0 in
+    semi_unique a.3 (grind same)
+
+lead_clash : {bs tag : List ℕ} {s i : ℕ}
+    → First tag → Lead bs s tag i → NoLead bs s tag → ⊥
+lead_clash f a b =
+    let same = trivia_unique a.1 (marked f a.2).0 b.1 b.2 in
+    elim b.3 [
+      | inl diff ↦ mismatch_clash a.2 (grind same)
+      | inr bad ↦ semi_clash a.3 (grind same)
+    ]
+
+-- A reverse scan cannot skip the last non-space of a marker or a semicolon.
+trim_bound : {bs : List ℕ} {stop i t : ℕ}
+    → Blanks bs stop i → Trimmed bs t → t ≤ stop → t ≤ i
+trim_bound nil trim le = le
+trim_bound {t = t} (prepend i b prev at sp) trim le =
+    let order : (t ≤ i) ⊎ (t ≡ i + 1) = omega (trim_bound prev trim le) in
+    elim order [ inl good ↦ good | inr same ↦ absurd grind ]
+
+blanks_lo : {bs : List ℕ} {stop i : ℕ} → Blanks bs stop i → i ≤ stop
+blanks_lo nil = omega
+blanks_lo (prepend i b prev at sp) = omega (blanks_lo prev)
+
+trim_unique : {bs : List ℕ} {stop i j : ℕ}
+    → Blanks bs stop i → Trimmed bs i → Blanks bs stop j → Trimmed bs j → i ≡ j
+trim_unique a f b g =
+    omega (trim_bound a g (blanks_lo b), trim_bound b f (blanks_lo a))
+
+abbrev Last : List ℕ → Type 0
+Last tag = (0 < length tag) × ((t : ℕ) × At tag (length tag - 1) t × (space t ≡ false))
+
+tail_trim : {bs tag : List ℕ} {s z : ℕ} → Last tag → (a : Tail bs s tag z)
+    → Trimmed bs (a.0 + 1) × Trimmed bs (s + length tag)
+tail_trim {bs} {tag} {s} f a =
+    let m = matched_at a.1 (length tag - 1) (omega) in
+    (inr (59, omega, grind, grind), inr (m.0, omega, grind, grind))
+
+tail_unique : {bs tag : List ℕ} {i j z : ℕ}
+    → Last tag → Tail bs i tag z → Tail bs j tag z → i ≡ j
+tail_unique f a b =
+    let p = tail_trim f a in
+    let q = tail_trim f b in
+    let semi = trim_unique a.4 p.0 b.4 q.0 in
+    let word = trim_unique a.2 p.1 (grind semi) q.1 in
+    omega
+
+tail_clash : {bs tag : List ℕ} {i z : ℕ}
+    → Last tag → Tail bs i tag z → NoTail bs z tag → ⊥
+tail_clash f a b =
+    let p = tail_trim f a in
+    let semi = trim_unique a.4 p.0 b.1 b.2 in
+    elim b.3 [
+      | inl zero ↦ absurd omega
+      | inr more ↦ elim more [
+          | inl bad ↦ clash bad.1 (grind semi)
+          | inr x ↦
+              let word = trim_unique a.2 p.1 (grind semi) x.4 in
+              elim x.5 [
+                | inl small ↦ absurd omega
+                | inr bad ↦ mismatch_clash a.1 (grind (word, bad.1))
+              ]
+        ]
+    ]
+
+-- Recover maximal token ends from the mandatory delimiters on a good field.
+field_edges : {bs : List ℕ} {s i : ℕ} (a : Field bs s i)
+    → Ended bs a.0 × NotClass key_rest bs a.1 × Ended bs a.2 × (s < length bs)
+field_edges {bs} a =
+    let k = key_first a.5 in
+    let g = group_opens a.7 in
+    let stop = walk_break (trivia_before a.6 trivia_done) (break_at g (grind) (grind)) in
+    (ended_at k.1 (grind) (λ p. grind), stop.1, ended_at g (grind) (λ p. grind),
+      omega (trivia_forward a.4, at_bound bs a.0 k.1))
+
+field_unique : {bs : List ℕ} {s i j : ℕ} → Field bs s i → Field bs s j → i ≡ j
+field_unique a b =
+    let x = field_edges a in
+    let y = field_edges b in
+    let k = trivia_unique a.4 x.0 b.4 y.0 in
+    let h = key_unique {j = b.1} a.5 (grind k) x.1 y.1 in
+    let o = trivia_unique a.6 x.2 (grind h) y.2 in
+    let z = group_unique {j = b.3} a.7 (grind o) in
+    semi_unique a.8 (grind z)
+
+field_clash : GoodArgs → {bs : List ℕ} {s i : ℕ} → Field bs s i → NoField bs s → ⊥
+field_clash args a b =
+    let x = field_edges a in
+    let k = trivia_unique a.4 x.0 b.1 b.2 in
+    elim b.3 [
+      | inl bad ↦
+          let first = key_first a.5 in
+          class_clash {b = first.0} bad (grind k) first.2
+      | inr w ↦
+          let h = key_unique {j = w.0} a.5 (grind k) x.1 w.2 in
+          elim w.3 [
+            | inl reserved ↦ different_clash a.9 (grind (k, h))
+            | inr more ↦ elim more [
+              | inl reserved ↦ different_clash a.10 (grind (k, h))
+              | inr rest ↦ elim rest [
+                | inl reserved ↦ different_clash a.11 (grind (k, h))
+                | inr g ↦
+                    let o = trivia_unique a.6 x.2 (grind h) g.2 in
+                    elim g.3 [
+                      | inl bad ↦ group_clash {i = a.3} bad (grind o)
+                      | inr z ↦
+                          let close = group_unique {j = z.0} a.7 (grind o) in
+                          elim z.2 [
+                            | inl bad ↦ args _ a.12 (grind (o, close))
+                            | inr bad ↦ semi_clash a.8 (grind close)
+                          ]
+                    ]
+              ]
+            ]
+          ]
+    ]
+
+first_end : First endsec
+first_end = (grind, (69, refl, grind))
+
+-- Each matched letter of ENDSEC is also a legal keyword byte, regardless
+-- of its original ASCII case. No parse-order assumption enters this proof.
+endsec_letter : {bs : List ℕ} {s : ℕ} → Matched bs s endsec (length endsec)
+    → (i t : ℕ) → i < length endsec → At endsec i t → letter t ≡ true
+    → (b : ℕ) × At bs (s + i) b × (letter b ≡ true)
+endsec_letter m i t bound token ok =
+    let x = matched_at m i bound in (x.0, x.1, grind)
+
+endsec_key : {bs : List ℕ} {s : ℕ}
+    → Matched bs s endsec (length endsec) → Key bs s (s + length endsec)
+endsec_key {bs} {s} m =
+    let e = endsec_letter m 0 69 (grind) refl refl in
+    let n = endsec_letter m 1 78 (grind) refl refl in
+    let d = endsec_letter m 2 68 (grind) refl refl in
+    let ess = endsec_letter m 3 83 (grind) refl refl in
+    let e2 = endsec_letter m 4 69 (grind) refl refl in
+    let c = endsec_letter m 5 67 (grind) refl refl in
+    let k1 : Key bs s (s + 1) = key_begin e.0 (grind) e.2 in
+    let k2 = key_extend (s + 1) n.0 k1 n.1 (grind) in
+    let k3 : Key bs s ((s + 2) + 1) = key_extend (s + 2) d.0 (grind k2) d.1 (grind) in
+    let k4 : Key bs s ((s + 3) + 1) = key_extend (s + 3) ess.0 (grind k3) ess.1 (grind) in
+    let k5 : Key bs s ((s + 4) + 1) = key_extend (s + 4) e2.0 (grind k4) e2.1 (grind) in
+    let k6 : Key bs s ((s + 5) + 1) = key_extend (s + 5) c.0 (grind k5) c.1 (grind) in
+    grind k6
+
+pub field_not_endsec : {bs : List ℕ} {s i j : ℕ} → Field bs s i → Lead bs s endsec j → ⊥
+field_not_endsec a b =
+    let edge = field_edges a in
+    let start = trivia_unique a.4 edge.0 b.1 (marked first_end b.2).0 in
+    let stop = walk_break (trivia_before b.3.1 trivia_done) (break_at b.3.2 (grind) (grind)) in
+    let key = endsec_key b.2 in
+    let end = key_unique {j = b.0 + length endsec} a.5 (grind (key, start)) edge.1 stop.1 in
+    different_clash a.9 (grind (start, end))
+
+-- A header field and the section marker cannot begin at the same cursor.
+data Walk (bs : List ℕ) (end : ℕ) : ℕ → Type 0 where
+  finish : Walk bs end end
+  advance : (i j : ℕ) → Field bs i j → Walk bs end j → Walk bs end i
+
+before : {bs : List ℕ} {s i end : ℕ}
+    → Fields bs s i → Walk bs end i → Walk bs end s
+before begin tail = tail
+before (add i j prev f) tail = before prev (advance i j f tail)
+
+walk_unique : {bs : List ℕ} {i j s x y : ℕ}
+    → Walk bs i s → Walk bs j s → Lead bs i endsec x → Lead bs j endsec y → x ≡ y
+walk_unique finish finish a b = lead_unique first_end a b
+walk_unique finish (advance _ _ f rest) a b = absurd (field_not_endsec f a)
+walk_unique (advance _ _ f rest) finish a b = absurd (field_not_endsec f b)
+walk_unique (advance _ _ f p) (advance _ _ g q) a b =
+    walk_unique p (grind (field_unique f g)) a b
+
+abbrev Failed : List ℕ → ℕ → Type 0
+Failed bs i = (i ≡ length bs) ⊎ (NoLead bs i endsec × NoField bs i)
+
+walk_clash : GoodArgs → {bs : List ℕ} {i j s x : ℕ}
+    → Walk bs i s → Walk bs j s → Lead bs i endsec x → Failed bs j → ⊥
+walk_clash args finish finish a (inl eof) =
+    omega (trivia_forward a.1, (marked first_end a.2).1)
+walk_clash args finish finish a (inr b) = lead_clash first_end a b.0
+walk_clash args finish (advance _ _ f rest) a b = field_not_endsec f a
+walk_clash args (advance _ _ f rest) finish a (inl eof) = omega (field_edges f)
+walk_clash args (advance _ _ f rest) finish a (inr b) = field_clash args f b.1
+walk_clash args (advance _ _ f p) (advance _ _ g q) a b =
+    walk_clash args p (grind (field_unique f g)) a b
+
+header_unique : {bs : List ℕ} {s i j : ℕ} → Header bs s i → Header bs s j → i ≡ j
+header_unique a b = walk_unique (before a.1 finish) (before b.1 finish) a.2 b.2
+
+header_clash : GoodArgs → {bs : List ℕ} {s i : ℕ} → Header bs s i → NoHeader bs s → ⊥
+header_clash args a b = walk_clash args (before a.1 finish) (before b.1 finish) a.2 b.2
+
+first_magic : First magic
+first_magic = (grind, (73, refl, grind))
+
+first_header : First heading
+first_header = (grind, (72, refl, grind))
+
+first_data : First data_marker
+first_data = (grind, (68, refl, grind))
+
+first_trailer : First trailer
+first_trailer = (grind, (69, refl, grind))
+
+last_trailer : Last trailer
+last_trailer = (grind, (49, refl, grind))
+
+last_end : Last endsec
+last_end = (grind, (67, refl, grind))
+
+pub envelope_unique : {bs : List ℕ} {a z b w : ℕ}
+    → Envelope bs a z → Envelope bs b w → (a ≡ b) × (z ≡ w)
+envelope_unique p q =
+    let f = beginning_unique p.5 q.5 in
+    let iso = lead_unique {j = q.1} first_magic p.6 (grind f) in
+    let head = lead_unique {j = q.2} first_header p.7 (grind iso) in
+    let fields = header_unique {j = q.3} p.8 (grind head) in
+    let last = tail_unique last_trailer p.11 q.11 in
+    (lead_unique first_data p.9 (grind fields), tail_unique last_end p.10 (grind last))
+
+pub envelope_clash : GoodArgs → {bs : List ℕ} {a z : ℕ}
+    → Envelope bs a z → NoEnvelope bs → ⊥
+envelope_clash args p q =
+    let first = beginning_unique p.5 q.1 in
+    elim q.2 [
+      | inl bad ↦ lead_clash first_magic p.6 (grind first)
+      | inr r ↦
+          let iso = lead_unique {j = r.0} first_magic p.6 (grind first) in
+          elim r.2 [
+            | inl bad ↦ lead_clash first_header p.7 (grind iso)
+            | inr h ↦
+                let head = lead_unique {j = h.0} first_header p.7 (grind iso) in
+                elim h.2 [
+                  | inl bad ↦ header_clash args p.8 (grind head)
+                  | inr d ↦
+                      let fields = header_unique {j = d.0} p.8 (grind head) in
+                      elim d.2 [
+                        | inl bad ↦ lead_clash first_data p.9 (grind fields)
+                        | inr x ↦
+                            let start = lead_unique {j = x.0} first_data p.9 (grind fields) in
+                            elim x.2 [
+                              | inl bad ↦ tail_clash last_trailer p.11 bad
+                              | inr t ↦
+                                  let last = tail_unique last_trailer p.11 t.1 in
+                                  elim t.2 [
+                                    | inl bad ↦ tail_clash last_end p.10 (grind last)
+                                    | inr y ↦
+                                        let stop = tail_unique {j = y.0} last_end p.10 (grind last) in
+                                        omega
+                                  ]
+                            ]
+                      ]
+                ]
+          ]
+    ]
+
+-- Determinism and exclusion for multi-DATA-section envelopes.
+pub preamble_unique : {bs : List ℕ} {a b : ℕ}
+    → Preamble bs a → Preamble bs b → a ≡ b
+preamble_unique p q =
+    let f = beginning_unique p.3 q.3 in
+    let iso = lead_unique {j = q.1} first_magic p.4 (grind f) in
+    let head = lead_unique {j = q.2} first_header p.5 (grind iso) in
+    header_unique p.6 (grind head)
+
+pub preamble_clash : GoodArgs → {bs : List ℕ} {a : ℕ}
+    → Preamble bs a → NoPreamble bs → ⊥
+preamble_clash args p q =
+    let first = beginning_unique p.3 q.1 in
+    elim q.2 [
+      | inl bad ↦ lead_clash first_magic p.4 (grind first)
+      | inr r ↦
+          let iso = lead_unique {j = r.0} first_magic p.4 (grind first) in
+          elim r.2 [
+            | inl bad ↦ lead_clash first_header p.5 (grind iso)
+            | inr h ↦
+                let head = lead_unique {j = h.0} first_header p.5 (grind iso) in
+                header_clash args p.6 (grind head)
+          ]
+    ]
+
+data_open_after_ended : {bs : List ℕ} {s e : ℕ} (a : DataOpen bs s e) → Ended bs a.1
+data_open_after_ended a = elim a.5 [
+    | inl bare ↦ ended_at bare.1 (grind) (λ p. grind)
+    | inr param ↦ ended_at (group_opens param.1) (grind) (λ p. grind)
+  ]
+
+pub data_open_unique : {bs : List ℕ} {s a b : ℕ}
+    → DataOpen bs s a → DataOpen bs s b → a ≡ b
+data_open_unique x y =
+    let i = trivia_unique x.2 (marked first_data x.3).0 y.2 (marked first_data y.3).0 in
+    let j = trivia_unique x.4 (data_open_after_ended x) (grind i) (data_open_after_ended y) in
+    elim x.5 [
+      | inl xb ↦ elim y.5 [
+          | inl yb ↦ omega
+          | inr yp ↦
+              let gp = group_opens yp.1 in
+              absurd (grind (j, xb.1, gp))
+        ]
+      | inr xp ↦ elim y.5 [
+          | inl yb ↦
+              let gp = group_opens xp.1 in
+              absurd (grind (j, yb.1, gp))
+          | inr yp ↦
+              let close = group_unique {j = yp.0} xp.1 (grind j) in
+              semi_unique xp.3 (grind close)
+        ]
+    ]
+
+pub data_open_clash : GoodArgs → {bs : List ℕ} {s e : ℕ}
+    → DataOpen bs s e → NoDataOpen bs s → ⊥
+data_open_clash args x y =
+    let i = trivia_unique x.2 (marked first_data x.3).0 y.1 y.2 in
+    elim y.3 [
+      | inl mis ↦ mismatch_clash x.3 (grind i)
+      | inr rest ↦
+          let j = trivia_unique x.4 (data_open_after_ended x) (grind i) rest.3 in
+          elim rest.4 [
+            | inl neither ↦ elim x.5 [
+                | inl xb ↦ clash neither.0 (grind j)
+                | inr xp ↦ clash neither.1 (grind (j, group_opens xp.1))
+              ]
+            | inr at_paren ↦ elim x.5 [
+                | inl xb ↦ grind (j, xb.1, at_paren.0)
+                | inr xp ↦ elim at_paren.1 [
+                    | inl bad_g ↦ group_clash {i = xp.0} bad_g (grind j)
+                    | inr g ↦
+                        let close = group_unique {j = g.0} xp.1 (grind j) in
+                        elim g.2 [
+                          | inl bad_a ↦ args _ xp.2 (grind (j, close))
+                          | inr bad_s ↦ semi_clash xp.3 (grind close)
+                        ]
+                  ]
+              ]
+          ]
+    ]
+
+-- Forward walk for DataRecords to prove DataBody uniqueness and refusal.
+data RecWalk (bs : List ℕ) (end : ℕ) : ℕ → Type 0 where
+  rec_done : RecWalk bs end end
+  rec_cons : (pos s id k h nxt : ℕ) → Trivia bs pos s → AnyRecord bs s id k h nxt
+      → RecWalk bs end nxt → RecWalk bs end pos
+
+rec_before : {bs : List ℕ} {start pos end : ℕ}
+    → DataRecords bs start pos → RecWalk bs end pos → RecWalk bs end start
+rec_before no_records tail = tail
+rec_before (next_record pos s id k h nxt prev gap r) tail =
+    rec_before prev (rec_cons pos s id k h nxt gap r tail)
+
+record_not_endsec : {bs : List ℕ} {pos s id k h nxt stop : ℕ}
+    → Trivia bs pos s → AnyRecord bs s id k h nxt
+    → Trivia bs pos stop → Matched bs stop endsec (length endsec) → ⊥
+record_not_endsec gap r sp m =
+    let same = trivia_unique gap (any_record_start r) sp (marked first_end m).0 in
+    let e = matched_at m 0 (grind) in
+    elim r [
+      | inl sr ↦ grind (same, sr.5, e)
+      | inr cr ↦ grind (same, cr.1.4, e)
+    ]
+
+rec_walk_unique : {bs : List ℕ} {a b stop1 end1 stop2 end2 pos : ℕ}
+    → RecWalk bs a pos → RecWalk bs b pos
+    → Trivia bs a stop1 → Matched bs stop1 endsec (length endsec) → Semicolon bs (stop1 + length endsec) end1
+    → Trivia bs b stop2 → Matched bs stop2 endsec (length endsec) → Semicolon bs (stop2 + length endsec) end2
+    → (stop1 ≡ stop2) × (end1 ≡ end2)
+rec_walk_unique rec_done rec_done sp1 m1 sc1 sp2 m2 sc2 =
+    let same = trivia_unique sp1 (marked first_end m1).0 sp2 (marked first_end m2).0 in
+    (same, semi_unique sc1 (grind same))
+rec_walk_unique rec_done (rec_cons _ s _ _ _ _ gap r _) sp1 m1 _ _ _ _ =
+    absurd (record_not_endsec gap r sp1 m1)
+rec_walk_unique (rec_cons _ s _ _ _ _ gap r _) rec_done _ _ _ sp2 m2 _ =
+    absurd (record_not_endsec gap r sp2 m2)
+rec_walk_unique (rec_cons _ _ _ _ _ _ gap1 r1 t1) (rec_cons _ _ w l m f gap2 r2 t2) sp1 m1 sc1 sp2 m2 sc2 =
+    let s = trivia_unique gap1 (any_record_start r1) gap2 (any_record_start r2) in
+    let u = any_record_unique {w = w} {l = l} {m = m} {f = f} r1 (grind only (s, r2)) in
+    rec_walk_unique t1 (grind only (u, t2)) sp1 m1 sc1 sp2 m2 sc2
+
+abbrev BodyFail : List ℕ → ℕ → Type 0
+BodyFail bs last =
+    Trivia bs last (length bs)
+    ⊎ ((at : ℕ) × Trivia bs last at × Stopped bs at × RefusalAny bs at
+       × (Mismatch bs at endsec
+          ⊎ (Matched bs at endsec (length endsec) × NoSemi bs (at + length endsec))))
+
+rec_walk_clash : {bs : List ℕ} {a b stop end pos : ℕ}
+    → RecWalk bs a pos → RecWalk bs b pos
+    → Trivia bs a stop → Matched bs stop endsec (length endsec) → Semicolon bs (stop + length endsec) end
+    → BodyFail bs b → ⊥
+rec_walk_clash rec_done rec_done sp m sc (inl eof) =
+    let same = trivia_unique sp (marked first_end m).0 eof (inl refl) in
+    omega ((marked first_end m).1)
+rec_walk_clash rec_done rec_done sp m sc (inr fail) =
+    let same = trivia_unique sp (marked first_end m).0 fail.1 (inr fail.2) in
+    elim fail.4 [
+      | inl mis ↦ mismatch_clash m (grind same)
+      | inr bad_s ↦ semi_clash sc (grind same)
+    ]
+rec_walk_clash rec_done (rec_cons _ _ _ _ _ _ gap r _) sp m _ _ =
+    record_not_endsec gap r sp m
+rec_walk_clash (rec_cons _ _ _ _ _ _ gap r _) rec_done _ _ _ (inl eof) =
+    let same = trivia_unique gap (any_record_start r) eof (inl refl) in
+    omega (any_record_not_eof r)
+rec_walk_clash (rec_cons _ _ id k h nxt gap r _) rec_done _ _ _ (inr fail) =
+    let same = trivia_unique gap (any_record_start r) fail.1 (inr fail.2) in
+    excludes_any_record {id = id} {k = k} {h = h} {end = nxt} fail.3 (grind same)
+rec_walk_clash (rec_cons _ _ _ _ _ _ gap1 r1 t1) (rec_cons _ _ w l g f gap2 r2 t2) sp m sc fail =
+    let s = trivia_unique gap1 (any_record_start r1) gap2 (any_record_start r2) in
+    let u = any_record_unique {w = w} {l = l} {m = g} {f = f} r1 (grind only (s, r2)) in
+    rec_walk_clash t1 (grind only (u, t2)) sp m sc fail
+
+pub data_body_unique : {bs : List ℕ} {s stop1 end1 stop2 end2 : ℕ}
+    → DataBody bs s stop1 end1 → DataBody bs s stop2 end2 → (stop1 ≡ stop2) × (end1 ≡ end2)
+data_body_unique a b =
+    rec_walk_unique (rec_before a.1 rec_done) (rec_before b.1 rec_done)
+      a.2 a.3 a.4 b.2 b.3 b.4
+
+pub data_body_clash : {bs : List ℕ} {s stop end : ℕ}
+    → DataBody bs s stop end → NoDataBody bs s → ⊥
+data_body_clash a b =
+    rec_walk_clash (rec_before a.1 rec_done) (rec_before b.1 rec_done)
+      a.2 a.3 a.4 b.2
+
+pub data_section_unique : {bs : List ℕ} {s b1 z1 e1 b2 z2 e2 : ℕ}
+    → DataSection bs s b1 z1 e1 → DataSection bs s b2 z2 e2
+    → (b1 ≡ b2) × (z1 ≡ z2) × (e1 ≡ e2)
+data_section_unique a b =
+    let bo = data_open_unique a.0 b.0 in
+    let bd = data_body_unique a.1 (grind bo) in
+    (bo, bd.0, bd.1)
+
+pub data_section_clash : GoodArgs → {bs : List ℕ} {s b z e : ℕ}
+    → DataSection bs s b z e → NoDataSection bs s → ⊥
+data_section_clash args a (inl bad_open) = data_open_clash args a.0 bad_open
+data_section_clash args a (inr bad_body) =
+    let bo = data_open_unique a.0 bad_body.1 in
+    data_body_clash a.1 (grind bo)
+
+pub trailer_end_clash : {bs : List ℕ} {s : ℕ}
+    → TrailerEnd bs s → NoTrailerEnd bs s → ⊥
+trailer_end_clash a (inl bad) = lead_clash first_trailer a.1 bad
+trailer_end_clash {bs} a (inr bad) =
+    let same = lead_unique {j = bad.0} first_trailer a.1 bad.1 in
+    let eq = trivia_unique a.2 (inl refl) (grind same) (inr bad.4) in
+    omega (at_bound bs bad.2 bad.4.1)
+
+section_not_trailer : {bs : List ℕ} {s b z e : ℕ}
+    → DataSection bs s b z e → TrailerEnd bs s → ⊥
+section_not_trailer a t =
+    let i = trivia_unique a.0.2 (marked first_data a.0.3).0 t.1.1 (marked first_trailer t.1.2).0 in
+    let d = matched_at a.0.3 0 (grind) in
+    let e = matched_at t.1.2 0 (grind) in
+    grind (i, d, e)
+
+-- Forward walk for Sections to prove EnvelopeMulti uniqueness and refusal.
+data SecWalk (bs : List ℕ) (end : ℕ) (out : List (ℕ × ℕ)) : ℕ → List (ℕ × ℕ) → Type 0 where
+  sec_done : SecWalk bs end out end out
+  sec_cons : (pos b z nxt : ℕ) (acc : List (ℕ × ℕ))
+      → DataSection bs pos b z nxt
+      → SecWalk bs end out nxt (acc ++ [ (b, z) ])
+      → SecWalk bs end out pos acc
+
+sec_before : {bs : List ℕ} {start pos end : ℕ} {acc out : List (ℕ × ℕ)}
+    → Sections bs start pos acc → SecWalk bs end out pos acc → SecWalk bs end out start []
+sec_before no_sections tail = tail
+sec_before (add_section pos b z nxt acc prev sec) tail =
+    sec_before prev (sec_cons pos b z nxt acc sec tail)
+
+sec_walk_unique : {bs : List ℕ} {e1 e2 : ℕ} {x y : List (ℕ × ℕ)} {pos : ℕ} {acc : List (ℕ × ℕ)}
+    → SecWalk bs e1 x pos acc → SecWalk bs e2 y pos acc
+    → TrailerEnd bs e1 → TrailerEnd bs e2 → x ≡ y
+sec_walk_unique sec_done sec_done _ _ = refl
+sec_walk_unique sec_done (sec_cons _ _ _ _ _ sec _) t1 _ =
+    absurd (section_not_trailer sec t1)
+sec_walk_unique (sec_cons _ _ _ _ _ sec _) sec_done _ t2 =
+    absurd (section_not_trailer sec t2)
+sec_walk_unique (sec_cons _ _ _ _ _ s1 r1) (sec_cons _ _ _ _ _ s2 r2) t1 t2 =
+    let u = data_section_unique s1 s2 in
+    sec_walk_unique r1 (grind only (u, r2)) t1 t2
+
+sec_walk_clash : GoodArgs → {bs : List ℕ} {e1 e2 : ℕ} {x y : List (ℕ × ℕ)} {pos : ℕ} {acc1 acc2 : List (ℕ × ℕ)}
+    → SecWalk bs e1 x pos acc1 → SecWalk bs e2 y pos acc2
+    → TrailerEnd bs e1 → NoDataSection bs e2 → NoTrailerEnd bs e2 → ⊥
+sec_walk_clash args sec_done sec_done t1 _ bad_t = trailer_end_clash t1 bad_t
+sec_walk_clash args sec_done (sec_cons _ _ _ _ _ sec _) t1 _ _ = section_not_trailer sec t1
+sec_walk_clash args (sec_cons _ _ _ _ _ sec _) sec_done _ bad_s _ = data_section_clash args sec bad_s
+sec_walk_clash args {y = y} {acc2 = acc2} (sec_cons _ _ _ _ _ s1 r1) (sec_cons _ b2 z2 _ _ s2 r2) t1 bad_s bad_t =
+    let u = data_section_unique s1 s2 in
+    sec_walk_clash args {y = y} {acc2 = acc2 ++ [ (b2, z2) ]} r1 (grind only (u, r2)) t1 bad_s bad_t
+
+pub envelope_multi_unique : {bs : List ℕ} {x y : List (ℕ × ℕ)}
+    → EnvelopeMulti bs x → EnvelopeMulti bs y → x ≡ y
+envelope_multi_unique p q =
+    let f = preamble_unique p.2 q.2 in
+    sec_walk_unique (sec_before p.3 sec_done) (sec_before (grind only (f, q.3)) sec_done) p.5 q.5
+
+sec_first_step : {bs : List ℕ} {start end : ℕ} {out : List (ℕ × ℕ)}
+    → SecWalk bs end out start [] → 0 < length out
+    → (b z nxt : ℕ) × DataSection bs start b z nxt × SecWalk bs end out nxt [ (b, z) ]
+sec_first_step sec_done pos = absurd (omega)
+sec_first_step (sec_cons _ b z nxt _ sec rest) pos = (b, z, nxt, sec, rest)
+
+pub envelope_multi_clash : GoodArgs → {bs : List ℕ} {x : List (ℕ × ℕ)}
+    → EnvelopeMulti bs x → NoEnvelopeMulti bs → ⊥
+envelope_multi_clash args p (inl bad_pre) = preamble_clash args p.2 bad_pre
+envelope_multi_clash args p (inr bad_secs) =
+    let f = preamble_unique p.2 bad_secs.1 in
+    let w = sec_before p.3 sec_done in
+    let step = sec_first_step w p.4 in
+    elim bad_secs.2 [
+      | inl bad_first ↦ data_section_clash args step.3 (grind only (f, bad_first))
+      | inr more ↦
+          let u = data_section_unique {b2 = more.0} {z2 = more.1} {e2 = more.2} step.3 (grind only (f, more.3)) in
+          let w2 = sec_before {start = step.2} {pos = more.4} {end = more.4} {acc = more.5} (grind only (u, more.6)) sec_done in
+          sec_walk_clash args step.4 w2 p.5 more.7 more.8
+    ]

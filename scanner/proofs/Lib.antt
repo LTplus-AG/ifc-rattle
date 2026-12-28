@@ -1,0 +1,338 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.scanner.crate.needs as needs
+from Rattle.scanner.specs.Grammar.Text use initial, ordinary, doubled, escaped_bs, page_dir
+from Rattle.scanner.specs.Grammar.Trivia use none, blank, note
+from Rattle.scanner.specs use Key, Inside, Literal, AnyRecord
+from Rattle.scanner.specs.Grammar.Inside use open_group, deeper, shallower, quoted, annotated, plain
+from Rattle.scanner.specs.Grammar.Key use first, more
+from Rattle.scanner.specs.Grammar.Refusal use missing_eq, missing_key, bad_group, missing_semi
+from Rattle.scanner.specs.Grammar.RefusalAny use any_missing_eq, any_missing_head, any_bad_group, any_missing_semi, any_bad_complex_group, any_missing_complex_semi
+from RattleGenerated.Prelude use ◌+◌, ◌≡◌, ◌<◌, ◌⊎◌, inl, inr, ℕ, Some, None
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.scanner.crate.needs use number-loop-i-init-goal, number-loop-i-preserved-goal
+from Rattle.scanner.specs.Grammar.Digits use empty, append_digit
+from Rattle.scanner.specs.Strings use literal-unique, literal-unclosed
+from Rattle.scanner.specs.Records use record_unique, excludes_record, record_start, record_not_eof, any_record_unique, excludes_any_record, any_record_start, any_record_not_eof
+from Rattle.scanner.specs.Spacing use trivia_unique
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub number-loop-i-init {𝓁} : number-loop-i-init-goal {𝓁}
+number-loop-i-init known = (omega, known.requires, empty)
+
+pub number-loop-i-preserved {𝓁} : number-loop-i-preserved-goal {𝓁}
+number-loop-i-preserved known =
+    let before = known.loop-i in
+    let byte = known.element-bytes in
+    let next = append_digit before.i before.id byte.value before.invariant.2 byte.is (grind) in
+    (omega, grind, grind next)
+
+pub comment-loop-i-preserved {𝓁} : needs.comment-loop-i-preserved-goal {𝓁}
+comment-loop-i-preserved k = (omega, grind, λ j lo hi pair.
+    let cases : (j < k.loop-i.i) ⊎ (j ≡ k.loop-i.i) = omega in
+    elim cases [
+      | inl lt ↦ k.loop-i.invariant.2 j lo lt pair
+      | inr eq ↦ absurd (grind (at_bound k.args.bytes.now (j + 1) pair.1))
+    ])
+
+pub literal-loop-i-init {𝓁} : needs.literal-loop-i-init-goal {𝓁}
+literal-loop-i-init k = (omega, k.requires, initial)
+
+pub literal-loop-i-preserved {𝓁} : needs.literal-loop-i-preserved-goal {𝓁}
+literal-loop-i-preserved k =
+    let step = doubled k.loop-i.i k.loop-i.invariant.2 (grind, grind) in
+    (omega, grind, grind step)
+
+pub literal-loop-i-preserved-2 {𝓁} : needs.literal-loop-i-preserved-2-goal {𝓁}
+literal-loop-i-preserved-2 k =
+    let step = escaped_bs k.loop-i.i k.loop-i.invariant.2 (grind, grind) in
+    (omega, grind, grind step)
+
+pub literal-loop-i-preserved-3 {𝓁} : needs.literal-loop-i-preserved-3-goal {𝓁}
+literal-loop-i-preserved-3 k =
+    let step = page_dir k.loop-i.i k.loop-i.invariant.2
+        (grind, grind, grind, (k.element-bytes-4.value, grind, grind)) in
+    (omega, grind, grind step)
+
+pub literal-loop-i-preserved-4 {𝓁} : needs.literal-loop-i-preserved-4-goal {𝓁}
+literal-loop-i-preserved-4 k =
+    let step = ordinary k.loop-i.i _ k.loop-i.invariant.2 k.element-bytes.is k.if-b-eq39.is
+        (λ is_bs. elim k.if-b-eq92.branch [
+          | inl bs_case ↦ (grind, grind)
+          | inr other_case ↦ absurd (other_case.if-b-eq92.is is_bs)
+        ]) in
+    (omega, grind, grind step)
+
+pub literal-returns-clause-complete {𝓁} : needs.literal-returns-clause-complete-goal {𝓁}
+literal-returns-clause-complete p j lit =
+    let good : (k : ℕ) → p.after-loop-i.out ≡ Some k → k ≡ j =
+        λ k eq. literal-unique (p.prove k eq) lit in
+    let bad : p.after-loop-i.out ≡ None → ⊥ =
+        λ eq. literal-unclosed lit (p.prove-2 eq) in
+    grind only (good, bad)
+
+pub trivia-loop-i-init {𝓁} : needs.trivia-loop-i-init-goal {𝓁}
+trivia-loop-i-init k = (omega, k.requires, none)
+
+pub trivia-loop-i-preserved {𝓁} : needs.trivia-loop-i-preserved-goal {𝓁}
+trivia-loop-i-preserved k =
+    let step = blank k.loop-i.i _ k.loop-i.invariant.2 k.element-bytes.is (grind) in
+    (omega, grind, grind step)
+
+pub trivia-loop-i-preserved-2 {𝓁} : needs.trivia-loop-i-preserved-2-goal {𝓁}
+trivia-loop-i-preserved-2 k =
+    let end = k.in-Some.field-0 in
+    let bounds = k.comment.ensures.value end k.in-Some.is in
+    (omega, omega, note k.loop-i.i end k.loop-i.invariant.2 (grind, grind)
+        (k.comment.ensures.sound end k.in-Some.is))
+
+pub keyword-loop-i-init {𝓁} : needs.keyword-loop-i-init-goal {𝓁}
+keyword-loop-i-init k =
+    let step : Key k.args.bytes.now k.args.start (k.args.start + 1) = first k.element-bytes.value k.element-bytes.is (grind) in
+    (omega, grind, grind step)
+
+pub keyword-loop-i-preserved {𝓁} : needs.keyword-loop-i-preserved-goal {𝓁}
+keyword-loop-i-preserved k =
+    let step = more k.loop-i.i _ k.loop-i.invariant.2 k.element-bytes-2.is (grind) in
+    (omega, grind, grind step)
+
+pub group-loop-i-init {𝓁} : needs.group-loop-i-init-goal {𝓁}
+group-loop-i-init k =
+    let step : Inside k.args.bytes.now k.args.start (k.args.start + 1) 1 = open_group (grind) in
+    (omega, grind, omega, omega, grind step)
+
+pub group-loop-i-preserved {𝓁} : needs.group-loop-i-preserved-goal {𝓁}
+group-loop-i-preserved k =
+    let a = k.loop-i in
+    let step = deeper a.i a.depth a.invariant.4 (grind) in
+    (omega, grind, omega, omega, grind step)
+
+pub group-loop-i-preserved-2 {𝓁} : needs.group-loop-i-preserved-2-goal {𝓁}
+group-loop-i-preserved-2 k =
+    let a = k.loop-i in
+    let step = shallower a.i a.depth a.invariant.4 (omega) (grind) in
+    (omega, grind, omega, omega, grind step)
+
+pub group-loop-i-preserved-3 {𝓁} : needs.group-loop-i-preserved-3-goal {𝓁}
+group-loop-i-preserved-3 k =
+    let a = k.loop-i in
+    let end = k.in_ok-i.field-0 in
+    let range = k.literal-i.ensures.value end k.in_ok-i.is in
+    let text = k.literal-i.ensures.sound end k.in_ok-i.is in
+    (omega, omega, omega, omega, quoted a.i a.depth end a.invariant.4 (grind) (grind text))
+
+pub group-loop-i-preserved-4 {𝓁} : needs.group-loop-i-preserved-4-goal {𝓁}
+group-loop-i-preserved-4 k =
+    let a = k.loop-i in
+    let end = k.in_ok-i-2.field-0 in
+    let range = k.comment-i.ensures.value end k.in_ok-i-2.is in
+    let note_ok = k.comment-i.ensures.sound end k.in_ok-i-2.is in
+    (omega, omega, omega, omega, annotated a.i a.depth end a.invariant.4 (grind, grind) (grind note_ok))
+
+pub group-loop-i-preserved-5 {𝓁} : needs.group-loop-i-preserved-5-goal {𝓁}
+group-loop-i-preserved-5 k =
+    let a = k.loop-i in
+    let b = k.element-bytes-2 in
+    let step = plain a.i a.depth b.value a.invariant.4
+        (b.is, grind, grind, grind, grind, grind, λ is_slash. grind) in
+    (omega, grind, omega, omega, grind step)
+
+pub record-returns-clause-identifier {𝓁} : needs.record-returns-clause-identifier-goal {𝓁}
+record-returns-clause-identifier p id k h end returned =
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    (n.1, ok.0, grind, grind ok.2)
+
+pub record-returns-clause-sound {𝓁} : needs.record-returns-clause-sound-goal {𝓁}
+record-returns-clause-sound p id k h end returned =
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    let word = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let args = p.group-close.ensures.sound _ p.in_ok-close.is in
+    (n.1, p.trivia-eq.result, p.trivia-opening.result, p.in_ok-close.field-0,
+      grind, grind, ok.0, grind ok.2, p.trivia-eq.ensures.sound, grind, grind, grind word,
+      grind, args, grind, grind)
+
+pub number-returns-in_err-id-clause-refused {𝓁} : needs.number-returns-in_err-id-clause-refused-goal {𝓁}
+number-returns-in_err-id-clause-refused p refused =
+    let a = p.loop-i in
+    let overflow = append_digit a.i a.id _ a.invariant.2 p.element-bytes.is (grind) in
+    inr (_, _, overflow, grind)
+
+pub record-returns-then-bytes-ne61-clause-refused {𝓁} : needs.record-returns-then-bytes-ne61-clause-refused-goal {𝓁}
+record-returns-then-bytes-ne61-clause-refused p refused =
+    missing_eq p.trivia-eq.result p.prove (grind)
+
+pub record-returns-in_err-h-clause-refused {𝓁} : needs.record-returns-in_err-h-clause-refused-goal {𝓁}
+record-returns-in_err-h-clause-refused p refused =
+    missing_key p.trivia-k.result p.prove-2 (p.keyword-h.ensures.refused p.in_err-h.is)
+
+pub record-returns-in_err-close-clause-refused {𝓁} : needs.record-returns-in_err-close-clause-refused-goal {𝓁}
+record-returns-in_err-close-clause-refused p refused =
+    bad_group p.trivia-opening.result p.prove-3 (p.group-close.ensures.refused p.in_err-close.is)
+
+pub record-returns-then-bytes-ne59-clause-refused {𝓁} : needs.record-returns-then-bytes-ne59-clause-refused-goal {𝓁}
+record-returns-then-bytes-ne59-clause-refused p refused =
+    missing_semi p.trivia-opening.result p.in_ok-close.field-0 p.trivia-semi.result
+      p.prove-3 (p.group-close.ensures.sound _ p.in_ok-close.is)
+      p.trivia-semi.ensures.sound p.trivia-semi.ensures.ended (grind)
+
+pub record-returns-then-bytes-ne35-clause-complete {𝓁} : needs.record-returns-then-bytes-ne35-clause-complete-goal {𝓁}
+record-returns-then-bytes-ne35-clause-complete p id k h end r =
+    absurd (excludes_record (grind) r)
+
+pub record-returns-in_err-id-clause-complete {𝓁} : needs.record-returns-in_err-id-clause-complete-goal {𝓁}
+record-returns-in_err-id-clause-complete p id k h end r =
+    absurd (excludes_record (grind) r)
+
+pub record-returns-then-bytes-ne61-clause-complete {𝓁} : needs.record-returns-then-bytes-ne61-clause-complete-goal {𝓁}
+record-returns-then-bytes-ne61-clause-complete p id k h end r =
+    absurd (excludes_record (record-returns-then-bytes-ne61-clause-refused p (grind)) r)
+
+pub record-returns-in_err-h-clause-complete {𝓁} : needs.record-returns-in_err-h-clause-complete-goal {𝓁}
+record-returns-in_err-h-clause-complete p id k h end r =
+    absurd (excludes_record (record-returns-in_err-h-clause-refused p (grind)) r)
+
+pub record-returns-in_err-close-clause-complete {𝓁} : needs.record-returns-in_err-close-clause-complete-goal {𝓁}
+record-returns-in_err-close-clause-complete p id k h end r =
+    absurd (excludes_record (record-returns-in_err-close-clause-refused p (grind)) r)
+
+pub record-returns-then-bytes-ne59-clause-complete {𝓁} : needs.record-returns-then-bytes-ne59-clause-complete-goal {𝓁}
+record-returns-then-bytes-ne59-clause-complete p id k h end r =
+    absurd (excludes_record (record-returns-then-bytes-ne59-clause-refused p (grind)) r)
+
+pub record-returns-clause-complete {𝓁} : needs.record-returns-clause-complete-goal {𝓁}
+record-returns-clause-complete p id k h end r =
+    let actual = record-returns-clause-sound p p.in_ok-id.field-0.0 p.trivia-k.result
+      p.in_ok-h.field-0 (p.trivia-semi.result + 1) (grind) in
+    grind (record_unique actual r)
+
+pub next-returns-then-start-len-clause-complete {𝓁} : needs.next-returns-then-start-len-clause-complete-goal {𝓁}
+next-returns-then-start-len-clause-complete p id k h start end gap r =
+    let t = p.trivia-start.ensures in
+    let same = trivia_unique t.sound t.ended gap (record_start r) in
+    absurd (grind only (same, p.if-start-len.is, p.len.ensures.value, record_not_eof r))
+
+pub next-returns-clause-complete {𝓁} : needs.next-returns-clause-complete-goal {𝓁}
+next-returns-clause-complete p id k h start end gap r =
+    let t = p.trivia-start.ensures in
+    let same = trivia_unique t.sound t.ended gap (record_start r) in
+    let got = p.record.ensures.complete id k h end (grind same) in
+    grind only (p.match-record.branch, same, got)
+
+pub next-returns-clause-exhausted {𝓁} : needs.next-returns-clause-exhausted-goal {𝓁}
+next-returns-clause-exhausted p rest =
+    let t = p.trivia-start.ensures in
+    let same = trivia_unique t.sound t.ended rest (inl (grind)) in
+    absurd (grind same)
+
+pub record_any-returns-then-bytes-ne61-clause-refused {𝓁} : needs.record_any-returns-then-bytes-ne61-clause-refused-goal {𝓁}
+record_any-returns-then-bytes-ne61-clause-refused p refused =
+    any_missing_eq p.trivia-eq.result p.prove (grind)
+
+pub record_any-returns-in_err-close-clause-refused {𝓁} : needs.record_any-returns-in_err-close-clause-refused-goal {𝓁}
+record_any-returns-in_err-close-clause-refused p refused =
+    any_bad_complex_group p.trivia-k.result p.prove-2 (grind) (p.group-close.ensures.refused p.in_err-close.is)
+
+pub record_any-returns-then-bytes-ne59-clause-refused {𝓁} : needs.record_any-returns-then-bytes-ne59-clause-refused-goal {𝓁}
+record_any-returns-then-bytes-ne59-clause-refused p refused =
+    any_missing_complex_semi p.trivia-k.result p.in_ok-close.field-0 p.trivia-semi.result
+      p.prove-2 (p.group-close.ensures.sound _ p.in_ok-close.is)
+      p.trivia-semi.ensures.sound p.trivia-semi.ensures.ended (grind)
+
+pub record_any-returns-in_err-h-clause-refused {𝓁} : needs.record_any-returns-in_err-h-clause-refused-goal {𝓁}
+record_any-returns-in_err-h-clause-refused p refused =
+    any_missing_head p.trivia-k.result p.prove-2 (p.keyword-h.ensures.refused p.in_err-h.is) (grind)
+
+pub record_any-returns-in_err-close-2-clause-refused {𝓁} : needs.record_any-returns-in_err-close-2-clause-refused-goal {𝓁}
+record_any-returns-in_err-close-2-clause-refused p refused =
+    any_bad_group p.trivia-opening.result p.prove-3 (p.group-close-2.ensures.refused p.in_err-close-2.is)
+
+pub record_any-returns-then-bytes-ne59-2-clause-refused {𝓁} : needs.record_any-returns-then-bytes-ne59-2-clause-refused-goal {𝓁}
+record_any-returns-then-bytes-ne59-2-clause-refused p refused =
+    any_missing_semi p.trivia-opening.result p.in_ok-close-2.field-0 p.trivia-semi-2.result
+      p.prove-3 (p.group-close-2.ensures.sound _ p.in_ok-close-2.is)
+      p.trivia-semi-2.ensures.sound p.trivia-semi-2.ensures.ended (grind)
+
+pub record_any-returns-then-bytes-ne35-clause-complete {𝓁} : needs.record_any-returns-then-bytes-ne35-clause-complete-goal {𝓁}
+record_any-returns-then-bytes-ne35-clause-complete p id k h end r =
+    absurd (excludes_any_record (grind) r)
+
+pub record_any-returns-in_err-id-clause-complete {𝓁} : needs.record_any-returns-in_err-id-clause-complete-goal {𝓁}
+record_any-returns-in_err-id-clause-complete p id k h end r =
+    absurd (excludes_any_record (grind) r)
+
+pub record_any-returns-then-bytes-ne61-clause-complete {𝓁} : needs.record_any-returns-then-bytes-ne61-clause-complete-goal {𝓁}
+record_any-returns-then-bytes-ne61-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-then-bytes-ne61-clause-refused p (grind)) r)
+
+pub record_any-returns-in_err-close-clause-complete {𝓁} : needs.record_any-returns-in_err-close-clause-complete-goal {𝓁}
+record_any-returns-in_err-close-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-in_err-close-clause-refused p (grind)) r)
+
+pub record_any-returns-then-bytes-ne59-clause-complete {𝓁} : needs.record_any-returns-then-bytes-ne59-clause-complete-goal {𝓁}
+record_any-returns-then-bytes-ne59-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-then-bytes-ne59-clause-refused p (grind)) r)
+
+pub record_any-returns-then-bytes-eq40-clause-complete {𝓁} : needs.record_any-returns-then-bytes-eq40-clause-complete-goal {𝓁}
+record_any-returns-then-bytes-eq40-clause-complete p id k h end r =
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    let args = p.group-close.ensures.sound _ p.in_ok-close.is in
+    let actual : AnyRecord p.args.bytes.now p.args.at n.0 p.trivia-k.result p.trivia-k.result (p.trivia-semi.result + 1) =
+        inr (grind, (n.1, p.trivia-eq.result, p.in_ok-close.field-0,
+          grind, grind, ok.0, grind ok.2, p.trivia-eq.ensures.sound, grind, grind,
+          args, grind, grind)) in
+    grind (any_record_unique actual r)
+
+pub record_any-returns-in_err-h-clause-complete {𝓁} : needs.record_any-returns-in_err-h-clause-complete-goal {𝓁}
+record_any-returns-in_err-h-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-in_err-h-clause-refused p (grind)) r)
+
+pub record_any-returns-in_err-close-2-clause-complete {𝓁} : needs.record_any-returns-in_err-close-2-clause-complete-goal {𝓁}
+record_any-returns-in_err-close-2-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-in_err-close-2-clause-refused p (grind)) r)
+
+pub record_any-returns-then-bytes-ne59-2-clause-complete {𝓁} : needs.record_any-returns-then-bytes-ne59-2-clause-complete-goal {𝓁}
+record_any-returns-then-bytes-ne59-2-clause-complete p id k h end r =
+    absurd (excludes_any_record (record_any-returns-then-bytes-ne59-2-clause-refused p (grind)) r)
+
+pub record_any-returns-clause-complete {𝓁} : needs.record_any-returns-clause-complete-goal {𝓁}
+record_any-returns-clause-complete p id k h end r =
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    let word = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let args = p.group-close-2.ensures.sound _ p.in_ok-close-2.is in
+    let actual : AnyRecord p.args.bytes.now p.args.at n.0 p.trivia-k.result p.in_ok-h.field-0 (p.trivia-semi-2.result + 1) =
+        inl (n.1, p.trivia-eq.result, p.trivia-opening.result, p.in_ok-close-2.field-0,
+          grind, grind, ok.0, grind ok.2, p.trivia-eq.ensures.sound, grind, grind, grind word,
+          grind, args, grind, grind) in
+    grind (any_record_unique actual r)
+
+pub next_any-returns-then-at-len-clause-complete {𝓁} : needs.next_any-returns-then-at-len-clause-complete-goal {𝓁}
+next_any-returns-then-at-len-clause-complete p id k h start end gap r =
+    let t = p.trivia-at.ensures in
+    let same = trivia_unique t.sound t.ended gap (any_record_start r) in
+    absurd (grind only (same, p.if-at-len.is, p.len.ensures.value, any_record_not_eof r))
+
+pub next_any-returns-then-at-len-clause-agrees_simple {𝓁} : needs.next_any-returns-then-at-len-clause-agrees_simple-goal {𝓁}
+next_any-returns-then-at-len-clause-agrees_simple p id k h start end gap r =
+    next_any-returns-then-at-len-clause-complete p id k h start end gap (inl r)
+
+pub next_any-returns-clause-complete {𝓁} : needs.next_any-returns-clause-complete-goal {𝓁}
+next_any-returns-clause-complete p id k h start end gap r =
+    let t = p.trivia-at.ensures in
+    let same = trivia_unique t.sound t.ended gap (any_record_start r) in
+    let got = p.record_any.ensures.complete id k h end (grind same) in
+    grind only (p.match-record_any.branch, same, got)
+
+pub next_any-returns-clause-agrees_simple {𝓁} : needs.next_any-returns-clause-agrees_simple-goal {𝓁}
+next_any-returns-clause-agrees_simple p id k h start end gap r =
+    next_any-returns-clause-complete p id k h start end gap (inl r)
+
+pub next_any-returns-clause-exhausted {𝓁} : needs.next_any-returns-clause-exhausted-goal {𝓁}
+next_any-returns-clause-exhausted p rest =
+    let t = p.trivia-at.ensures in
+    let same = trivia_unique t.sound t.ended rest (inl (grind)) in
+    absurd (grind same)

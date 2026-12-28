@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "expcli",
+    deps = ["//expschema", "//wire", "@rattle//library/std"],
+)

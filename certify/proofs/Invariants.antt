@@ -1,0 +1,87 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from native.List use get_elem?
+from RattleGenerated.Prelude use ℕ, Some, length, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌≡◌
+from Rattle.certify.specs use
+    FlagSteps, UintRun, CellSteps, LedgerSteps, PlacementsEval, HexWalk, StringSteps, StringsEval
+from Rattle.certify.crate.given use
+    find_nl-given, scan_flag_lines-given, parse_space_uint-given,
+    scan_ledger_cells-given, scan_ledger-given, scan_placements-given,
+    upper_hex-given, scan_strings-given, scan_all_strings-given
+
+abbrev pub find_nl {𝓁} : find_nl-given {𝓁, _}
+find_nl = record {
+  nl = λ p.
+      (p.start ≤ p.i) × (p.i ≤ length p.buf.now) ×
+      ((j : ℕ) → p.start ≤ j → j < p.i → ¬ (get_elem? p.buf.now j ≡ Some 10));
+  nl-measure = λ p. length p.buf - p.i;
+}
+
+abbrev pub scan_flag_lines {𝓁} : scan_flag_lines-given {𝓁, _}
+scan_flag_lines = record {
+  flag = λ p.
+      (p.pos ≤ length p.buf.now) × (p.violations ≤ p.total) × (p.total ≤ p.pos) ×
+      FlagSteps p.buf.now p.tag p.emit_compact p.args.out p.pos (p.total, p.violations) p.out;
+  flag-measure = λ p. length p.buf - p.pos;
+}
+
+abbrev pub parse_space_uint {𝓁} : parse_space_uint-given {𝓁, _}
+parse_space_uint = record {
+  uint = λ p.
+      (p.pos + 1 ≤ p.i) × (p.i ≤ p.end) ×
+      UintRun p.buf.now (p.pos + 1) p.i p.n;
+  uint-measure = λ p. p.end - p.i;
+}
+
+abbrev pub scan_ledger_cells {𝓁} : scan_ledger_cells-given {𝓁, _}
+scan_ledger_cells = record {
+  cells = λ p.
+      (p.start ≤ p.cur) × (p.cur ≤ p.end) ×
+      (p.findings ≤ p.slot) × (p.slot ≤ p.cur - p.start) ×
+      CellSteps p.buf.now p.start p.end p.id p.emit_compact p.args.out p.cur p.slot p.findings p.out;
+  cells-measure = λ p. p.end - p.cur;
+}
+
+abbrev pub scan_ledger {𝓁} : scan_ledger-given {𝓁, _}
+scan_ledger = record {
+  rows = λ p.
+      (p.pos ≤ length p.buf.now) ×
+      (p.rows ≤ p.pos) × (p.findings ≤ p.pos) ×
+      (p.abstract_rows ≤ p.pos) × (p.arity_errors ≤ p.pos) ×
+      LedgerSteps p.buf.now p.emit_compact p.args.out p.pos
+          (p.rows, p.findings, p.abstract_rows, p.arity_errors) p.out;
+  rows-measure = λ p. length p.buf - p.pos;
+}
+
+abbrev pub scan_placements {𝓁} : scan_placements-given {𝓁, _}
+scan_placements = record {
+  places = λ p.
+      (p.i ≤ length p.rows.now) ×
+      (p.rational + p.irrational + p.error ≤ p.i) ×
+      PlacementsEval p.bytes.now p.rows.now p.emit_rational p.args.out p.i
+          (p.rational, p.irrational, p.error) p.out;
+  places-measure = λ p. length p.rows - p.i;
+}
+
+abbrev pub upper_hex {𝓁} : upper_hex-given {𝓁, _}
+upper_hex = record {
+  hex = λ p. (p.i ≤ length p.raw.now) × HexWalk p.raw.now p.i p.state;
+  hex-measure = λ p. length p.raw - p.i;
+}
+
+abbrev pub scan_strings {𝓁} : scan_strings-given {𝓁, _}
+scan_strings = record {
+  tokens = λ p.
+      (p.pos ≤ length p.text.now) ×
+      StringSteps p.text.now p.base p.id p.emit p.args.out p.pos p.bad p.out;
+  tokens-measure = λ p. length p.text - p.pos;
+}
+
+abbrev pub scan_all_strings {𝓁} : scan_all_strings-given {𝓁, _}
+scan_all_strings = record {
+  records = λ p.
+      (p.i ≤ length p.rows.now) ×
+      StringsEval p.bytes.now p.rows.now p.emit p.args.out p.i p.bad p.out;
+  records-measure = λ p. length p.rows - p.i;
+}

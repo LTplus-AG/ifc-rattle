@@ -1,0 +1,530 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, Bool, List, [], ◌++◌, take, drop, Option, Some, length, ◌+◌, ◌<◌, ◌≤◌, ◌-◌, ◌%◌, ◌≡◌
+from Rattle.bignat.specs use remaining
+from native.List use get_elem?
+from Rattle.wherevm.specs use
+    Node, Chain, add_ids as linked_ids, Settled, IndexedFrom, Upto, Passed, Planned,
+    ClearExtra, Before, ClearRef, CountRef, InvCount, InvBefore,
+    ZeroPrefix, DimBefore, AllHex,
+    CountListTypeOf, CountInvDerefTypeOf, CountListDimNeq, CountListSign,
+    CountListEnum, CountListTypeOfDiff,
+    EqCiPrefix, FirstByteBefore, ClearUsize, AllInBounds,
+    CheckDupBefore, UniqueNodeNames, CollectListNodes,
+    PushUniqueIds, CollectInvDefs, ListUniformTypeOfRun,
+    ClearInVals, AllInVals, AbsentPrefix, NoneAbsent, RowLensRun, RowLenStep,
+    UintDigits, BSplineSumMults, BSplineKnotsRun, RowPosRun, MatPosRun, ConsecSegsRun,
+    EdgeChainRun, PixelsBlengthRun, DerefListLenRun, AllInRangeRun, LookupDimTable,
+    DimExpsRun, CountMatchingNodes, UnitDupBefore, UniqueUnitTypes,
+    FoldRun, AllStep, TrueStep, Eval, CountStep, EdgeChainStep, KnotStep, PosStep, MatStep, SegStep, PixelStep, LenStep, RangeStep, DimStep,
+    CommonStep, BasisStep, BasisSet, UnitDupStep, UnitUniqueStep,
+    ValidClassListPrefix, ValidDimTablePrefix,
+    ValidParentsPrefix, ValidArity, ValidRules, RowRun, FileRun
+from Rattle.wherevm.crate.given use
+    matches_extra_classes-given, next_link-given, add_ids-given, add_row-given, build_table-given, skips-given, has_ref-given, count_ref-given,
+    inv_count-given, inv_first-given,
+    digits_is_zero-given, exp_bounded-given, dim_lookup-given, all_hex-given,
+    count_list_typeof-given, count_inv_deref_typeof-given, count_list_dim_neq-given,
+    count_list_sign-given, count_list_enum-given, count_list_typeof_diff-given,
+    bytes_eq_ci-given, find_byte-given, vec_has_usize-given,
+    check_dup_before-given, check_nodes_unique_str-given, collect_list_nodes-given,
+    push_unique_ids-given, collect_inv_defs-given, check_list_uniform_typeof-given,
+    elem_in_list_vals-given, all_elems_in_list_vals-given,
+    elem_absent_in_vals-given, any_elem_absent_in_vals-given, check_row_lens-given,
+    parse_uint_digits-given, bspline_sum_mults-given, bspline_check_knots-given,
+    check_row_positive-given, check_matrix_positive-given, check_consec_segs-given,
+    check_edge_chain-given, check_pixels_blength-given, check_deref_list_len_uniform-given,
+    check_list_all_in_range-given, lookup_dim_table-given, check_dim_exponents-given,
+    count_matching_nodes-given, check_unit_dup_before-given, check_unique_unit_types-given,
+    valid_class_list-given, valid_dim_table-given,
+    valid_parents-given, check_arity-given,
+    check_rules-given, eval_row-given, eval_all-given,
+    entity_dim-size-type, edge_endpoints-size-type, basis_set-size-type, common_ids-given, append_ids-given, basis_set-given, check_prefix-size-type, eval_prefix-size-type, eval_prefix-given, all_true-given, count_true-given
+
+abbrev pub entity_dim-size {𝓁} : entity_dim-size-type {𝓁}
+entity_dim-size bytes nodes parents tbl k depth = depth
+
+abbrev pub edge_endpoints-size {𝓁} : edge_endpoints-size-type {𝓁}
+edge_endpoints-size bytes nodes parents k oe_cls s_sl e_sl el_sl or_sl depth = depth
+
+abbrev pub common_ids {𝓁} : common_ids-given {𝓁, _}
+common_ids = record {
+  loop-i = λ p. (p.i ≤ length p.xs.now)
+      × FoldRun [] (CommonStep p.xs.now p.ys.now) 0 p.i (Some p.out)
+      × ((r : Option (List ℕ)) → FoldRun [] (CommonStep p.xs.now p.ys.now) 0 p.i r → Some p.out ≡ r);
+  loop-i-measure = λ p. length p.xs - p.i;
+}
+
+abbrev pub append_ids {𝓁} : append_ids-given {𝓁, _}
+append_ids = record {
+  loop-i = λ p. (p.i ≤ length p.ys.now) × (p.out ≡ p.args.xs ++ take p.i p.ys.now);
+  loop-i-measure = λ p. length p.ys - p.i;
+}
+
+abbrev pub basis_set-size {𝓁} : basis_set-size-type {𝓁}
+basis_set-size bytes nodes parents cfg k depth = depth
+
+abbrev pub basis_set {𝓁} : basis_set-given {𝓁, _}
+basis_set = record {
+  loop-i = λ p. (p.i ≤ length p.ss)
+      × FoldRun [] (BasisStep p.bytes.now p.nodes.now p.parents.now p.cfg
+            (BasisSet p.bytes.now p.nodes.now p.parents.now p.cfg (p.depth - 1)) p.base p.ss p.segs) 0 p.i (Some p.acc)
+      × ((r : Option (List ℕ)) → FoldRun [] (BasisStep p.bytes.now p.nodes.now p.parents.now p.cfg
+            (BasisSet p.bytes.now p.nodes.now p.parents.now p.cfg (p.depth - 1)) p.base p.ss p.segs) 0 p.i r → Some p.acc ≡ r);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_prefix-size {𝓁} : check_prefix-size-type {𝓁}
+check_prefix-size parents prog i depth = depth
+
+abbrev pub eval_prefix-size {𝓁} : eval_prefix-size-type {𝓁}
+eval_prefix-size bytes nodes table parents row prog i depth = depth
+
+abbrev pub matches_extra_classes {𝓁} : matches_extra_classes-given {𝓁, _}
+matches_extra_classes = record {
+  loop-i = λ p. (p.i ≤ length p.extra.now) × (p.i % 2 ≡ 0)
+      × ClearExtra p.parents.now p.node.now p.extra.now p.i;
+  loop-i-measure = λ p. length p.extra - p.i;
+}
+
+abbrev pub has_ref {𝓁} : has_ref-given {𝓁, _}
+has_ref = record {
+  loop-i = λ p. (p.i ≤ length p.ids.now) × ClearRef p.ids.now p.target p.i;
+  loop-i-measure = λ p. length p.ids - p.i;
+}
+
+abbrev pub count_ref {𝓁} : count_ref-given {𝓁, _}
+count_ref = record {
+  loop-i = λ p. (p.i ≤ length p.ids.now) × (p.n ≤ p.i) × CountRef p.ids.now p.target p.i p.n;
+  loop-i-measure = λ p. length p.ids - p.i;
+}
+
+abbrev pub inv_count {𝓁} : inv_count-given {𝓁, _}
+inv_count = record {
+  walk = λ p. (p.i ≤ length p.nodes.now) × (p.total ≤ 4294967296)
+      × InvCount p.bytes.now p.nodes.now p.parents.now p.ref_class p.fslot p.distinct p.target p.i p.total
+      × ((m : ℕ) → InvCount p.bytes.now p.nodes.now p.parents.now p.ref_class p.fslot p.distinct p.target p.i m → p.total ≡ m)
+      × Chain p.bytes.now p.nodes.now p.table.now.1 p.target (p.fslot + 1) p.i p.at;
+  walk-measure = λ p. p.at;
+}
+
+abbrev pub inv_first {𝓁} : inv_first-given {𝓁, _}
+inv_first = record {
+  walk = λ p. (p.i ≤ length p.nodes.now)
+      × InvBefore p.bytes.now p.nodes.now p.parents.now p.ref_class p.fslot p.target p.i
+      × Chain p.bytes.now p.nodes.now p.table.now.1 p.target (p.fslot + 1) p.i p.at;
+  walk-measure = λ p. p.at;
+}
+
+abbrev pub digits_is_zero {𝓁} : digits_is_zero-given {𝓁, _}
+digits_is_zero = record {
+  loop-i = λ p. (p.i ≤ length p.ds.now) × ZeroPrefix p.ds.now p.i;
+  loop-i-measure = λ p. length p.ds - p.i;
+}
+
+abbrev pub exp_bounded {𝓁} : exp_bounded-given {𝓁, _}
+exp_bounded = record {
+  loop-i = λ p. (p.i ≤ length p.ds.now) × (p.acc ≤ 1000000) × (p.acc ≡ remaining p.ds.now p.i);
+  loop-i-measure = λ p. p.i;
+}
+
+abbrev pub dim_lookup {𝓁} : dim_lookup-given {𝓁, _}
+dim_lookup = record {
+  loop-i = λ p. (p.i ≤ length p.tbl.now) × (p.i % 4 ≡ 0)
+      × DimBefore p.parents.now p.node.now p.tbl.now p.i;
+  loop-i-measure = λ p. length p.tbl - p.i;
+}
+
+abbrev pub all_hex {𝓁} : all_hex-given {𝓁, _}
+all_hex = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × AllHex p.bytes.now p.start p.i;
+  loop-i-measure = λ p. p.end - p.i;
+}
+
+abbrev pub count_list_typeof {𝓁} : count_list_typeof-given {𝓁, _}
+count_list_typeof = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now) × (p.n ≤ p.i)
+      × CountListTypeOf p.bytes.now p.nodes.now p.parents.now p.base p.spans.now p.primary p.extra.now p.invert p.i p.n;
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub count_inv_deref_typeof {𝓁} : count_inv_deref_typeof-given {𝓁, _}
+count_inv_deref_typeof = record {
+  walk = λ p. (p.i ≤ length p.nodes.now) × (p.n ≤ p.i)
+      × CountInvDerefTypeOf p.bytes.now p.nodes.now p.parents.now p.ref_class p.fslot p.tslot p.target_class p.self_id p.i p.n
+      × Chain p.bytes.now p.nodes.now p.table.now.1 p.self_id (p.fslot + 1) p.i p.at;
+  walk-measure = λ p. p.at;
+}
+
+abbrev pub count_list_dim_neq {𝓁} : count_list_dim_neq-given {𝓁, _}
+count_list_dim_neq = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now) × (p.n ≤ p.i)
+      × CountListDimNeq p.bytes.now p.nodes.now p.parents.now p.tbl.now p.base p.spans.now p.want p.i p.n;
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub count_list_sign {𝓁} : count_list_sign-given {𝓁, _}
+count_list_sign = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now) × (p.n ≤ p.i)
+      × CountListSign p.bytes.now p.base p.spans.now p.mode p.i p.n;
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub count_list_enum {𝓁} : count_list_enum-given {𝓁, _}
+count_list_enum = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now) × (p.n ≤ p.i)
+      × CountListEnum p.bytes.now p.nodes.now p.base p.spans.now p.tslot p.lit.now p.want_neq p.i p.n;
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub count_list_typeof_diff {𝓁} : count_list_typeof_diff-given {𝓁, _}
+count_list_typeof_diff = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now) × (p.n ≤ p.i)
+      × CountListTypeOfDiff p.bytes.now p.nodes.now p.parents.now p.base p.spans.now p.incl p.excl p.extra.now p.i p.n;
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub bytes_eq_ci {𝓁} : bytes_eq_ci-given {𝓁, _}
+bytes_eq_ci = record {
+  loop-i = λ p. (p.i ≤ length p.a.now) × EqCiPrefix p.a.now p.b.now p.i;
+  loop-i-measure = λ p. length p.a - p.i;
+}
+
+abbrev pub find_byte {𝓁} : find_byte-given {𝓁, _}
+find_byte = record {
+  loop-i = λ p. (p.i ≤ length p.bs.now) × FirstByteBefore p.bs.now p.target p.i;
+  loop-i-measure = λ p. length p.bs - p.i;
+}
+
+abbrev pub vec_has_usize {𝓁} : vec_has_usize-given {𝓁, _}
+vec_has_usize = record {
+  loop-i = λ p. (p.i ≤ length p.xs.now) × ClearUsize p.xs.now p.val p.i;
+  loop-i-measure = λ p. length p.xs - p.i;
+}
+
+abbrev pub check_dup_before {𝓁} : check_dup_before-given {𝓁, _}
+check_dup_before = record {
+  loop-j = λ p. (p.j ≤ p.limit)
+      × CheckDupBefore p.bytes.now p.nodes.now p.parents.now p.idxs.now p.a_i p.b_i p.name_slot p.filter_cls p.j 1;
+  loop-j-measure = λ p. p.limit - p.j;
+}
+
+abbrev pub check_nodes_unique_str {𝓁} : check_nodes_unique_str-given {𝓁, _}
+check_nodes_unique_str = record {
+  loop-i = λ p. (p.i ≤ length p.idxs.now)
+      × UniqueNodeNames p.bytes.now p.nodes.now p.parents.now p.idxs.now p.name_slot p.filter_cls p.i 1;
+  loop-i-measure = λ p. length p.idxs - p.i;
+}
+
+abbrev pub collect_list_nodes {𝓁} : collect_list_nodes-given {𝓁, _}
+collect_list_nodes = record {
+  loop-i = λ p. (p.i ≤ length p.spans.now)
+      × AllInBounds p.out (length p.nodes.now) (length p.out)
+      × CollectListNodes p.bytes.now p.nodes.now p.base p.spans.now p.allow_missing p.i (Some p.out)
+      × ((r : Option (List ℕ)) → CollectListNodes p.bytes.now p.nodes.now p.base p.spans.now p.allow_missing p.i r → Some p.out ≡ r);
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub push_unique_ids {𝓁} : push_unique_ids-given {𝓁, _}
+push_unique_ids = record {
+  loop-i = λ p. (p.i ≤ length p.ids.now)
+      × AllInBounds p.out (length p.nodes.now) (length p.out)
+      × PushUniqueIds p.nodes.now p.ids.now p.i p.out-initial p.out;
+  loop-i-measure = λ p. length p.ids - p.i;
+}
+
+abbrev pub collect_inv_defs {𝓁} : collect_inv_defs-given {𝓁, _}
+collect_inv_defs = record {
+  walk = λ p. (p.i ≤ length p.nodes.now)
+      × AllInBounds p.out (length p.nodes.now) (length p.out)
+      × CollectInvDefs p.bytes.now p.nodes.now p.parents.now p.rel_cls p.fslot p.def_slot p.def_cls p.self_id p.i p.out
+      × ((r : List ℕ) → CollectInvDefs p.bytes.now p.nodes.now p.parents.now p.rel_cls p.fslot p.def_slot p.def_cls p.self_id p.i r → p.out ≡ r)
+      × Chain p.bytes.now p.nodes.now p.table.now.1 p.self_id (p.fslot + 1) p.i p.at;
+  walk-measure = λ p. p.at;
+}
+
+abbrev pub check_list_uniform_typeof {𝓁} : check_list_uniform_typeof-given {𝓁, _}
+check_list_uniform_typeof = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ length p.spans.now)
+      × ListUniformTypeOfRun p.bytes.now p.nodes.now p.base p.spans.now p.i 1
+      × ((v : ℕ) → ListUniformTypeOfRun p.bytes.now p.nodes.now p.base p.spans.now p.i v → 1 ≡ v);
+  loop-i-measure = λ p. length p.spans - p.i;
+}
+
+abbrev pub elem_in_list_vals {𝓁} : elem_in_list_vals-given {𝓁, _}
+elem_in_list_vals = record {
+  loop-j = λ p. (p.j ≤ length p.sp2.now)
+      × ClearInVals p.bytes.now p.a1 p.sp1 p.a2 p.sp2.now p.j;
+  loop-j-measure = λ p. length p.sp2 - p.j;
+}
+
+abbrev pub all_elems_in_list_vals {𝓁} : all_elems_in_list_vals-given {𝓁, _}
+all_elems_in_list_vals = record {
+  loop-i = λ p. (p.i ≤ length p.sp1.now)
+      × AllInVals p.bytes.now p.a1 p.sp1.now p.a2 p.sp2.now p.i;
+  loop-i-measure = λ p. length p.sp1 - p.i;
+}
+
+abbrev pub elem_absent_in_vals {𝓁} : elem_absent_in_vals-given {𝓁, _}
+elem_absent_in_vals = record {
+  loop-j = λ p. (p.j ≤ length p.sp2.now)
+      × AbsentPrefix p.bytes.now p.a1 p.sp1 p.a2 p.sp2.now p.j;
+  loop-j-measure = λ p. length p.sp2 - p.j;
+}
+
+abbrev pub any_elem_absent_in_vals {𝓁} : any_elem_absent_in_vals-given {𝓁, _}
+any_elem_absent_in_vals = record {
+  loop-i = λ p. (p.i ≤ length p.sp1.now)
+      × NoneAbsent p.bytes.now p.a1 p.sp1.now p.a2 p.sp2.now p.i;
+  loop-i-measure = λ p. length p.sp1 - p.i;
+}
+
+abbrev pub check_row_lens {𝓁} : check_row_lens-given {𝓁, _}
+check_row_lens = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.outer_ss.now)
+      × RowLensRun p.bytes.now p.base p.outer_ss.now p.cols p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → RowLenStep p.bytes.now p.base p.outer_ss.now p.cols m v → v ≡ 1);
+  loop-i-measure = λ p. length p.outer_ss - p.i;
+}
+
+abbrev pub valid_class_list {𝓁} : valid_class_list-given {𝓁, _}
+valid_class_list = record {
+  loop-i = λ p. (p.i ≤ length p.lit.now) × (p.i % 2 ≡ 0)
+      × ValidClassListPrefix (length p.parents.now) p.lit.now p.i;
+  loop-i-measure = λ p. length p.lit - p.i;
+}
+
+abbrev pub valid_dim_table {𝓁} : valid_dim_table-given {𝓁, _}
+valid_dim_table = record {
+  loop-i = λ p. (p.i ≤ length p.tbl.now) × (p.i % 4 ≡ 0)
+      × ValidDimTablePrefix (length p.parents.now) p.tbl.now p.i;
+  loop-i-measure = λ p. length p.tbl - p.i;
+}
+
+abbrev pub valid_parents {𝓁} : valid_parents-given {𝓁, _}
+valid_parents = record {
+  loop-c = λ p. (1 ≤ p.c) × (p.c ≤ length p.parents.now) × ValidParentsPrefix p.parents.now p.c;
+  loop-c-measure = λ p. length p.parents - p.c;
+}
+
+abbrev pub check_arity {𝓁} : check_arity-given {𝓁, _}
+check_arity = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × ValidArity p.nodes.now p.i;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}
+
+abbrev pub check_rules {𝓁} : check_rules-given {𝓁, _}
+check_rules = record {
+  loop-i = λ p. (p.i ≤ length p.rules.now) × ValidRules (length p.parents.now) p.rules.now p.i;
+  loop-i-measure = λ p. length p.rules - p.i;
+}
+
+abbrev pub eval_row {𝓁} : eval_row-given {𝓁, _}
+eval_row = record {
+  loop-j = λ p. (p.j ≤ length p.rules.now)
+      × RowRun p.bytes.now p.nodes.now p.parents.now p.row.now p.rules.now p.j p.out-initial p.out
+      × ((mid : List ℕ) → RowRun p.bytes.now p.nodes.now p.parents.now p.row.now p.rules.now p.j p.out-initial mid → p.out ≡ mid);
+  loop-j-measure = λ p. length p.rules - p.j;
+}
+
+abbrev pub eval_all {𝓁} : eval_all-given {𝓁, _}
+eval_all = record {
+  loop-c = λ p. (length p.plan ≡ p.c) × Planned p.parents.now p.rules.now p.plan;
+  loop-c-measure = λ p. length p.parents - p.c;
+  loop-i = λ p. (p.i ≤ length p.nodes.now)
+      × FileRun p.bytes.now p.nodes.now p.parents.now p.rules.now p.i p.out
+      × ((mid : List ℕ) → FileRun p.bytes.now p.nodes.now p.parents.now p.rules.now p.i mid → p.out ≡ mid)
+      × Planned p.parents.now p.rules.now p.plan;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}
+
+-- Wave 2 loop invariants (Ops 46..55)
+abbrev pub parse_uint_digits {𝓁} : parse_uint_digits-given {𝓁, _}
+parse_uint_digits = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × (p.acc ≤ 1000000009)
+      × UintDigits p.bytes.now p.start p.i (Some p.acc)
+      × ((r : Option ℕ) → UintDigits p.bytes.now p.start p.i r → Some p.acc ≡ r);
+  loop-i-measure = λ p. p.end - p.i;
+}
+
+abbrev pub bspline_sum_mults {𝓁} : bspline_sum_mults-given {𝓁, _}
+bspline_sum_mults = record {
+  loop-i = λ p. (p.i ≤ p.lim) × (p.sum ≤ 1001000000009)
+      × BSplineSumMults p.bytes.now p.ma p.ms.now p.i (Some (p.bad, p.sum))
+      × ((r : Option (Bool × ℕ)) → BSplineSumMults p.bytes.now p.ma p.ms.now p.i r → Some (p.bad, p.sum) ≡ r);
+  loop-i-measure = λ p. p.lim - p.i;
+}
+
+abbrev pub bspline_check_knots {𝓁} : bspline_check_knots-given {𝓁, _}
+bspline_check_knots = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ p.up_knots)
+      × BSplineKnotsRun p.bytes.now p.ma p.ms.now p.ka p.ks.now p.deg p.up_knots p.i 1
+      × ((m v : ℕ) → 1 ≤ m → m < p.i → KnotStep p.bytes.now p.ma p.ms.now p.ka p.ks.now p.deg p.up_knots m v → v ≡ 1);
+  loop-i-measure = λ p. p.up_knots - p.i;
+}
+
+abbrev pub check_row_positive {𝓁} : check_row_positive-given {𝓁, _}
+check_row_positive = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.ss.now)
+      × RowPosRun p.bytes.now p.base p.ss.now p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → PosStep p.bytes.now p.base p.ss.now m v → v ≡ 1);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_matrix_positive {𝓁} : check_matrix_positive-given {𝓁, _}
+check_matrix_positive = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.outer_ss.now)
+      × MatPosRun p.bytes.now p.base p.outer_ss.now p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → MatStep p.bytes.now p.base p.outer_ss.now m v → v ≡ 1);
+  loop-i-measure = λ p. length p.outer_ss - p.i;
+}
+
+abbrev pub check_consec_segs {𝓁} : check_consec_segs-given {𝓁, _}
+check_consec_segs = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ length p.ss.now)
+      × ConsecSegsRun p.bytes.now p.base p.ss.now p.i 1
+      × ((m v : ℕ) → 1 ≤ m → m < p.i → SegStep p.bytes.now p.base p.ss.now m v → v ≡ 1);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_pixels_blength {𝓁} : check_pixels_blength-given {𝓁, _}
+check_pixels_blength = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.ss.now)
+      × PixelsBlengthRun p.bytes.now p.base p.ss.now p.b0 p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → PixelStep p.bytes.now p.base p.ss.now p.b0 m v → v ≡ 1);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_deref_list_len_uniform {𝓁} : check_deref_list_len_uniform-given {𝓁, _}
+check_deref_list_len_uniform = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ length p.ss.now)
+      × DerefListLenRun p.bytes.now p.nodes.now p.base p.ss.now p.tslot p.len0 p.i 1
+      × ((m v : ℕ) → 1 ≤ m → m < p.i → LenStep p.bytes.now p.nodes.now p.base p.ss.now p.tslot p.len0 m v → v ≡ 1);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_list_all_in_range {𝓁} : check_list_all_in_range-given {𝓁, _}
+check_list_all_in_range = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.ss.now)
+      × AllInRangeRun p.bytes.now p.base p.ss.now p.lo p.hi p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → RangeStep p.bytes.now p.base p.ss.now p.lo p.hi m v → v ≡ 1);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub check_dim_exponents {𝓁} : check_dim_exponents-given {𝓁, _}
+check_dim_exponents = record {
+  loop-j = λ p. (0 ≤ p.j) × (p.j ≤ 7)
+      × DimExpsRun p.bytes.now p.dim_node.now p.lit.now p.exp_off p.j 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.j → DimStep p.bytes.now p.dim_node.now p.lit.now p.exp_off m v → v ≡ 1);
+  loop-j-measure = λ p. 7 - p.j;
+}
+
+abbrev pub check_unit_dup_before {𝓁} : check_unit_dup_before-given {𝓁, _}
+check_unit_dup_before = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ p.lim)
+      × UnitDupBefore p.bytes.now p.nodes.now p.parents.now p.idxs.now p.ai p.bi p.cls p.ut_slot p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → UnitDupStep p.bytes.now p.nodes.now p.parents.now p.idxs.now p.ai p.bi p.cls p.ut_slot m v → v ≡ 1);
+  loop-i-measure = λ p. p.lim - p.i;
+}
+
+abbrev pub check_unique_unit_types {𝓁} : check_unique_unit_types-given {𝓁, _}
+check_unique_unit_types = record {
+  loop-i = λ p. (0 ≤ p.i) × (p.i ≤ length p.idxs.now)
+      × UniqueUnitTypes p.bytes.now p.nodes.now p.parents.now p.idxs.now p.cls p.ut_slot p.i 1
+      × ((m v : ℕ) → 0 ≤ m → m < p.i → UnitUniqueStep p.bytes.now p.nodes.now p.parents.now p.idxs.now p.cls p.ut_slot m v → v ≡ 1);
+  loop-i-measure = λ p. length p.idxs - p.i;
+}
+
+abbrev pub check_edge_chain {𝓁} : check_edge_chain-given {𝓁, _}
+check_edge_chain = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ length p.ss.now) × (p.acc ≤ 2)
+      × FoldRun p.init (EdgeChainStep p.bytes.now p.nodes.now p.parents.now p.base p.ss.now p.oe_cls p.s_sl p.e_sl p.el_sl p.or_sl) 1 p.i (Some p.acc)
+      × ((r : Option ℕ) → FoldRun p.init (EdgeChainStep p.bytes.now p.nodes.now p.parents.now p.base p.ss.now p.oe_cls p.s_sl p.e_sl p.el_sl p.or_sl) 1 p.i r → Some p.acc ≡ r);
+  loop-i-measure = λ p. length p.ss - p.i;
+}
+
+abbrev pub lookup_dim_table {𝓁} : lookup_dim_table-given {𝓁, _}
+lookup_dim_table = record {
+  loop-pos = λ p. (p.pos ≤ length p.lit.now)
+      × ((r : Option ℕ) → LookupDimTable p.lit.now p.bytes.now p.a p.b p.pos r → LookupDimTable p.lit.now p.bytes.now p.a p.b p.start r)
+      × ((r : Option ℕ) → LookupDimTable p.lit.now p.bytes.now p.a p.b p.start r → LookupDimTable p.lit.now p.bytes.now p.a p.b p.pos r);
+  loop-pos-measure = λ p. length p.lit - p.pos;
+}
+
+abbrev pub count_matching_nodes {𝓁} : count_matching_nodes-given {𝓁, _}
+count_matching_nodes = record {
+  loop-i = λ p. (p.i ≤ length p.idxs.now) × (p.cnt ≤ p.i)
+      × FoldRun 0 (CountStep p.nodes.now p.parents.now p.idxs.now p.cls) 0 p.i (Some p.cnt)
+      × ((r : Option ℕ) → FoldRun 0 (CountStep p.nodes.now p.parents.now p.idxs.now p.cls) 0 p.i r → Some p.cnt ≡ r);
+  loop-i-measure = λ p. length p.idxs - p.i;
+}
+
+abbrev pub all_true {𝓁} : all_true-given {𝓁, _}
+all_true = record {
+  loop-i = λ p. (p.i ≤ length p.vs.now) × (p.acc ≤ 2)
+      × FoldRun 1 (AllStep p.vs.now) 0 p.i (Some p.acc)
+      × ((r : Option ℕ) → FoldRun 1 (AllStep p.vs.now) 0 p.i r → Some p.acc ≡ r);
+  loop-i-measure = λ p. length p.vs - p.i;
+}
+
+abbrev pub count_true {𝓁} : count_true-given {𝓁, _}
+count_true = record {
+  loop-i = λ p. (p.i ≤ length p.vs.now) × (p.cnt ≤ p.i)
+      × FoldRun 0 (TrueStep p.vs.now) 0 p.i (Some p.cnt)
+      × ((r : Option ℕ) → FoldRun 0 (TrueStep p.vs.now) 0 p.i r → Some p.cnt ≡ r);
+  loop-i-measure = λ p. length p.vs - p.i;
+}
+
+abbrev pub eval_prefix {𝓁} : eval_prefix-given {𝓁, _}
+eval_prefix = record {
+  loop-m = λ p. (p.m ≤ length p.ks) × (length p.vs ≡ p.m)
+      × ((q k w : ℕ) (t : Node) → get_elem? p.ks q ≡ Some k → get_elem? p.nodes.now k ≡ Some t → get_elem? p.vs q ≡ Some w
+         → Eval p.bytes.now p.nodes.now p.parents.now t p.prog.now (p.depth - 1) (p.i + 1) p.end w)
+      × ((us : List ℕ) → length us ≡ length p.ks
+         → ((q k w : ℕ) (t : Node) → get_elem? p.ks q ≡ Some k → get_elem? p.nodes.now k ≡ Some t → get_elem? us q ≡ Some w
+            → Eval p.bytes.now p.nodes.now p.parents.now t p.prog.now (p.depth - 1) (p.i + 1) p.end w)
+         → (q w : ℕ) → get_elem? p.vs q ≡ Some w → get_elem? us q ≡ Some w);
+  loop-m-measure = λ p. length p.ks - p.m;
+}
+
+abbrev pub next_link {𝓁} : next_link-given {𝓁, _}
+next_link = record {
+  loop-at = λ p. (p.at ≤ p.start)
+      × ((bs : List ℕ) (ns : List Node) → Chain bs ns p.links.now p.id p.key p.from p.start
+            → Chain bs ns p.links.now p.id p.key p.from p.at);
+  loop-at-measure = λ p. p.at;
+}
+
+abbrev pub add_ids {𝓁} : add_ids-given {𝓁, _}
+add_ids = record {
+  loop-j = λ p. (p.j ≤ length p.ids.now) × (0 < length p.table.0)
+      × (linked_ids p.table (drop p.j p.ids.now) p.key p.row ≡ linked_ids p.args.table p.ids.now p.key p.row);
+  loop-j-measure = λ p. length p.ids - p.j;
+}
+
+abbrev pub add_row {𝓁} : add_row-given {𝓁, _}
+add_row = record {
+  loop-slot = λ p. (0 < length p.table.0)
+      × ((s : ℕ) → p.slot ≤ s → s < 4294967296 → Settled p.bytes.now p.node.now s)
+      × ((ns : List Node) → get_elem? ns p.row ≡ Some p.node.now → IndexedFrom p.bytes.now ns p.args.table (p.row + 1)
+            → Upto p.bytes.now ns p.table p.row (λ id key. p.slot < key))
+      × (p.slot ≤ 4294967296);
+  loop-slot-measure = λ p. p.slot;
+}
+
+abbrev pub build_table {𝓁} : build_table-given {𝓁, _}
+build_table = record {
+  loop-h = λ p. (0 < length p.heads) × ((i h : ℕ) → get_elem? p.heads i ≡ Some h → h ≡ 0);
+  loop-h-measure = λ p. length p.nodes - p.h;
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × IndexedFrom p.bytes.now p.nodes.now p.table p.i;
+  loop-i-measure = λ p. p.i;
+}
+
+abbrev pub skips {𝓁} : skips-given {𝓁, _}
+skips = record {
+  loop-j = λ p. (length p.out ≡ length p.rules.now - p.j + 1)
+      × Passed p.parents.now p.row.now.1 p.rules.now p.j p.last
+      × ((r q : ℕ) → get_elem? p.out r ≡ Some q → Passed p.parents.now p.row.now.1 p.rules.now (length p.rules.now - r) q);
+  loop-j-measure = λ p. p.j;
+}

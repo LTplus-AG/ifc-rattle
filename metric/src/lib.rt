@@ -1,0 +1,42 @@
+//! Exact squared distances on a fixed-point grid with a common bias.
+#![total]
+#![targets("x86_64-linux")]
+
+/// Each coordinate v represents (v - 1_000_000_000) / 1_000_000.
+pub type XYZ = (u32, u32, u32);
+
+fn delta(a: u32, b: u32) -> u64
+    requires { (a ≤ 2000000000) × (b ≤ 2000000000) }
+    ensures { result ≡ specs.delta a b }
+    ensures bound { result ≤ 2000000000 }
+{
+    if a >= b {
+        return (a - b) as u64;
+    }
+    (b - a) as u64
+}
+
+fn square(d: u64) -> u64
+    requires { d ≤ 2000000000 }
+    ensures { result ≡ d * d }
+    ensures bound { result ≤ 4000000000000000000 }
+{
+    prove! { d * d ≤ 4000000000000000000 };
+    d * d
+}
+
+/// Returns the exact numerator with denominator 10^12, or None if
+/// either input is outside the inclusive fixed-point coordinate range.
+pub fn squared(a: XYZ, b: XYZ) -> Option<u64>
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Squared a b v }
+    ensures complete { (v : ℕ) → specs.Squared a b v → result ≡ Some v }
+{
+    if a.0 > 2000000000 || a.1 > 2000000000 || a.2 > 2000000000 ||
+       b.0 > 2000000000 || b.1 > 2000000000 || b.2 > 2000000000 {
+        return None;
+    }
+    let x = square(delta(a.0, b.0));
+    let y = square(delta(a.1, b.1));
+    let z = square(delta(a.2, b.2));
+    Some(x + y + z)
+}

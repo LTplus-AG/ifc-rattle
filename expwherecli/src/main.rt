@@ -1,0 +1,54 @@
+//! CLI driver for the verified Rattle EXPRESS WHERE-rule compiler & evaluator.
+//!
+//! Stdin framing (zero Python in the trust boundary):
+//!   Mode `B\n<exp_len>\n<exp_bytes>`             -> bundle for `wherecli` (IFC4 and IFC4X3 only)
+//!   Mode `M\n<exp_len>\n<exp_bytes>`             -> where.json metadata
+//!   Mode `E\n<exp_len>\n<exp_bytes><ifc_bytes>`  -> report on a model:
+//!       `S <compiled> <total>\n`, how many WHERE clauses of the schema have a rule
+//!       `K <ENTITY.Label>\n` for each clause without one, which was NOT checked
+//!       `V <rid> <row> <v>\n` for each rule and row: 0 fails, 1 holds, 2 unknown
+//!
+//! Exit 0: the output is on stdout. 1: the input is refused. 2: bad framing. 4: IO error.
+//! `wherecli` can't tell a bundle's schema from a model's unless both are IFC4 or
+//! IFC4X3, so mode `B` refuses any other schema. Use mode `E` for those.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    if input.len() < 4 || input[1] != b'\n' { return 2; }
+    let mode = input[0];
+    if mode != b'B' && mode != b'M' && mode != b'E' { return 2; }
+    let mut i: usize = 2;
+    let mut n: usize = 0;
+    while i < input.len() && input[i] != b'\n' {
+        let b = input[i];
+        if b < b'0' || b > b'9' || n > input.len() / 10 { return 2; }
+        n = n * 10 + (b - b'0') as usize;
+        i += 1;
+    }
+    if i == 2 || i == input.len() { return 2; }
+    i += 1;
+    if n > input.len() - i { return 2; }
+    let exp_bytes = &input[i..i + n];
+    let rest = &input[i + n..];
+
+    let output = if mode == b'B' {
+        if rest.len() != 0 { return 2; }
+        let Some(bundle) = expwhere::compile(exp_bytes) else { return 1; };
+        expwhere::encode_bundle(&bundle)
+    } else if mode == b'M' {
+        if rest.len() != 0 { return 2; }
+        let Some(bundle) = expwhere::compile(exp_bytes) else { return 1; };
+        Some(expwhere::encode_metadata_json(&bundle))
+    } else {
+        expwhere::compile_and_eval(exp_bytes, rest)
+    };
+
+    let Some(bytes) = output else { return 1; };
+    let mut out = io::stdout().lock();
+    if out.write_all(&bytes).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

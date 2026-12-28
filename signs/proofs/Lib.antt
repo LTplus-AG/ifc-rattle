@@ -1,0 +1,134 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.signs.crate.needs as needs
+from RattleGenerated.Prelude use None, inl, inr
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, refl
+from Rattle.scanner.specs.Numbers use key_unique, key_first, class_clash
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.values.specs.Numbers use decimal_clash, decimal_unique
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.magnitude.specs use Nonzero, PositiveDigit
+from Rattle.signs.specs use class_unique
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mark-returns-then-bytes-b-clause-complete {𝓁} : needs.mark-returns-then-bytes-b-clause-complete-goal {𝓁}
+mark-returns-then-bytes-b-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub mark-returns-clause-complete {𝓁} : needs.mark-returns-clause-complete-goal {𝓁}
+mark-returns-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    grind (trivia_unique t.sound t.ended m.1 m.2)
+
+pub name-returns-in_err-h-clause-complete {𝓁} : needs.name-returns-in_err-h-clause-complete-goal {𝓁}
+name-returns-in_err-h-clause-complete p h m =
+    let first = key_first m.0 in
+    absurd (class_clash (p.keyword-h.ensures.refused p.in_err-h.is) first.1 first.2)
+
+pub name-returns-then-not-same-clause-complete {𝓁} : needs.name-returns-then-not-same-clause-complete-goal {𝓁}
+name-returns-then-not-same-clause-complete p h m =
+    let name = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let stop = p.keyword-h.ensures.maximal _ p.in_ok-h.is in
+    grind (key_unique name m.0 stop m.1)
+
+pub name-returns-clause-complete {𝓁} : needs.name-returns-clause-complete-goal {𝓁}
+name-returns-clause-complete p h m =
+    let name = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let stop = p.keyword-h.ensures.maximal _ p.in_ok-h.is in
+    grind (key_unique name m.0 stop m.1)
+
+pub wrapped-returns-in_err-inner-clause-complete {𝓁} : needs.wrapped-returns-in_err-inner-clause-complete-goal {𝓁}
+wrapped-returns-in_err-inner-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    grind inner
+
+pub wrapped-returns-in_err-at-clause-complete {𝓁} : needs.wrapped-returns-in_err-at-clause-complete-goal {𝓁}
+wrapped-returns-in_err-at-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.operand-at.ensures.complete at m.2 (grind inner) in
+    grind z
+
+pub wrapped-returns-in_err-close-clause-complete {𝓁} : needs.wrapped-returns-in_err-close-clause-complete-goal {𝓁}
+wrapped-returns-in_err-close-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.operand-at.ensures.complete at m.2 (grind inner) in
+    grind (p.mark-close.ensures.complete p.args.end (grind z))
+
+pub wrapped-returns-then-close-end-clause-complete {𝓁} : needs.wrapped-returns-then-close-end-clause-complete-goal {𝓁}
+wrapped-returns-then-close-end-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.operand-at.ensures.complete at m.2 (grind inner) in
+    grind (p.mark-close.ensures.complete p.args.end (grind z))
+
+pub wrapped-returns-clause-complete {𝓁} : needs.wrapped-returns-clause-complete-goal {𝓁}
+wrapped-returns-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.operand-at.ensures.complete at m.2 (grind inner) in
+    grind z
+
+
+pub classify-returns-clause-complete {𝓁} : needs.classify-returns-clause-complete-goal {𝓁}
+classify-returns-clause-complete p code candidate = class_unique p.decide.ensures.value candidate
+
+pub bare-returns-in_err-stop-clause-complete {𝓁} : needs.bare-returns-in_err-stop-clause-complete-goal {𝓁}
+bare-returns-in_err-stop-clause-complete p s m =
+    absurd (decimal_clash m.0 (p.decimal-stop.ensures.refused p.in_err-stop.is))
+
+pub bare-returns-then-stop-end-clause-complete {𝓁} : needs.bare-returns-then-stop-end-clause-complete-goal {𝓁}
+bare-returns-then-stop-end-clause-complete p s m =
+    let dec = p.decimal-stop.ensures.sound _ p.in_ok-stop.is in
+    grind (decimal_unique dec m.0)
+
+pub operand-returns-in_err-end-clause-complete {𝓁} : needs.operand-returns-in_err-end-clause-complete-goal {𝓁}
+operand-returns-in_err-end-clause-complete p s end m =
+    let t = p.trivia-at.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (decimal_clash {i = end} (grind eq) (p.decimal-end.ensures.refused p.in_err-end.is))
+
+pub operand-returns-clause-complete {𝓁} : needs.operand-returns-clause-complete-goal {𝓁}
+operand-returns-clause-complete p s end m =
+    let t = p.trivia-at.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    let dec = p.decimal-end.ensures.sound _ p.in_ok-end.is in
+    let stop = decimal_unique {j = end} dec (grind eq) in
+    grind (eq, stop, p.sign.ensures.complete s (grind (eq, stop)))
+
+pub wrapped-returns-clause-sound {𝓁} : needs.wrapped-returns-clause-sound-goal {𝓁}
+wrapped-returns-clause-sound p s eq =
+    (p.in_ok-h.field-0, p.in_ok-inner.field-0, p.in_ok-at.field-0.1,
+        p.name-h.ensures.sound _ p.in_ok-h.is, p.mark-inner.ensures.sound _ p.in_ok-inner.is,
+        p.operand-at.ensures.sound s _ (grind), p.mark-close.ensures.sound _ (grind))
+
+pub decide-returns-in-Some {𝓁} : needs.decide-returns-in-Some-goal {𝓁}
+decide-returns-in-Some p =
+    let ok = p.bare.ensures.sound _ p.in-Some.is in
+    (inr (grind, grind, inl ok),
+        λ k m. elim m.2 [
+            | inl b ↦ grind (p.bare.ensures.complete k b)
+            | inr w ↦ absurd (w.0 _ ok)
+        ])
+
+pub decide-returns-in-Some-2 {𝓁} : needs.decide-returns-in-Some-2-goal {𝓁}
+decide-returns-in-Some-2 p =
+    let ok = p.wrapped.ensures.sound _ p.in-Some-wrapped.is in
+    (inr (grind, grind, inr ((λ s b. absurd (grind (p.bare.ensures.complete s b))),
+         p.in-Some-wrapped.field-0, ok, refl)),
+        λ k m. elim m.2 [
+            | inl b ↦ absurd (grind (p.bare.ensures.complete k b))
+            | inr w ↦ grind (p.wrapped.ensures.complete w.1 w.2)
+        ])
+
+pub decide-returns {𝓁} : needs.decide-returns-goal {𝓁}
+decide-returns p =
+    (inl refl,
+        λ k m. elim m.2 [
+            | inl b ↦ absurd (grind (p.bare.ensures.complete k b))
+            | inr w ↦ absurd (grind (p.wrapped.ensures.complete w.1 w.2))
+        ])

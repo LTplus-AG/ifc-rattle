@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.magnitude.crate.needs as needs
+from RattleGenerated.Prelude use ◌<◌, ◌⊎◌, ◌≡◌, inl, inr
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub component-loop-i-preserved {𝓁} : needs.component-loop-i-preserved-goal {𝓁}
+component-loop-i-preserved p =
+    let a = p.loop-i in
+    (omega, omega,
+      λ k b lo hi at.
+        let cases : (k < a.i) ⊎ (k ≡ a.i) = omega in
+        elim cases [
+          | inl earlier ↦ a.invariant.2 k b lo earlier at
+          | inr here ↦ grind
+        ],
+      λ k b lo hi at left right.
+        let cases : (k < a.i) ⊎ (k ≡ a.i) = omega in
+        elim cases [
+          | inl earlier ↦ a.invariant.3 k b lo earlier at left right
+          | inr here ↦ grind
+        ])
+
+pub any-loop-i-preserved {𝓁} : needs.any-loop-i-preserved-goal {𝓁}
+any-loop-i-preserved p =
+    (grind, λ j c lt found.
+        let cases : (j < p.loop-i.i) ⊎ (j ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl earlier ↦ p.loop-i.invariant.1 j c earlier found
+          | inr here ↦ grind
+        ])

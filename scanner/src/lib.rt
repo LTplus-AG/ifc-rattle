@@ -1,0 +1,382 @@
+//! Strict, allocation-free scanner over an IFC-SPF DATA body. Offsets are bytes.
+//! Read docs/grammar.md for the supported profile and docs/verification.md for the proof boundary.
+#![total]
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? };
+
+fn digit(b: u8) -> bool
+    ensures { result ≡ specs.digit b }
+{
+    b >= b'0' && b <= b'9'
+}
+
+fn letter(b: u8) -> bool
+    ensures { result ≡ specs.letter b }
+{
+    (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z')
+}
+
+fn space(b: u8) -> bool
+    ensures { result ≡ specs.space b }
+{
+    b == b' ' || (b >= 9 && b <= 13)
+}
+
+fn printable(b: u8) -> bool
+    ensures { result ≡ specs.printable b }
+{
+    b >= 32 && b <= 126
+}
+
+fn extend(id: u32, b: u8) -> Option<u32>
+    requires { specs.digit b ≡ true }
+    ensures { result ≡ specs.extend id b }
+{
+    let d = (b - b'0') as u32;
+    if id > 429496729 || (id == 429496729 && d > 5) {
+        return None;
+    }
+    Some(id * 10 + d)
+}
+
+// Caller has consumed the opening delimiter. A closing delimiter may not overlap it.
+pub fn comment(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Comment bytes.now start j }
+    ensures unclosed { result ≡ None → specs.Clear bytes.now start (length bytes.now) }
+{
+    let mut i = start;
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if b == b'*' && i < bytes.len() && bytes[i] == b'/' {
+            return Some(i + 1);
+        }
+    }
+    None
+}
+
+pub fn literal(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Literal bytes.now start j }
+    ensures unclosed { result ≡ None → specs.Text bytes.now start (length bytes.now) }
+    ensures complete { (j : ℕ) → specs.Literal bytes.now start j → result ≡ Some j }
+{
+    let mut i = start;
+    let mut out: Option<usize> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if b == 39 {
+            if i == bytes.len() || bytes[i] != 39 {
+                out = Some(i);
+                break;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'\\' {
+            if i < bytes.len() && bytes[i] == b'\\' {
+                i += 1;
+                continue;
+            }
+            if i < bytes.len() && bytes[i] == b'S'
+                && i + 1 < bytes.len() && bytes[i + 1] == b'\\'
+                && i + 2 < bytes.len() && printable(bytes[i + 2])
+            {
+                i += 3;
+                continue;
+            }
+        }
+    }
+    prove! { (j : ℕ) → out ≡ Some j → specs.Literal bytes.now start j };
+    prove! { out ≡ None → specs.Text bytes.now start (length bytes.now) };
+    out
+}
+
+/// First byte after complete trivia. An incomplete comment remains at its opening slash.
+pub fn trivia(bytes: &[u8], start: usize) -> usize
+    requires { start ≤ length bytes.now }
+    ensures { (start ≤ result) × (result ≤ length bytes.now) }
+    ensures sound { specs.Trivia bytes.now start result }
+    ensures maximal { result < length bytes.now → specs.Stopped bytes.now result }
+    ensures ended { specs.Ended bytes.now result }
+{
+    let mut i = start;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if space(b) {
+            i += 1;
+            continue;
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            match comment(bytes, i + 2) {
+                Some(end) => i = end,
+                None => return i,
+            }
+        } else {
+            return i;
+        }
+    }
+    i
+}
+
+// Constant stack space even when parentheses nest deeply.
+pub fn group(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Group bytes.now start j }
+    ensures refused { result ≡ None → specs.NoGroup bytes.now start }
+{
+    if start == bytes.len() || bytes[start] != b'(' {
+        return None;
+    }
+    let mut i = start + 1;
+    let mut depth: usize = 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        i += 1;
+        if b == b'(' {
+            depth += 1;
+            continue;
+        } else if b == b')' {
+            if depth == 1 {
+                return Some(i);
+            }
+            depth -= 1;
+            continue;
+        } else if b == 39 {
+            i = literal(bytes, i)?;
+            continue;
+        } else if b == b'/' && i < bytes.len() && bytes[i] == b'*' {
+            i = comment(bytes, i + 1)?;
+            continue;
+        } else if b == b';' || b == b'=' {
+            return None;
+        }
+    }
+    None
+}
+
+pub fn number(bytes: &[u8], start: usize) -> Option<(u32, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (id j : ℕ) → result ≡ Some (id, j) →
+            (start < j) × (j ≤ length bytes.now) × specs.Digits bytes.now start j id
+    }
+    ensures maximal { (id j : ℕ) → result ≡ Some (id, j) → specs.NotClass specs.digit bytes.now j }
+    ensures refused { result ≡ None → specs.NoNumber bytes.now start }
+{
+    let mut i = start;
+    let mut id = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !digit(b) {
+            return if i == start { None } else { Some((id, i)) };
+        }
+        id = extend(id, b)?;
+        i += 1;
+    }
+    if i == start { None } else { Some((id, i)) }
+}
+
+pub fn keyword(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Key bytes.now start j }
+    ensures maximal { (j : ℕ) → result ≡ Some j → specs.NotClass specs.key_rest bytes.now j }
+    ensures refused { result ≡ None → specs.NotClass specs.letter bytes.now start }
+{
+    if start == bytes.len() || !letter(bytes[start]) {
+        return None;
+    }
+    let mut i = start + 1;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !letter(b) && !digit(b) && b != b'_' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    Some(i)
+}
+
+/// Parse exactly at start. Returns (instance ID, keyword start, keyword end, record end).
+/// None means refusal. A consumer must stop there in the strict profile.
+pub fn record(bytes: &[u8], start: usize) -> Option<(u32, usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            (start < k) × (k < h) × (h < end) × (end ≤ length bytes.now)
+    }
+    ensures framing {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            (get_elem? bytes.now start ≡ Some 35) × (get_elem? bytes.now (end - 1) ≡ Some 59)
+    }
+    ensures identifier {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            (j : ℕ) × (start + 1 < j) × (j < k) × specs.Digits bytes.now (start + 1) j id
+    }
+    ensures sound {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            specs.Record bytes.now start id k h end
+    }
+    ensures refused { result ≡ None → specs.Refusal bytes.now start }
+    ensures complete {
+        (id k h end : ℕ) → specs.Record bytes.now start id k h end →
+            result ≡ Some (id, k, h, end)
+    }
+{
+    if start == bytes.len() || bytes[start] != b'#' {
+        return None;
+    }
+    let (id, digits_end) = number(bytes, start + 1)?;
+    let eq = trivia(bytes, digits_end);
+    prove! { specs.BeforeEq bytes.now start eq };
+    if eq == bytes.len() || bytes[eq] != b'=' {
+        return None;
+    }
+    let k = trivia(bytes, eq + 1);
+    prove! { specs.BeforeKey bytes.now start k };
+    let h = keyword(bytes, k)?;
+    let opening = trivia(bytes, h);
+    prove! { specs.BeforeGroup bytes.now start opening };
+    let close = group(bytes, opening)?;
+    let semi = trivia(bytes, close);
+    if semi == bytes.len() || bytes[semi] != b';' {
+        return None;
+    }
+    Some((id, k, h, semi + 1))
+}
+
+/// The scan step, starting at zero or the previous successful end.
+/// Ok(None) certifies that *all* remaining bytes are trivia.
+/// Err(start) preserves the first unconsumed byte for diagnostics.
+pub fn next(bytes: &[u8], pos: usize) -> Result<Option<(u32, usize, usize, usize, usize)>, usize>
+    requires { pos ≤ length bytes.now }
+    ensures finished { result ≡ Ok None → specs.Trivia bytes.now pos (length bytes.now) }
+    ensures refused {
+        (start : ℕ) → result ≡ Err start →
+            (pos ≤ start) × (start < length bytes.now) × specs.Trivia bytes.now pos start
+            × specs.Stopped bytes.now start
+    }
+    ensures progress {
+        (id k h start end : ℕ) → result ≡ Ok (Some (id, k, h, start, end)) →
+            (pos ≤ start) × (start < k) × (k < h) × (h < end) × (end ≤ length bytes.now)
+    }
+    ensures sound {
+        (id k h start end : ℕ) → result ≡ Ok (Some (id, k, h, start, end)) →
+            specs.Trivia bytes.now pos start × specs.Record bytes.now start id k h end
+    }
+    ensures justified { (s : ℕ) → result ≡ Err s → specs.Refusal bytes.now s }
+    ensures complete {
+        (id k h start end : ℕ) → specs.Trivia bytes.now pos start →
+            specs.Record bytes.now start id k h end →
+            result ≡ Ok (Some (id, k, h, start, end))
+    }
+    ensures exhausted { specs.Trivia bytes.now pos (length bytes.now) → result ≡ Ok None }
+{
+    let start = trivia(bytes, pos);
+    if start == bytes.len() {
+        return Ok(None);
+    }
+    match record(bytes, start) {
+        Some((id, k, h, end)) => Ok(Some((id, k, h, start, end))),
+        None => Err(start),
+    }
+}
+
+/// Parse a simple record `#id=KEYWORD(...);` or a complex entity instance `#id=(...);`.
+/// For complex instances `k == h` points at the opening `(`.
+pub fn record_any(bytes: &[u8], at: usize) -> Option<(u32, usize, usize, usize)>
+    requires { at ≤ length bytes.now }
+    ensures {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            (at < k) × (k ≤ h) × (h < end) × (end ≤ length bytes.now)
+    }
+    ensures framing {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            (get_elem? bytes.now at ≡ Some 35) × (get_elem? bytes.now (end - 1) ≡ Some 59)
+    }
+    ensures sound {
+        (id k h end : ℕ) → result ≡ Some (id, k, h, end) →
+            specs.AnyRecord bytes.now at id k h end
+    }
+    ensures refused { result ≡ None → specs.RefusalAny bytes.now at }
+    ensures complete {
+        (id k h end : ℕ) → specs.AnyRecord bytes.now at id k h end →
+            result ≡ Some (id, k, h, end)
+    }
+{
+    if at == bytes.len() || bytes[at] != b'#' {
+        return None;
+    }
+    let (id, digits_end) = number(bytes, at + 1)?;
+    let eq = trivia(bytes, digits_end);
+    prove! { specs.BeforeEq bytes.now at eq };
+    if eq == bytes.len() || bytes[eq] != b'=' {
+        return None;
+    }
+    let k = trivia(bytes, eq + 1);
+    prove! { specs.BeforeKey bytes.now at k };
+    if k < bytes.len() && bytes[k] == b'(' {
+        let close = group(bytes, k)?;
+        let semi = trivia(bytes, close);
+        if semi == bytes.len() || bytes[semi] != b';' {
+            return None;
+        }
+        return Some((id, k, k, semi + 1));
+    }
+    let h = keyword(bytes, k)?;
+    let opening = trivia(bytes, h);
+    prove! { specs.BeforeGroup bytes.now at opening };
+    let close = group(bytes, opening)?;
+    let semi = trivia(bytes, close);
+    if semi == bytes.len() || bytes[semi] != b';' {
+        return None;
+    }
+    Some((id, k, h, semi + 1))
+}
+
+/// Scan step accepting both simple records `#id=KEYWORD(...);` and ISO 10303-21
+/// complex entity instances `#id=(TYPE1(...)TYPE2(...));` (with `k == h` at `(`).
+pub fn next_any(bytes: &[u8], pos: usize) -> Result<Option<(u32, usize, usize, usize, usize)>, usize>
+    requires { pos ≤ length bytes.now }
+    ensures finished { result ≡ Ok None → specs.Trivia bytes.now pos (length bytes.now) }
+    ensures refused {
+        (start : ℕ) → result ≡ Err start →
+            (pos ≤ start) × (start < length bytes.now) × specs.Trivia bytes.now pos start
+            × specs.Stopped bytes.now start
+    }
+    ensures progress {
+        (id k h start end : ℕ) → result ≡ Ok (Some (id, k, h, start, end)) →
+            (pos ≤ start) × (start < k) × (k ≤ h) × (h < end) × (end ≤ length bytes.now)
+    }
+    ensures sound {
+        (id k h start end : ℕ) → result ≡ Ok (Some (id, k, h, start, end)) →
+            specs.Trivia bytes.now pos start × specs.AnyRecord bytes.now start id k h end
+    }
+    ensures justified { (s : ℕ) → result ≡ Err s → specs.RefusalAny bytes.now s }
+    ensures complete {
+        (id k h start end : ℕ) → specs.Trivia bytes.now pos start →
+            specs.AnyRecord bytes.now start id k h end →
+            result ≡ Ok (Some (id, k, h, start, end))
+    }
+    ensures agrees_simple {
+        (id k h start end : ℕ) → specs.Trivia bytes.now pos start →
+            specs.Record bytes.now start id k h end →
+            result ≡ Ok (Some (id, k, h, start, end))
+    }
+    ensures exhausted { specs.Trivia bytes.now pos (length bytes.now) → result ≡ Ok None }
+{
+    let at = trivia(bytes, pos);
+    if at == bytes.len() {
+        return Ok(None);
+    }
+    match record_any(bytes, at) {
+        Some((id, k, h, stop)) => Ok(Some((id, k, h, at, stop))),
+        None => Err(at),
+    }
+}

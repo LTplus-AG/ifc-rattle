@@ -1,0 +1,46 @@
+//! Emit one line per object. Exit 2 indicates a partial projection.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 4;
+    }
+    let Some((rows, nodes)) = model::load(&bytes) else {
+        return 1;
+    };
+    let mut output = Vec::new();
+    let status = if model::covered(&nodes) { 0 } else { 2 };
+    let mut i = 0;
+    for node in &nodes {
+        let (_, key, h, _, _) = rows[i];
+        let kind = node.1;
+        if kind == 1 {
+            output.push(b'P');
+        } else if kind == 2 {
+            output.push(b'L');
+        } else if kind == 3 {
+            output.push(b'D');
+        } else {
+            output.push(b'U');
+        }
+        wire::field(&mut output, node.0 as usize);
+        if kind == 0 {
+            output.push(b' ');
+            output.extend_from_slice(&bytes[key..h]);
+        }
+        for &(a, b) in &node.2 {
+            output.push(b' ');
+            output.extend_from_slice(&bytes[h + a..h + b]);
+        }
+        for &id in &node.3 {
+            wire::field(&mut output, id as usize);
+        }
+        output.push(b'\n');
+        i += 1;
+    }
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 4 } else { status }
+}

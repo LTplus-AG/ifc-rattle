@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌<◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs use At
+pub from Rattle.envelope.specs use upper
+
+-- ASCII spellings of IFCCARTESIANPOINT, IFCPOLYLINE and IFCDIRECTION.
+abbrev pub point : List ℕ
+point = [ 73, 70, 67, 67, 65, 82, 84, 69, 83, 73, 65, 78, 80, 79, 73, 78, 84 ]
+
+abbrev pub polyline : List ℕ
+polyline = [ 73, 70, 67, 80, 79, 76, 89, 76, 73, 78, 69 ]
+
+abbrev pub direction : List ℕ
+direction = [ 73, 70, 67, 68, 73, 82, 69, 67, 84, 73, 79, 78 ]
+
+-- Each source byte folds to the corresponding upper-case ASCII byte.
+abbrev pub Agree : List ℕ → List ℕ → ℕ → Type 0
+Agree bs tag n = (i : ℕ) → i < n → (b : ℕ) × At bs i b × At tag i (upper b)
+
+abbrev pub Exact : List ℕ → List ℕ → Type 0
+Exact bs tag = (length bs ≡ length tag) × Agree bs tag (length tag)
+
+abbrev pub Kind : List ℕ → ℕ → Type 0
+Kind bs n = ((n ≡ 1) × Exact bs point)
+    ⊎ ((n ≡ 2) × Exact bs polyline)
+    ⊎ ((n ≡ 3) × Exact bs direction)
+    ⊎ ((n ≡ 0) × (¬ Exact bs point) × (¬ Exact bs polyline) × (¬ Exact bs direction))
+
+-- The three tags have distinct lengths, so the positive cases are disjoint.
+point_len : length point ≡ 17
+point_len = refl
+line_len : length polyline ≡ 11
+line_len = refl
+dir_len : length direction ≡ 12
+dir_len = refl
+
+pub kind_unique : {bs : List ℕ} {i j : ℕ} → Kind bs i → Kind bs j → i ≡ j
+kind_unique (inl a) (inl b) = omega
+kind_unique (inl a) (inr (inl b)) = omega (point_len, line_len)
+kind_unique (inl a) (inr (inr (inl b))) = omega (point_len, dir_len)
+kind_unique (inl a) (inr (inr (inr b))) = absurd (b.1 a.1)
+kind_unique (inr (inl a)) (inl b) = omega (line_len, point_len)
+kind_unique (inr (inl a)) (inr (inl b)) = omega
+kind_unique (inr (inl a)) (inr (inr (inl b))) = omega (line_len, dir_len)
+kind_unique (inr (inl a)) (inr (inr (inr b))) = absurd (b.2 a.1)
+kind_unique (inr (inr (inl a))) (inl b) = omega (dir_len, point_len)
+kind_unique (inr (inr (inl a))) (inr (inl b)) = omega (dir_len, line_len)
+kind_unique (inr (inr (inl a))) (inr (inr (inl b))) = omega
+kind_unique (inr (inr (inl a))) (inr (inr (inr b))) = absurd (b.3 a.1)
+kind_unique (inr (inr (inr a))) (inl b) = absurd (a.1 b.1)
+kind_unique (inr (inr (inr a))) (inr (inl b)) = absurd (a.2 b.1)
+kind_unique (inr (inr (inr a))) (inr (inr (inl b))) = absurd (a.3 b.1)
+kind_unique (inr (inr (inr a))) (inr (inr (inr b))) = omega

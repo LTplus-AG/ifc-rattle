@@ -1,0 +1,269 @@
+-- The compiled domain of a type means that type. Domains are only ever added
+-- at the end, so what an index means never changes.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr,
+    refl, ⊤, Some, None, Option, cond, eqb, leb
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use subst, sym, ap, ◌∙◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.expsign.specs use has
+from Rattle.exptype.specs use Word, Statement, Types, Table, Entry, Domain, Name, Limits, State, Memo, Slot, Source, Lower,
+    Claim, Means, Typed, Laid, DomainAt, unwrap, is_aggregate, limits, limited, gather, listed, tail, class, child, known,
+    store, members, shape, lower, row, entry, rows_from, rows, flatten, depth, alike
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.expsign.specs use same
+from Rattle.exptype.specs.Means use plain, group, select, done, target, wrapper
+
+at_append : {A : Type 0} (xs ys : List A) (i : ℕ) (x : A) → HasAt xs i x → HasAt (xs ++ ys) i x
+at_append [] ys i x at = absurd (grind only at)
+at_append (_ ∷ _) ys zero x at = at
+at_append (_ ∷ xs) ys (suc i) x at = at_append xs ys i x at
+
+at_last : {A : Type 0} (xs : List A) (x : A) → HasAt (xs ++ [ x ]) (length xs) x
+at_last [] x = refl
+at_last (_ ∷ xs) x = at_last xs x
+
+at_cases : {A : Type 0} (xs : List A) (y : A) (i : ℕ) (x : A) → HasAt (xs ++ [ y ]) i x
+    → HasAt xs i x ⊎ ((i ≡ length xs) × (x ≡ y))
+at_cases [] y zero x at = inr (refl, grind only at)
+at_cases [] y (suc i) x at = absurd (grind only at)
+at_cases (_ ∷ xs) y zero x at = inl at
+at_cases (_ ∷ xs) y (suc i) x at = elim (at_cases xs y i x at) [
+    | inl h ↦ inl h
+    | inr h ↦ inr (omega h.0, h.1)
+    ]
+
+pub grow : {ds : Types} {t : Table} {prog : List Domain} {g : Claim} (more : List Domain)
+    → Means ds t prog g → Means ds t (prog ++ more) g
+grow {prog} more (plain e b d id base no_group no_select is at) =
+    plain e b d id base no_group no_select is (at_append prog more id d at)
+grow {prog} more (group e b lim kid id base is_group bounds inner at) =
+    group e b lim kid id base is_group bounds (grow more inner) (at_append prog more id _ at)
+grow {prog} more (select e b ws ids names id base no_group is_select found inner at) =
+    select e b ws ids names id base no_group is_select found (grow more inner) (at_append prog more id _ at)
+grow more done = done
+grow more (target w ws ids names is rest) = target w ws ids names is (grow more rest)
+grow more (wrapper w ws ids names id is inner rest) = wrapper w ws ids names id is (grow more inner) (grow more rest)
+
+-- Every type that has an index already has its meaning.
+abbrev Sound : Types → Table → List Domain → Memo → Type 0
+Sound ds t prog [] = ⊤
+Sound ds t prog (m ∷ ms) = Means ds t prog (inl m) × Sound ds t prog ms
+
+abbrev pub Good : Types → Table → State → Type 0
+Good ds t st = Sound ds t st.0 st.1
+
+sound_grow : {ds : Types} {t : Table} {prog : List Domain} (ms : Memo) (more : List Domain)
+    → Sound ds t prog ms → Sound ds t (prog ++ more) ms
+sound_grow [] more _ = tt
+sound_grow (m ∷ ms) more ok = (grow more ok.0, sound_grow ms more ok.1)
+
+sound_add : {ds : Types} {t : Table} {prog : List Domain} (ms : Memo) (m : Statement × ℕ)
+    → Sound ds t prog ms → Means ds t prog (inl m) → Sound ds t prog (ms ++ [ m ])
+sound_add [] m _ new = (new, tt)
+sound_add (x ∷ ms) m ok new = (ok.0, sound_add ms m ok.1 new)
+
+abbrev pub Extends : State → State → Type 0
+Extends st next = (more : List Domain) × (next.0 ≡ st.0 ++ more)
+
+carry : {ds : Types} {t : Table} {st next : State} {g : Claim} → Extends st next → Means ds t st.0 g → Means ds t next.0 g
+carry {ds} {t} {g = g} ext m = subst (λ (p : List Domain). Means ds t p g) (sym ext.1) (grow ext.0 m)
+
+chain : {a b c : State} → Extends a b → Extends b c → Extends a c
+chain {a} {b} {c} x y = (x.0 ++ y.0, grind (x.1, y.1, append_assoc))
+
+-- What one lowering step establishes.
+abbrev pub Result : Types → Table → Statement → State → State × ℕ → Type 0
+Result ds t e st r = Extends st r.0 × Good ds t r.0 × Means ds t r.0.0 (inl (e, r.1))
+
+abbrev pub Correct : Types → Table → Lower → Type 0
+Correct ds t inner = (e : Statement) (st : State) (r : State × ℕ) → inner e st ≡ Some r → Good ds t st → Result ds t e st r
+
+store_ok : {ds : Types} {t : Table} (st : State) (e : Statement) (d : Domain) (r : State × ℕ)
+    → store st e d ≡ Some r → Good ds t st → Means ds t (st.0 ++ [ d ]) (inl (e, length st.0)) → Result ds t e st r
+store_ok {ds} {t} st e d r eq good new =
+    let next : State × ℕ = ((st.0 ++ [ d ], st.1 ++ [ (e, length st.0) ]), length st.0) in
+    let same : next ≡ r = grind only eq in
+    subst (Result ds t e st) same
+      (([ d ], refl), sound_add st.1 (e, length st.0) (sound_grow st.1 [ d ] good) new, new)
+
+same_nat : (x y : ℕ) → is_eq (nat_cmp x y) ≡ true → x ≡ y
+same_nat x y eq = grind eq
+
+same_word : (a b : Word) → same a b ≡ true → a ≡ b
+same_word a b eq = same_if_list_eq _ a b eq same_nat
+
+same_tokens : (a b : Statement) → alike a b ≡ true → a ≡ b
+same_tokens a b eq = same_if_list_eq _ a b eq same_word
+
+known_ok : {ds : Types} {t : Table} {prog : List Domain} (ms : Memo) (e : Statement) (id : ℕ)
+    → Sound ds t prog ms → known ms e ≡ Some id → Means ds t prog (inl (e, id))
+known_ok [] e id ok eq = absurd (grind only eq)
+known_ok {ds} {t} {prog} (m ∷ ms) e id ok eq = go (known_ok ms e id ok.1) (alike m.0 e) refl
+  where
+    go : (known ms e ≡ Some id → Means ds t prog (inl (e, id))) → (b : Bool) → alike m.0 e ≡ b → Means ds t prog (inl (e, id))
+    go again true hit =
+        let first : m.1 ≡ id = grind (eq, hit) in
+        let whole : m ≡ (e, id) = grind only (first, same_tokens m.0 e hit) in
+        subst (λ (x : Statement × ℕ). Means ds t prog (inl x)) whole ok.0
+    go again false miss = again (grind (eq, miss))
+
+abbrev Split : Types → Table → List Word → State → List ℕ → List Name → State × List ℕ × List Name → Type 0
+Split ds t ws st ids names r = Extends st r.0 × Good ds t r.0 × ((more : List ℕ) × (also : List Name)
+    × (r.1 ≡ ids ++ more) × (r.2 ≡ names ++ also) × Means ds t r.0.0 (inr (ws, more, also)))
+
+members_ok : {ds : Types} {t : Table} {inner : Lower} → Correct ds t inner
+    → (ws : List Word) (st : State) (ids : List ℕ) (names : List Name) (r : State × List ℕ × List Name)
+    → members inner t ws st ids names ≡ Some r → Good ds t st → Split ds t ws st ids names r
+members_ok {ds} {t} ok [] st ids names r eq good =
+    let same : (st, ids, names) ≡ r = grind only eq in
+    subst (Split ds t [] st ids names) same
+      (([], sym (append-nil st.0)), good, ([], [], sym (append-nil ids), sym (append-nil names), done))
+members_ok {ds} {t} {inner} ok (w ∷ ws) st ids names r eq good =
+    go (members_ok {inner = inner} ok ws) (eqb (class t w) 0) refl
+  where
+    wrapped : ((st : State) (ids : List ℕ) (names : List Name) (r : State × List ℕ × List Name)
+        → members inner t ws st ids names ≡ Some r → Good ds t st → Split ds t ws st ids names r) → (x : Option (State × ℕ)) → inner [ w ] st ≡ x → eqb (class t w) 0 ≡ true → Split ds t (w ∷ ws) st ids names r
+    wrapped again None none zero_ = absurd (grind (eq, none, zero_))
+    wrapped again (Some k) some zero_ =
+        let first = ok [ w ] st k some good in
+        let rest = again k.0 ids (names ++ [ (w, k.1) ]) r (grind (eq, some, zero_)) first.1 in
+        (chain {a = st} {b = k.0} {c = r.0} first.0 rest.0, rest.1,
+         (rest.2.0, (w, k.1) ∷ rest.2.1, rest.2.2, grind (rest.2.3, append_assoc),
+          wrapper w ws rest.2.0 rest.2.1 k.1 zero_ (carry {st = k.0} {next = r.0} rest.0 first.2) rest.2.4))
+    go : ((st : State) (ids : List ℕ) (names : List Name) (r : State × List ℕ × List Name)
+        → members inner t ws st ids names ≡ Some r → Good ds t st → Split ds t ws st ids names r) → (b : Bool) → eqb (class t w) 0 ≡ b → Split ds t (w ∷ ws) st ids names r
+    go again true zero_ = wrapped again (inner [ w ] st) refl zero_
+    go again false some =
+        let rest = again st (ids ++ [ class t w ]) names r (grind (eq, some)) good in
+        (rest.0, rest.1, (class t w ∷ rest.2.0, rest.2.1, grind (rest.2.2, append_assoc), rest.2.3,
+          target w ws rest.2.0 rest.2.1 some rest.2.4))
+
+shape_ok : {ds : Types} {t : Table} {inner : Lower} → Correct ds t inner
+    → (e b : Statement) (st : State) (r : State × ℕ) → unwrap ds.0 e depth ≡ Some b
+    → shape inner ds t e b st ≡ Some r → Good ds t st → Result ds t e st r
+shape_ok {ds} {t} {inner} ok e b st r base eq good = kind (is_aggregate b) (has b 0 [ 83, 69, 76, 69, 67, 84 ]) refl refl
+  where
+    after : (mid : State) → Extends st mid → Result ds t e mid r → Result ds t e st r
+    after mid ext res = (chain {a = st} {b = mid} {c = r.0} ext res.0, res.1, res.2)
+
+    element : (lim : Limits) → limits b ≡ Some lim → is_aggregate b ≡ true
+        → (x : Option (State × ℕ)) → inner (child b) st ≡ x → Result ds t e st r
+    element lim bounds is None none = absurd (grind (eq, bounds, is, none))
+    element lim bounds is (Some k) some =
+        let first = ok (child b) st k some good in
+        let d : Domain = (2, [ k.1 ], [], lim) in
+        after k.0 first.0 (store_ok k.0 e d r (grind (eq, bounds, is, some)) first.1
+          (group e b lim k.1 (length k.0.0) base is bounds (grow [ d ] first.2) (at_last k.0.0 d)))
+
+    aggregate : is_aggregate b ≡ true → (x : Option Limits) → limits b ≡ x → Result ds t e st r
+    aggregate is None none = absurd (grind (eq, is, none))
+    aggregate is (Some lim) some = element lim some is (inner (child b) st) refl
+
+    split : is_aggregate b ≡ false → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ true → (ws : List Word)
+        → gather ds.0 depth (listed (tail b 2)) [] ≡ Some ws
+        → (x : Option (State × List ℕ × List Name)) → members inner t ws st [] [] ≡ x → Result ds t e st r
+    split flat is ws found None none = absurd (grind (eq, flat, is, found, none))
+    split flat is ws found (Some k) some =
+        let all = members_ok {inner = inner} ok ws st [] [] k some good in
+        let d : Domain = (cond (eqb (length k.2) 0) 1 3, k.1, k.2, (0, 0, false)) in
+        let ids : all.2.0 ≡ k.1 = sym all.2.2 in
+        let names : all.2.1 ≡ k.2 = sym all.2.3 in
+        let inside : Means ds t k.0.0 (inr (ws, k.1, k.2)) =
+              subst (λ (x : List ℕ × List Name). Means ds t k.0.0 (inr (ws, x.0, x.1))) (λ i. (ids i, names i)) all.2.4 in
+        after k.0 all.0 (store_ok k.0 e d r (grind (eq, flat, is, found, some)) all.1
+          (select e b ws k.1 k.2 (length k.0.0) base flat is found (grow [ d ] inside) (at_last k.0.0 d)))
+
+    choice : is_aggregate b ≡ false → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ true → (x : Option (List Word))
+        → gather ds.0 depth (listed (tail b 2)) [] ≡ x → Result ds t e st r
+    choice flat is None none = absurd (grind (eq, flat, is, none))
+    choice flat is (Some ws) some = split flat is ws some (members inner t ws st [] []) refl
+
+    single : is_aggregate b ≡ false → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ false → (x : Option Domain) → limited ds t e b ≡ x → Result ds t e st r
+    single flat non None none = absurd (grind (eq, flat, non, none))
+    single flat non (Some d) some = store_ok st e d r (grind (eq, flat, non, some)) good
+        (plain e b d (length st.0) base flat non some (at_last st.0 d))
+
+    kind : (x y : Bool) → is_aggregate b ≡ x → has b 0 [ 83, 69, 76, 69, 67, 84 ] ≡ y → Result ds t e st r
+    kind true _ is _ = aggregate is (limits b) refl
+    kind false true flat is = choice flat is (gather ds.0 depth (listed (tail b 2)) []) refl
+    kind false false flat non = single flat non (limited ds t e b) refl
+
+lower_step : (ds : Types) (t : Table) (n : ℕ) → Correct ds t (lower ds t n)
+    → (e : Statement) (st : State) (r : State × ℕ) → lower ds t (suc n) e st ≡ Some r → Good ds t st → Result ds t e st r
+lower_step ds t n ok e st r eq good = look (known st.1 e) refl
+  where
+    open_ : known st.1 e ≡ None → (x : Option Statement) → unwrap ds.0 e depth ≡ x → Result ds t e st r
+    open_ new None none = absurd (grind (eq, new, none))
+    open_ new (Some b) base = shape_ok {inner = lower ds t n} ok e b st r base (grind (eq, new, base)) good
+    look : (x : Option ℕ) → known st.1 e ≡ x → Result ds t e st r
+    look None new = open_ new (unwrap ds.0 e depth) refl
+    look (Some id) hit =
+        let same : (st, id) ≡ r = grind (eq, hit) in
+        subst (Result ds t e st) same (([], sym (append-nil st.0)), good, known_ok st.1 e id good hit)
+
+pub lower_ok : (ds : Types) (t : Table) (n : ℕ) → Correct ds t (lower ds t n)
+lower_ok ds t zero = λ e st r eq good. absurd (grind only eq)
+lower_ok ds t (suc n) = λ e st r eq good. lower_step ds t n (lower_ok ds t n) e st r eq good
+
+typed_grow : {ds : Types} {t : Table} {prog : List Domain} (ss : List Slot) (ids : List ℕ) (more : List Domain)
+    → Typed ds t prog ss ids → Typed ds t (prog ++ more) ss ids
+typed_grow [] [] more _ = tt
+typed_grow [] (_ ∷ _) more bad = absurd bad
+typed_grow (_ ∷ _) [] more bad = absurd bad
+typed_grow (s ∷ ss) (id ∷ ids) more ok = (grow more ok.0, typed_grow ss ids more ok.1)
+
+abbrev Row : Types → Table → List Slot → State → List ℕ → State × List ℕ → Type 0
+Row ds t ss st ids r = Extends st r.0 × Good ds t r.0
+    × ((more : List ℕ) × (r.1 ≡ ids ++ more) × Typed ds t r.0.0 ss more)
+
+row_ok : (ds : Types) (t : Table) (ss : List Slot) (st : State) (ids : List ℕ) (r : State × List ℕ)
+    → row ds t ss st ids ≡ Some r → Good ds t st → Row ds t ss st ids r
+row_ok ds t [] st ids r eq good =
+    let same : (st, ids) ≡ r = grind only eq in
+    subst (Row ds t [] st ids) same (([], sym (append-nil st.0)), good, ([], sym (append-nil ids), tt))
+row_ok ds t (s ∷ ss) st ids r eq good = go (row_ok ds t ss) (lower ds t depth s.2 st) refl
+  where
+    go : ((st : State) (ids : List ℕ) (r : State × List ℕ) → row ds t ss st ids ≡ Some r → Good ds t st → Row ds t ss st ids r)
+        → (x : Option (State × ℕ)) → lower ds t depth s.2 st ≡ x → Row ds t (s ∷ ss) st ids r
+    go again None none = absurd (grind (eq, none))
+    go again (Some k) some =
+        let first = lower_ok ds t depth s.2 st k some good in
+        let rest = again k.0 (ids ++ [ k.1 ]) r (grind (eq, some)) first.1 in
+        (chain {a = st} {b = k.0} {c = r.0} first.0 rest.0, rest.1,
+         (k.1 ∷ rest.2.0, grind (rest.2.1, append_assoc),
+          (carry {st = k.0} {next = r.0} rest.0 first.2, rest.2.2)))
+
+rows_ok : (src : Source) (t : Table) (ps : List ℕ) (es : Table) (st : State) (out : List (List ℕ))
+    (r : State × List (List ℕ)) → rows_from src t ps es st out ≡ Some r
+    → Good src.0 t st → Laid src t ps st.0 out → Laid src t ps r.0.0 r.1
+rows_ok src t ps [] st out r eq good laid =
+    let same : (st, out) ≡ r = grind only eq in
+    subst (λ (x : State × List (List ℕ)). Laid src t ps x.0.0 x.1) same laid
+rows_ok src t ps (x ∷ es) st out r eq good laid = slots_of (rows_ok src t ps es) (flatten src.1 t ps depth (length out + 1)) refl
+  where
+    go : ((st : State) (out : List (List ℕ)) (r : State × List (List ℕ)) → rows_from src t ps es st out ≡ Some r
+        → Good src.0 t st → Laid src t ps st.0 out → Laid src t ps r.0.0 r.1) → (ss : List Slot) → flatten src.1 t ps depth (length out + 1) ≡ Some ss
+        → (y : Option (State × List ℕ)) → row src.0 t ss st [] ≡ y → Laid src t ps r.0.0 r.1
+    go again ss found None none = absurd (grind (eq, found, none))
+    go again ss found (Some k) some =
+        let now = row_ok src.0 t ss st [] k some good in
+        let typed : Typed src.0 t k.0.0 ss k.1 = subst (Typed src.0 t k.0.0 ss) (sym now.2.1) now.2.2 in
+        let next : Laid src t ps k.0.0 (out ++ [ k.1 ]) = λ i ids at. elim (at_cases out k.1 i ids at) [
+              | inl old ↦ let was = laid i ids old in
+                  (was.0, was.1, subst (λ (p : List Domain). Typed src.0 t p was.0 ids) (sym now.0.1)
+                      (typed_grow was.0 ids now.0.0 was.2))
+              | inr new ↦ (ss, grind (found, new.0), subst (Typed src.0 t k.0.0 ss) (sym new.1) typed)
+              ] in
+        again k.0 (out ++ [ k.1 ]) r (grind (eq, found, some)) now.1 next
+    slots_of : ((st : State) (out : List (List ℕ)) (r : State × List (List ℕ)) → rows_from src t ps es st out ≡ Some r
+        → Good src.0 t st → Laid src t ps st.0 out → Laid src t ps r.0.0 r.1) → (y : Option (List Slot)) → flatten src.1 t ps depth (length out + 1) ≡ y → Laid src t ps r.0.0 r.1
+    slots_of again None none = absurd (grind (eq, none))
+    slots_of again (Some ss) found = go again ss found (row src.0 t ss st []) refl
+
+pub laid_out : (src : Source) (t : Table) (ps : List ℕ) (r : State × List (List ℕ))
+    → rows src t ps ≡ Some r → Laid src t ps r.0.0 r.1
+laid_out src t ps r eq = rows_ok src t ps t ([], []) [] r eq tt (λ i ids at. absurd (grind only at))

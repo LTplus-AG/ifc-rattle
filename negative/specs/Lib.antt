@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use List, ℕ, length, Some, None, take, drop, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+from native.List use get_elem?
+from Rattle.fields.specs use Fields, Spans
+from Rattle.kinds.specs use Exact
+pub from Rattle.parser.specs use Row
+from Rattle.parser.specs use File
+from Rattle.scanner.specs use At
+from Rattle.values.specs use Decimal
+from Rattle.magnitude.specs use PositiveDigit
+
+abbrev pub Negative : List ℕ → ℕ → ℕ → ℕ → Type 0
+Negative bs start end offset =
+    (offset ≡ start) × At bs start 45 × Decimal bs start end × PositiveDigit bs start end
+
+-- Anchor every token in the original file, even though Fields uses a slice.
+abbrev pub Selected : List ℕ → Row → ℕ → List ℕ → ℕ → Type 0
+Selected bs r field tag offset =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bs)
+    × Exact (drop r.1 (take r.2 bs)) tag
+    × (spans : Spans) × Fields (drop r.2 (take (r.4 - 1) bs)) spans
+    × (field < length spans) × (a b : ℕ) × (get_elem? spans field ≡ Some (a, b))
+    × (a < b) × (r.2 + b ≤ r.4 - 1)
+    × Negative bs (r.2 + a) (r.2 + b) offset
+
+abbrev pub Witness : List ℕ → ℕ → ℕ → List ℕ → List Row → ℕ → Type 0
+Witness bs index field tag rows offset =
+    File bs rows None × (index < length rows) × (r : Row) × (get_elem? rows index ≡ Some r)
+    × Selected bs r field tag offset

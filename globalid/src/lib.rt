@@ -1,0 +1,51 @@
+//! Canonical quoted IfcGloballyUniqueId spelling on a half-open byte span.
+#![total]
+#![targets("x86_64-linux")]
+
+fn symbol(b: u8) -> bool
+    ensures { result ≡ specs.symbol b }
+{
+    (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z')
+        || (b >= b'0' && b <= b'9') || b == b'_' || b == b'$'
+}
+
+fn tail(bytes: &[u8], start: usize, end: usize) -> bool
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.Alphabet bytes.now start end }
+    ensures refused { result ≡ false → ¬ specs.Alphabet bytes.now start end }
+{
+    let mut i = start;
+    while i < end {
+        if !symbol(bytes[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn check(bytes: &[u8], start: usize, end: usize) -> bool
+    ensures sound { result ≡ true → specs.Valid bytes.now start end }
+    ensures refused { result ≡ false → ¬ specs.Valid bytes.now start end }
+{
+    if end > bytes.len() || start > end || end - start != 24 {
+        return false;
+    }
+    if bytes[start] != 39 || bytes[end - 1] != 39 {
+        return false;
+    }
+    let first = bytes[start + 1];
+    if first < b'0' || first > b'3' {
+        return false;
+    }
+    tail(bytes, start + 2, end - 1)
+}
+
+/// This tests physical syntax alone. Uniqueness across instances is separate.
+pub fn valid(bytes: &[u8], start: usize, end: usize) -> bool
+    ensures sound { result ≡ true → specs.Valid bytes.now start end }
+    ensures refused { result ≡ false → ¬ specs.Valid bytes.now start end }
+    ensures complete { specs.Valid bytes.now start end → result ≡ true }
+{
+    check(bytes, start, end)
+}

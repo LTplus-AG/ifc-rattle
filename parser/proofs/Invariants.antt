@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use List, ℕ, length, ◌≤◌, ◌<◌, ◌+◌, ◌-◌, ◌≡◌, ◌++◌
+from Rattle.parser.specs use Table, TableAny, SubRecords, ValidSections, SectionsDone, Row
+from Rattle.envelope.specs use Sections
+from Rattle.parser.crate.given use
+    body-given, locate_all_scan-given, complex_valid-given, body_any-given, parse_sections-given
+
+abbrev pub body {𝓁} : body-given {𝓁, _}
+body = record {
+  scan = λ p. (p.pos ≤ length p.bytes.now) × Table p.bytes.now p.base p.pos p.rows;
+  scan-measure = λ p. length p.bytes - p.pos;
+}
+
+abbrev pub locate_all_scan {𝓁} : locate_all_scan-given {𝓁, _}
+locate_all_scan = record {
+  sections = λ p. (p.pos ≤ length p.bytes.now) × (0 < length p.out)
+      × Sections p.bytes.now p.fields p.pos p.out
+      × ValidSections p.bytes.now p.out
+      × ((ys : List (ℕ × ℕ)) × Sections p.bytes.now p.first_end p.pos ys);
+  sections-measure = λ p. length p.bytes - p.pos;
+}
+
+abbrev pub complex_valid {𝓁} : complex_valid-given {𝓁, _}
+complex_valid = record {
+  subs = λ p. (p.i ≤ length p.bytes.now) × SubRecords p.bytes.now (p.op + 1) p.i p.seen;
+  subs-measure = λ p. length p.bytes - p.i;
+}
+
+abbrev pub body_any {𝓁} : body_any-given {𝓁, _}
+body_any = record {
+  scan = λ p. (p.pos ≤ length p.bytes.now)
+      × ((added : List Row) × (p.rows ≡ p.rows-initial ++ added) × TableAny p.bytes.now p.base p.pos added);
+  scan-measure = λ p. length p.bytes - p.pos;
+}
+
+abbrev pub parse_sections {𝓁} : parse_sections-given {𝓁, _}
+parse_sections = record {
+  loop-idx = λ p. (p.idx ≤ length p.sections.now) × SectionsDone p.bytes.now p.sections.now p.idx p.rows;
+  loop-idx-measure = λ p. length p.sections - p.idx;
+}

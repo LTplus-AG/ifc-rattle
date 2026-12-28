@@ -1,0 +1,644 @@
+% Springer LNCS (CAV). For PLDI, change the class to acmart and drop \institute.
+% The author block is anonymous for review. The public service and the source repositories identify
+% the authors, so replace those references as well if a venue asks for double-blind review.
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{array,booktabs}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\input{tables/macros}
+
+\lstdefinestyle{contract}{basicstyle=\ttfamily\scriptsize,columns=fullflexible,keepspaces=true,mathescape=true,
+  frame=single,rulecolor=\color{black!35},xleftmargin=4pt,xrightmargin=4pt,aboveskip=6pt,belowskip=6pt,showstringspaces=false}
+\lstnewenvironment{contract}{\lstset{style=contract}}{}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\rulename}[1]{\textsf{#1}}
+\setlength{\tabcolsep}{4.5pt}
+\emergencystretch=1.5em
+
+\begin{document}
+
+\title{Formally Verified Industrial BIM Parsing and Conformance Validation at 200\,MB/s\thanks{The figure in the
+title is the measured rate of the verified parser over \BenchFiles{} files. Checks that bind the schema run at
+\TypeSpeed{} to \BindSpeed{}\,MB/s on the \BoundFiles{} files that they support (Table~\ref{tab:bench}).}}
+\titlerunning{Verified BIM Parsing and Conformance Validation}
+\author{Anonymous Author(s)}
+\authorrunning{Anonymous}
+\institute{Affiliation withheld for review}
+\maketitle
+
+\begin{abstract}
+Building models are exchanged as Industry Foundation Classes (IFC) files: ISO~10303-21 text whose meaning is fixed by a
+schema of several hundred entities and rules in the EXPRESS language. Tenders and permits increasingly depend on whether
+such a file conforms, yet the programs that decide this are unverified and rest on informal readings of three standards.
+We present a set of \Libraries{} verified libraries and \Binaries{} programs that take a file from raw bytes to a
+conformance report. The contracts, written in Rattle and proved in AnTT, cover lexical syntax, the reference
+graph, field policies, declared types, inverse cardinalities, uniqueness, the evaluation of \WhereCompiled{} of the \WhereTotal{} entity
+\code{WHERE} clauses of IFC4 and IFC4X3, and exact rational placement. Most entry points are proved sound and complete against a relation
+between input and output, and every library function is proved to terminate without panicking. Adversarial review found that
+several early contracts were provable and nearly empty: a program that refused every model satisfied one of them. We describe these failures, the
+repaired contracts, and a regime of \Mutants{} negative controls that keeps them repaired. On \BenchFiles{} files
+(\BenchMB{}\,MB, \BenchRecords{} records) the parser reaches \ParseSpeed{}\,MB/s against \RustParseSpeed{}\,MB/s for an
+unverified Rust parser of narrower scope, which is faster on most of the large files. On an industrial model the verified
+programs and IfcOpenShell report the same \AcMatched{} findings. Building the rule compiler also exposed a misspelt type name in
+the published IFC4 schema that makes one rule reject every correctly typed transformer.
+\keywords{Program verification \and Verified parsing \and Specification validation \and Building information modelling \and EXPRESS}
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+A building project produces models from many authoring tools, and the parties exchange them as IFC
+files~\cite{iso16739-2018,iso16739-2024}. The file is a list of numbered records in the clear-text encoding of
+ISO~10303-21~\cite{iso10303-21}. Its meaning comes from a schema in EXPRESS, the data modelling language of
+ISO~10303-11~\cite{iso10303-11}: IFC4 has \EntitiesFour{} entity types and \WhereFourTotal{} entity \code{WHERE}
+clauses, and IFC4X3 has \EntitiesFourX{} and \WhereFourXTotal{}. When a file must conform, a wrong verdict has a cost in
+either direction. A false rejection sends a bidder back to a vendor who can find nothing wrong. A false acceptance moves
+the defect into quantity take-off, coordination or the permit file.
+
+Today's validators are ordinary software. buildingSMART International runs a public validation service~\cite{bsvalidate}
+that combines a syntax check, a schema check built on IfcOpenShell~\cite{ifcopenshell} and a separate body of Gherkin
+rules~\cite{gherkin}. IFC-Lite~\cite{ifclite} compiles the schema to TypeScript. Each of these encodes its own reading of
+the standards. Where the readings differ, a user sees two verdicts and has no way to tell which one
+follows from the text. Where they agree by sharing an engine or a convention, the agreement is weak evidence. And since
+the rules evolve with the code, a verdict can change between releases although neither the model nor the standard did.
+
+Formal verification offers a different kind of answer: a verdict tied by proof to a definition that a domain expert can
+read and dispute. The theorem is only as good as that definition, though, and this turned out to be the main difficulty. Our proofs
+were accepted long before our specifications were adequate.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item \emph{A verified validator from bytes to report} (Section~\ref{sec:arch}). It covers the exchange format including string
+page directives, complex instances and several \code{DATA} sections, compiles EXPRESS schemas, and evaluates field, type, relation, rule and
+placement constraints. The development has \CodeLines{} lines of code, \SpecLines{} of specification and \ProofLines{} of
+proof. It adds no axiom and has no unproved obligation.
+\item \emph{An account of vacuity at scale} (Section~\ref{sec:vacuity}). We report specifications that wrong programs satisfied,
+show them before and after repair, and classify how they failed. \Mutants{} negative controls now fail to verify, and a replay
+of \ReviewMutants{} historical exploits fails as well. We also report defects that this method could not find.
+\item \emph{An evaluation on real models} (Section~\ref{sec:eval}): throughput and memory against a Rust implementation,
+agreement with IfcOpenShell on an industrial model and \OracleCompared{} files in all, and coverage of the rules of five
+schema releases.
+\item \emph{A defect in a published schema} (Section~\ref{sec:transformer}). A misspelt type name in IFC4 makes a rule
+false for every transformer that has a type object. The error was already known to IfcOpenShell developers; our compiler
+found it independently because an unknown name cannot be compiled.
+\end{enumerate}
+
+\noindent Section~\ref{sec:tcb} states what remains trusted. We ask the reader to weigh it together with the results, because the proof
+tools are new and because our own experience shows how much a checked proof can leave unsaid.
+
+\section{Background}\label{sec:background}
+
+\subsection{The exchange structure}
+An ISO~10303-21 file has a header and one or more data sections. A record binds an instance name to a value:
+\begin{contract}
+#7=IFCTRANSFORMER('0000000000000000000002',$\$$,'T1',$\$$,$\$$,$\$$,$\$$,$\$$,.VOLTAGE.);
+#9=IFCRELDEFINESBYTYPE('0000000000000000000004',$\$$,$\$$,$\$$,(#7),#8);
+\end{contract}
+A dollar sign is an omitted value and an asterisk marks an attribute that a subtype redeclares as derived. References may point forwards.
+A \emph{complex instance} lists several partial entity records in parentheses. Comments may appear between any two tokens, so
+finding a record's end means tracking strings, comments and parentheses together.
+
+Strings are the subtle part. An apostrophe is written twice. A reverse solidus starts a directive: \verb|\X2\| and \verb|\X4\| introduce
+hexadecimal code points, \verb|\X\| a single byte, \verb|\PA\| to \verb|\PI\| choose a page of ISO~8859, and \verb|\S\c| denotes the character
+\code{c} moved to the upper half of that page. The character \code{c} may itself be an apostrophe. A scanner that looks
+only for quotes ends the string one byte too soon when it meets \verb|\S\'|, and everything after that is misread.
+
+\subsection{EXPRESS}
+An EXPRESS entity has explicit attributes, inherits from supertypes, and may add \code{INVERSE} attributes with cardinalities,
+\code{UNIQUE} rules, \code{DERIVE}d attributes and \code{WHERE} rules. A value has a declared type that can be a simple type, an enumeration, a
+bounded aggregate, or a \code{SELECT} among other types. Logic is three-valued. A \code{WHERE} rule is violated only
+when it evaluates to \code{FALSE}, and an absent attribute often makes it \code{UNKNOWN}. The function \code{TYPEOF} returns the
+upper-case, schema-qualified names of all types of a value as \emph{strings}. Section~\ref{sec:transformer} shows
+what that costs: a misspelt type name in a string is legal EXPRESS.
+
+\subsection{Rattle and AnTT}
+Rattle~\cite{rattle} is a systems language whose surface resembles Rust. AnTT is the dependently typed proof
+assistant that accompanies it, with a surface close to those of Agda and Lean~\cite{lean4}. A function carries
+\code{requires} and \code{ensures} clauses whose propositions are AnTT types. A crate keeps the definitions that a
+reader must trust in \code{specs/} and the proofs that nobody needs to read in \code{proofs/}. In a contract,
+\code{bytes.now} is the list of byte values behind a borrowed slice and \code{result} is the returned value:
+\begin{contract}
+pub fn parse(bytes: &[u8]) -> (Vec<Row>, Option<usize>)
+    ensures { specs.File bytes.now result.0 result.1 }
+    ensures complete {
+        (rows : List specs.Row) (status : Option $\mathbb{N}$) $\to$ specs.File bytes.now rows status $\to$
+            (result.0 $\equiv$ rows) $\times$ (result.1 $\equiv$ status)
+    }
+\end{contract}
+Propositions are types: a dependent function is a universal quantifier, $\times$ is conjunction or, with a bound name, an existential,
+$\uplus$ is disjunction, and $\equiv$ is equality. The first clause says that the returned rows and status are a parse
+of the bytes. The second says that they are the only one.
+
+The attribute \code{\#![total]} asks for a proof that no function of the crate panics or runs forever, so
+out-of-bounds indexing and arithmetic overflow are proof obligations. All \TotalCrates{} libraries carry it. Total code performs no input or
+output, so the thin command-line programs are outside it (Section~\ref{sec:tcb}). A Bazel build succeeds only if
+every obligation is proved. Rattle compiles to x86-64 machine code, and its obligations are stated against a model of
+that target.
+
+\section{A Verified Path from Bytes to Verdict}\label{sec:arch}
+
+Figure~\ref{fig:arch} shows the pipeline and Table~\ref{tab:crates} its size. Every stage takes
+the original bytes, or a value that is related to them by the previous theorem. No stage accepts a caller's claim about the file, such as a
+field index or an entity name. An early version did, and a caller could then obtain a valid proof about the wrong field.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[font=\scriptsize\sffamily,>={Stealth[length=4pt]},
+  box/.style={draw=black!60,rounded corners=1.5pt,align=center,minimum height=8.5mm,text width=23mm,inner sep=2pt,fill=white},
+  io/.style={draw=black!60,align=center,minimum height=8.5mm,text width=17mm,inner sep=2pt,fill=black!8},
+  un/.style={box,densely dashed,fill=black!3}]
+  \node[io] (ifc) at (0,0) {\texttt{.ifc} bytes};
+  \node[box] (scan) at (2.75,0) {\texttt{scanner}, \texttt{envelope}, \texttt{parser}};
+  \node[box] (graph) at (5.75,0) {\texttt{ids}, \texttt{refs}, \texttt{graph}: closed, unique};
+  \node[box] (bind) at (8.75,0) {\texttt{profile}, \texttt{binding}: rows to entities};
+  \node[io] (exp) at (0,-4.4) {\texttt{.exp} bytes};
+  \node[box] (eschema) at (2.75,-3.4) {\texttt{expschema}: entities, policies};
+  \node[box] (etype) at (2.75,-4.4) {\texttt{exptype}: type domains};
+  \node[box] (ewhere) at (2.75,-5.4) {\texttt{expwhere}: rule programs};
+  \node[box] (ledger) at (5.75,-1.7) {\texttt{ledger}: each field};
+  \node[box] (rel) at (8.75,-1.7) {\texttt{inverses}, \texttt{uniqueness}, \texttt{wr11}, \texttt{project}};
+  \node[box] (place) at (11.45,-1.7) {\texttt{placement}: exact rationals};
+  \node[box] (types) at (6.55,-4.4) {\texttt{reftypes}: declared types};
+  \node[box] (vm) at (6.55,-5.4) {\texttt{wherevm}: 63 opcodes};
+  \node[box] (cert) at (8.75,-3.2) {\texttt{certify}: one report};
+  \node[io] (out) at (11.45,-3.2) {report bytes};
+  \node[io] (out2) at (11.45,-4.9) {report bytes};
+  \draw[->] (ifc) -- (scan); \draw[->] (scan) -- (graph); \draw[->] (graph) -- (bind);
+  \draw[->] (exp.east) -- ++(0.25,0) |- (eschema.west);
+  \draw[->] (exp) -- (etype);
+  \draw[->] (exp.east) -- ++(0.25,0) |- (ewhere.west);
+  \draw[->] (bind.south) -- (rel.north);
+  \draw[->] (bind.south) -- ++(0,-0.4) -| (ledger.north);
+  \draw[->] (graph.north) -- ++(0,0.3) -| (place.north);
+  \draw[->] (eschema.north) |- (ledger.west);
+  \draw[->] (etype) -- (types); \draw[->] (ewhere) -- (vm);
+  \draw[->] (ledger.south) |- (cert.west);
+  \draw[->] (rel) -- (cert);
+  \draw[->] (place.south) -- ++(0,-0.3) -| ([xshift=6mm]cert.north);
+  \draw[->] (cert) -- (out);
+  \draw[->] (types.east) -- ++(1.2,0) |- ([yshift=1mm]out2.west);
+  \draw[->] (vm.east) -- ++(1.2,0) |- ([yshift=-1mm]out2.west);
+\end{tikzpicture}}
+\caption{Verified stages. White boxes are proved libraries. \texttt{reftypes} and \texttt{wherevm} also start
+from the bound rows (arrow omitted) and report through their own programs, not through \texttt{certify}.}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Size by stage at commit \Commit{}. Lines exclude blank lines and comments. A further \GeneratedLines{} lines are generated
+schema tables. The last two columns count \texttt{ensures} clauses and named AnTT lemmas.}
+\label{tab:crates}
+\input{tables/crates}
+\end{table}
+
+\subsection{Syntax}
+The scanner's specification is a set of inductive relations on byte positions. The one for the inside of a string reads:
+\begin{contract}
+pub data Text (bs : List $\mathbb{N}$) (start : $\mathbb{N}$) : $\mathbb{N}$ $\to$ Type 0 where
+  initial    : Text bs start start
+  ordinary   : (i b : $\mathbb{N}$) $\to$ Text bs start i $\to$ At bs i b $\to$ b $\not\equiv$ 39
+             $\to$ (b $\equiv$ 92 $\to$ Away bs (i + 1) 92 $\times$ NotPageDir bs i) $\to$ Text bs start (i + 1)
+  doubled    : (i : $\mathbb{N}$) $\to$ Text bs start i $\to$ Pair bs i 39 39 $\to$ Text bs start (i + 2)
+  escaped_bs : (i : $\mathbb{N}$) $\to$ Text bs start i $\to$ Pair bs i 92 92 $\to$ Text bs start (i + 2)
+  page_dir   : (i : $\mathbb{N}$) $\to$ Text bs start i $\to$ PageDir bs i $\to$ Text bs start (i + 4)
+\end{contract}
+Here \code{Text bs start i} says that the string that opens before \code{start} is still open at \code{i}, and
+\code{PageDir} is a \verb|\S\| directive with any printable character after it, the apostrophe included. The side condition of \code{ordinary}
+makes the relation deterministic: a reverse solidus that begins a pair or a directive cannot also be read as an
+ordinary byte.
+
+Refusals are specified as carefully as successes. A record that cannot be read comes with a \emph{reason}, an
+inhabitant of a type with one constructor for each way to fail:
+\begin{contract}
+pub data Refusal (bs : List $\mathbb{N}$) (s : $\mathbb{N}$) : Type 0 where
+  missing_hash : Away bs s 35 $\to$ Refusal bs s
+  bad_id       : At bs s 35 $\to$ NoNumber bs (s + 1) $\to$ Refusal bs s
+  missing_eq   : (e : $\mathbb{N}$) $\to$ BeforeEq bs s e $\to$ Away bs e 61 $\to$ Refusal bs s
+  missing_key  : (k : $\mathbb{N}$) $\to$ BeforeKey bs s k $\to$ NotClass letter bs k $\to$ Refusal bs s
+  $\ldots$
+\end{contract}
+The parser's completeness clause then follows from the determinism of these relations. \code{envelope} locates the header and data
+sections, \code{parser} iterates over one section or all of them, and further relations cover complex instances.
+\code{stepstr} decodes string contents to code points. It is
+sound, complete and deterministic for the directives above.
+
+\subsection{References and binding}
+\code{ids} proves that instance names are unique and \code{refs} that every reference names a declared instance. A file that fails either test
+is refused, not reported on. \code{profile} requires exactly one supported schema name in the header, ignoring text
+inside comments and strings, and \code{binding} attaches each row to its entry in the schema table. The result is a
+relation \code{Model bs table rows nodes} on which every later theorem is stated, so two checks of the same file cannot
+silently speak about different graphs.
+
+\code{ledger} assigns each supplied field a policy from the schema, such as mandatory, derived or positive, and
+prints one verdict per field, passes included. A reader can thus tell a field that was checked from one that was
+skipped. Its theorem fixes every byte of the output.
+
+\subsection{Schema compilers}\label{sec:compilers}
+The first versions of the schema tables came from Python generators. A generator is a poor thing to trust: an error in it
+corrupts every later theorem without contradicting any. Three verified compilers can now read the text of the \code{.exp} file
+itself. The released tables and rule bundles still come from the generators (Section~\ref{sec:tcb}).
+
+\code{expschema} produces the entity table, the supertype vector and the field policies. \code{exptype} compiles declared
+types to a program of \emph{domains}. Its main theorem defines the output through the same functions that the compiler
+follows, so it carries a second, independent clause (\code{faithful}): each compiled domain means the declared type
+under a relation \code{Means} that is defined on statements of the schema, not on the compiler's state.
+\code{expwhere} compiles \code{WHERE} clauses to rule programs. Its theorem says that every rule in the output is
+the compilation of a clause of the source, in order, and that the counts of compiled and skipped clauses add up to
+the number of clauses. It does not say which clauses are skipped, and we return to this in Section~\ref{sec:tcb}.
+
+\subsection{Declared types}
+\code{reftypes} decides for each supplied value whether it conforms to its declared type: simple kinds, enumeration items,
+\code{SELECT} payloads with their type names, aggregate bounds, nested aggregates and the entity type of a referenced
+instance. The relation \code{Accepts} is recursive over domains with an explicit limit of 128 nested domains, and the report cell
+is tied to it in both directions:
+\begin{contract}
+CellReport bs index parents program layout class i c out =
+    (out.0 $\equiv$ c.0) $\times$ (out.1 $\equiv$ c.1) $\times$ (out.2 $\equiv$ c.3)
+    $\times$ (out.3 $\equiv$ true $\to$ Passes bs index parents program layout class i c)
+    $\times$ (Passes bs index parents program layout class i c $\to$ out.3 $\equiv$ true)
+\end{contract}
+Section~\ref{sec:onesided} explains why the last line matters.
+
+\subsection{Inverses and uniqueness}
+An \code{INVERSE} attribute counts the instances that refer to this one through a given role. \code{inverses} builds the source
+lists, proves each of them complete with respect to the graph, and compares the count with the declared bounds, for
+\InverseFour{} inverse attributes in IFC4 and \InverseFourX{} in IFC4X3. For a \code{SET} it counts distinct referring
+instances and not occurrences.
+
+\code{uniqueness} compares keys across the population of an entity. Two strings may be equal as text although their bytes
+differ, for instance when one writes \emph{\"u} with \verb|\X\FC| and the other with \verb|\X2\00FC\X0\|. The key is therefore
+the decoded text supplied by \code{stepstr}. If a string has no decoding, its exact bytes are used under
+a separate tag, so that a malformed string never equals a well-formed one.
+
+\subsection{Rule evaluation}
+\code{wherevm} interprets rule programs. An instruction is one of 63 opcodes, numbered 0 to 62, in prefix order with a depth limit
+of 128. The low opcodes provide three-valued logic, comparison, \code{TYPEOF}, \code{SIZEOF} and quantification over
+aggregates. The high ones, 40 to 62, cover clauses that call EXPRESS functions of the schema: knot
+vectors of B-splines, rectangular weight grids, continuity of composite segments, closed edge loops, and value equality of
+instances. The connectives are ordinary definitions, and their truth tables are checked by
+computation, which makes the encoding ($0$ false, $1$ true, $2$ unknown) visible to a reader:
+\begin{contract}
+tri_and x y = cond (eqb x 0 || eqb y 0) 0 (cond (eqb x 2 || eqb y 2) 2 1)
+
+pub fn evaluate_checked(bytes: &[u8], x3: bool, table: &[Entry],
+                        parents: &[u32], rules: &[Rule]) -> Option<Vec<u8>>
+  ensures sound    { (text : List $\mathbb{N}$) $\to$
+                       result $\equiv$ Some text $\to$ specs.Checked bytes.now x3 $\ldots$ text }
+  ensures complete { (text : List $\mathbb{N}$) $\to$
+                       specs.Checked bytes.now x3 $\ldots$ text $\to$ result $\equiv$ Some text }
+\end{contract}
+\code{Checked} combines the header match, a valid class hierarchy, valid rules, the bound model and one
+verdict for each rule and each instance that it applies to. It is relative to the rule program. That the program renders the
+EXPRESS text correctly is a separate claim, discussed in Section~\ref{sec:tcb}.
+
+\subsection{Exact placement}
+An IFC object is positioned by a chain of local placements. Implementations usually multiply floating-point
+matrices along the chain, which adds rounding error at each step, and two implementations can disagree about whether a
+frame is orthonormal at all. \code{placement} computes with integers. A frame is an integer matrix $M$, a
+translation $t$ and a common denominator $d>0$, and maps $p$ to $(Mp+t)/d$. The theorem requires
+\[
+  M^{\mathsf T} M = d^2 I,\qquad \det M = d^3,\qquad
+  m_1\times m_2 = d\,m_3 \text{ and cyclically,}
+\]
+and that applying the frame to any point equals applying the steps of the chain one after the other. The steps themselves are tied
+to the records of the file, from the queried placement to a root, without repetition and with at most 64 links.
+
+An axis direction need not be a unit vector, and its normalisation may be irrational. In that case
+the program returns the squared norm $n$ and an integer $r$ with
+\[ r^2 < n < (r+1)^2, \]
+which proves that $\sqrt n$ is irrational because no integer has the square $n$. An irrational result is thus a proved statement about
+the input and not a numerical judgement.
+
+\subsection{One report}
+\code{certify} runs the ledger, inverse, uniqueness, project, \code{WR11} and placement checks on one byte string and
+prints one report whose summary line has fourteen counters. \code{CertifiedPinned} describes the whole text, and separate clauses state
+that a wrong mode, header or graph is refused. The composition proof is where weak lemmas surface, as the next section
+shows. \code{certify} does not include \code{reftypes} or \code{wherevm}, which have their own programs. A complete
+check of a file therefore runs three programs.
+
+\section{When Proofs Pass and Specifications Fail}\label{sec:vacuity}
+
+A verified program can be wrong because its specification is, and verified systems have failed for this reason~\cite{fonseca}. The
+problem is known in model checking as vacuity~\cite{beer,kupferman}. In our development it was the
+most frequent serious defect. It is also silent: a
+contract that has been weakened to make a proof go through leaves the build green.
+
+\subsection{Method}\label{sec:method}
+\paragraph{Adversarial review.} After a crate verifies, a reviewer who did not write it attacks the contract: the task is
+to write a wrong program that satisfies it. The report contains the program and the verifier's
+output, not an opinion. A program that verifies is an \emph{exploit}. The specification is then strengthened until the exploit fails
+and the original still verifies.
+
+\paragraph{Negative controls.} Exploits and other plausible bugs become
+controls. A control is a replacement of one unique piece of source text in one function. A test copies the crate, applies the
+replacement and runs the verifier. It first requires the unchanged crate to pass. It then requires the mutant to be
+\emph{rejected with a proof failure}. A mutant that does not compile, or whose text no longer occurs exactly once, fails the test,
+so that controls cannot decay unnoticed. The suites hold \Mutants{} controls over \MutantCrates{} crates
+(Table~\ref{tab:mutants}), of which \MutantsDistinct{} are distinct edits.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Negative controls. All \Mutants{} were rejected in the recorded release run. The review replay repeats historical
+exploits, two of which the first suite also contains.}
+\label{tab:mutants}
+\input{tables/mutations}
+\end{table}
+
+\paragraph{What rejection means.} A rejected mutant shows that the \emph{given} proof does not carry over. It does not show that no proof exists.
+The evidence comes in three strengths. The best is an open goal of a contract clause. The next is a handwritten
+proof whose type no longer matches the changed program. The weakest is a proof that names a fact which the change
+removed. Of the \ReviewMutants{} replayed exploits, three fall in the first class (V2, C1b, C1c), three in the second (V3, V4, V5) and two in the
+third (V1, C1a). For those two the control is only a regression test, and the argument that the exploit is excluded rests on reading the contract.
+
+\subsection{Unconstrained outcomes}
+The placement evaluator returns a rational frame, an irrationality certificate or an error code from 1 to 9. Its first contract
+described what a frame satisfies, but it never mentioned the queried instance, and it left errors free:
+\begin{contract}
+-- before (reconstructed from the review record)
+OutcomeSpec bytes out:
+    out $\equiv$ Ok frame $\to$ (steps : List ScaledFrame) $\times$ the steps yield the frame
+    out $\equiv$ Err code $\to$ (1 $\le$ code) $\times$ (code $\le$ 9)
+-- after
+OutcomeSpec bytes target_id out =
+    ((res : RationalFrame) $\to$ out $\equiv$ Ok (Ok res) $\to$ RationalSpec bytes target_id res) $\times$
+    ((w : IrrationalBasis) $\to$ out $\equiv$ Ok (Err w) $\to$ IrrationalSpec bytes target_id w) $\times$
+    ((code : $\mathbb{N}$) $\to$ out $\equiv$ Err code $\to$
+      (1 $\le$ code) $\times$ (code $\le$ 9) $\times$ (code $\equiv$ 1 $\to$ $\neg$ Checked bytes)) $\times$
+    ((rows : List Row) (links : List ($\mathbb{N}$ $\times$ $\mathbb{N}$)) $\to$
+      CheckedWith bytes rows $\to$ UniqueRows rows $\to$ UnitChain bytes rows target_id links $\to$
+      (res : RationalFrame) $\times$ (out $\equiv$ Ok (Ok res)))
+\end{contract}
+Five wrong programs verified. V1 refused every loadable file with code~9. V2 dropped the minus sign of
+decimals. V3 exchanged the $X$ and $Y$ coordinates of every point. V4 ignored the parent placement. V5 exchanged the two axis directions. V3 to V5 were possible because the chain of steps was existentially
+quantified and nothing linked it to the file: for any frame there is \emph{some} list of steps that yields it.
+
+The repair quantifies over the records of the chain that starts at the target and requires success whenever that chain has unit axes. One
+gap is left. Error codes 2 to 9 are still specified loosely: a non-unit chain may be refused with the
+wrong code.
+
+\subsection{Existentials that forget their source}
+The first contract of \code{expwhere} had the same shape at a larger scale:
+\begin{contract}
+-- before
+CompiledSchema exp b = (db : Schema) $\times$ (read exp $\equiv$ Some db)
+    $\times$ (b.0 $\equiv$ db.2) $\times$ F.Compiled db b.1 b.2
+    $\times$ ValidParents b.2 (length b.1) $\times$ ValidRules (length b.2) b.3 (length b.3)
+-- after
+CompiledSchema exp b = (db : Schema) $\times$ (read exp $\equiv$ Some db) $\times$ Bundled exp db b
+Bundled exp db b = (b.0 $\equiv$ db.2) $\times$ Flat db b.1 b.2
+    $\times$ ((cs : List Source) $\times$ (clauses exp b.1 $\equiv$ Some cs) $\times$ (b.6 $\equiv$ length cs)
+       $\times$ Split db.0 b.1 b.2 (type_prefix db.2) cs (length cs) b.3 b.4 b.5)
+\end{contract}
+The first version asks for \emph{valid} rules. An empty list of rules is valid. So are rules that are
+always true, and so is a list with every conjunction turned into a disjunction. Eight such programs verified (W1 to W8 in
+Table~\ref{tab:exploits}). The second version derives the list of clauses from the source text. \code{Split} then
+consumes this list and either compiles or skips each clause, and a lemma shows that nothing is lost in between.
+
+\subsection{One-sided verdicts}\label{sec:onesided}
+\code{reftypes} originally had only the first implication of \code{CellReport}: if the report says \emph{pass}, the value conforms. A checker
+that fails everything satisfies this. The missing direction hid a second weakness. Generic aggregates and \code{SELECT}
+payloads had no specification at all, and the code accepted them. On the industrial model of Section~\ref{sec:agreement} this concerned
+13{,}084 and 5{,}693 of 67{,}511 values that are not omitted or derived, or 19.4\,\% and 8.4\,\%. A green build had certified a
+checker that did not check more than one value in four.
+
+\subsection{Disjunctions with an unguarded branch}
+The composition in \code{certify} counts findings by scanning the ledger's own output. The scan relation was
+a disjunction with one branch for lines that are not rows:
+\begin{contract}
+-- before
+LedgerRowScan bs p end emit out0 counts out1 =
+    ((counts $\equiv$ (0, 0, 0, 0)) $\times$ (out1 $\equiv$ out0)) $\uplus$ $\ldots$
+-- after
+LedgerRowScan bs p end emit out0 counts out1 =
+    (NoRowHeader bs p end $\times$ (counts $\equiv$ (0, 0, 0, 0)) $\times$ (out1 $\equiv$ out0)) $\uplus$ $\ldots$
+\end{contract}
+Without the guard, a scanner that treats \emph{every} line as ``not a row'' satisfies the relation and reports zero findings for every
+file. This is the worst possible failure for a validator, and it verified: the one-token
+exploit is \code{if true || $\ldots$}. A second scan had the same defect in a loop bound (C2), where stopping early was
+allowed because nothing said that no further cell follows. The rule that we now apply is simple: \emph{every branch of a
+disjunction, and every point where a loop may stop, must exclude the others.}
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Wrong programs that verified against an earlier contract, or were possible under it. All are rejected now.}
+\label{tab:exploits}
+\begin{tabular}{l@{\hspace{5pt}}l@{\hspace{5pt}}>{\raggedright}p{48mm}@{\hspace{5pt}}>{\raggedright\arraybackslash}p{35mm}}
+\toprule
+ID & Crate & Wrong behaviour that was allowed & Defect of the contract \\
+\midrule
+V1 & \code{placement} & refuse every file & outcome unconstrained \\
+V2 & \code{placement} & drop the sign of decimals & value not tied to its text \\
+V3--5 & \code{placement} & exchange coordinates, ignore parents, exchange axes & source existential, not linked \\
+C1a, C1b & \code{reftypes} & accept any \code{SELECT} payload, any generic aggregate & case without specification \\
+C1c & \code{reftypes} & refuse every \code{SELECT} value & one direction missing \\
+W1, W5 & \code{expwhere} & emit no rules, emit an empty encoding & source existential, not linked \\
+W2, 3, 8 & \code{expwhere} & make rules true, exchange \code{AND} and \code{OR}, move rules to class 1 & source existential, not linked \\
+W4 & \code{expwhere} & drop names, skipped clauses and total & output not mentioned \\
+W6, W7 & \code{expwhere} & refuse every schema, refuse every model & outcome unconstrained \\
+C1, C2 & \code{certify} & report no findings, stop at the first cell & unguarded branch or exit \\
+H1 & \code{certify} & call a valid placement an error & outcome unconstrained \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{What controls cannot find}\label{sec:misreading}
+A control tests whether the contract constrains the program. It cannot test whether the contract says what the
+standard says. The review of opcodes 40 to 62 in \code{wherevm} made this concrete. It found no vacuous contract, but it found
+six places where specification, code and tests shared one misreading. Among them, equality of
+instances compared identities where EXPRESS compares values, and a ragged weight grid received a definite verdict
+that was wrong. Controls are blind to such defects, because each mutant is judged against the same mistaken definition.
+The same had happened in \code{stepstr}, where \verb|\N\| decoded to a line feed and a directive
+\verb|\T\| that the standard does not have decoded to a tab.
+
+Three things do help against misreadings: an independent definition proved equivalent, like \code{Means} in
+Section~\ref{sec:compilers}; expected results computed by hand from the standard, of which the \code{wherevm} suite holds 821; and
+comparison with an implementation written by other people. None of them is a proof.
+
+\section{Evaluation}\label{sec:eval}
+
+A script writes the tables and most numbers of this section from the committed tree and the recorded measurements, and the artifact repeats this
+step. The remaining numbers come from the recorded output of the test suites and reviews.
+
+\subsection{Throughput and memory}\label{sec:perf}
+\paragraph{Setup.} We measured on an AMD Ryzen~9 9900X3D with \BenchCpus{} logical processors under Linux in WSL2. The corpus has \BenchFiles{} IFC
+files with \BenchMB{}\,MB and \BenchRecords{} records. Each program ran five times per file with a warm file cache, and we time the
+whole process from start to the end of its output. Table~\ref{tab:bench} divides total bytes by the sum of per-file medians. The machine was
+\emph{not} idle: the one-minute load average was \BenchLoadBefore{} before and \BenchLoadAfter{} after the run. The figures therefore
+describe a virtualised, moderately loaded workstation and not controlled bare metal.
+
+The Rust programs are the scanner and parser of IFC-Lite, built with link-time optimisation. The scopes differ. The Rust parser prints
+only a record count and does no check of the whole file, whereas the Rattle programs print a trace line per record, and \code{ifc-check}
+also decides uniqueness and closure of references.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Whole-process cost: sum of per-file median times, resulting rate, range of the rate over the five rounds, and largest
+peak resident memory. The rate of a round uses that round's times, so the rate from medians can lie just outside the range.}
+\label{tab:bench}
+\input{tables/benchmarks}
+\end{table}
+
+\paragraph{Results.} The verified parser processes the corpus at \ParseSpeed{}\,MB/s and the Rust parser at \RustParseSpeed{}\,MB/s. This does not make
+verified code faster in general. The verified parser is faster on \ParseFaster{} of \BenchFiles{} files, but most of
+these are small and dominated by process start: the median per-file rates are \MedianParse{} and
+\MedianRustParse{}\,MB/s. The \LargeFiles{} files of at least 1\,MB hold \LargeShare{}\,\% of the bytes. On
+them the Rust parser is ahead with \LargeRustParseSpeed{} against \LargeParseSpeed{}\,MB/s, and the verified parser is faster on
+only \LargeFaster{}. The Rust scanner is \RustScanFactor{} times as fast as ours over the corpus. The fair conclusion is that verification
+costs no order of magnitude: the verified parser stays within about ten percent of a tuned one.
+
+Checks against the schema cost more. Binding and the field ledger run at \BindSpeed{}\,MB/s and type checking at
+\TypeSpeed{}\,MB/s on the \BoundFiles{} files that all programs accept. Of the rest, \BindSkipped{} declare a schema for which
+these two programs have no tables, and \BindRefused{} is refused because it is malformed. Peak memory is at most
+\ParseRss{}\,MiB for the parser, \RustParseRss{}\,MiB for Rust, and \TypeRss{}\,MiB for type checking.
+
+\subsection{Agreement on an industrial model}\label{sec:agreement}
+\emph{AC20-FZK-Haus} is a public house model of 2.5\,MB exported from an architectural design tool. It has \AcInstances{} instances and
+\AcFields{} supplied fields. IfcOpenShell \code{0.9.0.post1} reports \AcOracle{} findings on it. The output of \code{ifc-where} and \code{ifc-certify} contains all
+\AcMatched{} and no others: \AcWhere{} failed entity rules, matched by rule and instance, and \AcOther{} omitted mandatory attributes or
+non-positive ratios, matched by kind and instance. The \code{WHERE} evaluator decided \AcApplications{} applications, \AcPass{} of which pass. They
+exercise \AcExercised{} of the \WhereFour{} compiled IFC4 rules, so most rules are not tested by this model.
+
+The model also shows exact placement at work. Of its 127 local placements, 126 have rational frames. The last, \code{\#502}, has a direction with squared
+norm $n=1000000000000660211131501$ after scaling to integers. With $r=10^{12}$ we have $r^2<n<(r+1)^2$, so its normalised axes are irrational.
+The exporter wrote a unit vector rounded to finitely many digits. A tool that tests orthonormality with a tolerance does
+not see this, and a tool that tests it exactly must decide what to do about it.
+
+\subsection{Agreement on further files}\label{sec:corpus}
+IFC-Lite keeps a cache of IfcOpenShell findings for \OracleCached{} files. Few public models violate many rules, so
+\CorpusMutants{} of these files were derived from two base files with one intended violation each. With their bases they make up
+\CorpusFiles{} files, and the others are models and samples. We ran \code{ifc-where} on each file and compared its failed entity rules with the cached ones.
+
+It evaluates \OracleCompared{} files. It refuses \OracleRefused{}, in which a record has the wrong number of fields, and one declares a schema for which it
+has no tables. On the \OracleCompared{} files both programs list the same \OracleAgree{} violations among
+\OracleApplications{} rule applications, and there are \OracleDiffer{} differences. IfcOpenShell reports \OracleUndecided{} further rules that it could not evaluate, and our
+evaluator failed none of these. The industrial model contributes \AcWhere{} of the violations and the derived files \CorpusAgree{}, so the
+violations exercise far fewer rules than the bundles contain.
+
+Both comparisons share a limit. IfcOpenShell reads the same standards, and we used its results while developing, so agreement
+shows consistency and not correctness. The repository also holds a second evaluator in Python, written by us, with which
+\code{ifc-where} agrees on every application of the industrial model. We give this less weight.
+
+\subsection{Differential comparison at larger scale}\label{sec:differential}
+\input{tables/differential_placeholder}
+
+\subsection{Rule coverage}
+Table~\ref{tab:where} gives the entity \code{WHERE} clauses that are compiled for five schema releases. The rule bundles shipped for IFC4
+and IFC4X3 contain \WhereCompiled{} of \WhereTotal{} clauses. They are written by an unverified Python
+program. The verified compiler \code{expwhere} compiles \ExpwhereCompiled{} clauses (\ExpwherePercent{}\,\%) from the schema text.
+The IFC4X3 tables come from a development snapshot. Apart from the schema name, which also occurs inside rule strings, its text is
+identical to that of the released ADD2 schema~\cite{ifc4x3exp}.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{Entity \texttt{WHERE} clauses per schema: in total, in the shipped rule bundle, and compiled by the verified \texttt{expwhere}.}
+\label{tab:where}
+\input{tables/where_coverage}
+\end{table}
+
+\subsection{Case study: a rule that no typed transformer satisfies}\label{sec:transformer}
+One clause of IFC4 is missing from the bundle because it cannot be compiled. Lines 10310 and 10311 of the published
+schema~\cite{ifc4exp} read:
+\begin{contract}
+CorrectTypeAssigned : (SIZEOF(IsTypedBy) = 0) OR
+  ('IFC4.IFCTRANFORMERTYPE' IN TYPEOF(SELF$\backslash$IfcObject.IsTypedBy[1].RelatingType));
+\end{contract}
+The name lacks an \code{S}: the entity is \code{IfcTransformerType}. \code{TYPEOF} returns the names of the types of a value, and no
+type has this name, so the second operand is false whenever the transformer has a type. The rule thus rejects \emph{every}
+\code{IfcTransformer} that is correctly typed. EXPRESS tools do not notice, since the name is an ordinary string. Our
+compiler resolves such names to entity classes and refuses unknown ones.
+
+We confirmed the effect with a file of nine records in which a transformer is related to an \code{IfcTransformerType}. IfcOpenShell reports
+one violation of the rule. The same file under IFC4X3, where the spelling is corrected, has none. The error
+also occurs in IFC4X1 and IFC4X2, and IfcOpenShell developers had noted it before us~\cite{ifcopenshell9886}.
+
+The case also shows a cost of our choice. A transformer typed as a \emph{wall} violates the rule as intended and as written.
+IfcOpenShell reports it. Our bundle omits the rule and says so only through its count of \WhereFour{} of \WhereFourTotal{} clauses, so the
+evaluator gives no verdict and a user may take the file for clean. The treatment is not uniform either. A second misspelling, \code{IFCSWEPTDISCSOLID} for
+\code{IfcSweptDiskSolid} in \rulename{IfcBooleanClippingResult.FirstOperandType}, is compiled as a test that is always false, because it is one of
+three alternatives. It is still present in IFC4X3 ADD2.
+
+\section{Trust and Limitations}\label{sec:tcb}
+
+\paragraph{Proof tools.} We trust the AnTT kernel and elaborator, the front end that lowers Rattle to its intermediate representation, the
+semantics of that representation, the contracts of the standard library, and the model of x86-64 and Linux. The threat model that ships with Rattle says that
+the kernel is new, that nobody has read it line by line, and that further soundness bugs should be expected. The source of the backend is itself verified,
+but the executable compiler comes from a bootstrap or, in our builds, from a community binary that a checksum identifies and does not justify. Compared with
+CompCert~\cite{compcert} or CakeML~\cite{cakeml}, this base is young.
+
+\paragraph{Specifications.} The contracts are our reading of the standards. Section~\ref{sec:misreading} shows that shared misreadings occur and
+that our controls do not find them.
+
+\paragraph{Schema and rule compilation.} \input{tables/expwhere_note}
+The pinned entity tables inside \code{certify} are generated as well. The verified alternative, which reads the
+schema at run time, covers the field ledger, project and placement checks but not inverses, uniqueness or \rulename{WR11}.
+
+\paragraph{Unmodelled constraints.} IFC4 has two global \code{RULE}s. \rulename{IfcSingleProjectInstance} is checked, and the other,
+about the coordinate systems of representation contexts, is not. \code{WHERE} rules attached to defined types are covered only where
+a field policy or a type domain expresses them, such as positive lengths. Some schema functions are recursive. The evaluator follows them to a fixed depth of 4 or 8 levels and
+then answers \emph{unknown}, which counts as no violation. \code{DERIVE}d attributes are evaluated only inside rules that need them.
+Checks beyond the schema, such as the implementer agreements that the Gherkin rules encode, are out of scope. So is geometry other than placement.
+
+\paragraph{Programs and resources.} The command-line programs read standard input, call a verified function and write its result. This shell is
+unverified: a truncated read would be checked faithfully as a truncated file, and the program around \code{wherevm} also decodes the
+rule bundle in unverified code. Memory exhaustion can abort a
+program. The theorems say nothing about time, memory or side channels.
+
+\paragraph{Limits of the evaluation.} The controls were chosen by hand and are not a systematic sample, so \Mutants{} rejections are not a mutation
+score. The corpus is small, one industrial model carries the detailed comparison, and the benchmark ran on a loaded virtual machine.
+
+\paragraph{Use of AI.} The code, contracts, proofs and adversarial reviews were produced with AI coding agents, and this text was drafted with one.
+This is relevant to the subject. The verifier checked the proofs regardless of who wrote them, but nothing checked the contracts in the same way. The reviewers were
+agents too, so their independence is limited.
+
+\section{Related Work}\label{sec:related}
+
+\paragraph{Verified parsing.} EverParse~\cite{everparse,everparse3d} generates parsers for binary message formats that are proved memory safe
+and correct, and has been deployed in network software. Narcissus~\cite{narcissus} derives encoders and decoders from a format
+description. These formats are length-prefixed or tagged. ISO~10303-21 is a text format with nested delimiters, comments and
+context-dependent escapes, closer to a programming language. For grammars of that kind, Jourdan, Pottier and
+Leroy~\cite{lr1} validate LR(1) automata and CoStar~\cite{costar} verifies an ALL(*) interpreter. We wrote the
+scanner by hand to control its cost, and we treat syntax as the first of several layers, since most conformance questions arise
+after parsing.
+
+\paragraph{Verified systems and languages.} CompCert~\cite{compcert}, seL4~\cite{sel4} and CakeML~\cite{cakeml} showed that realistic software can be verified end to
+end. Dafny~\cite{dafny} and Verus~\cite{verus} automate such proofs with SMT solvers, Verus for a dialect of Rust. Rattle shares the Rust-like surface but
+states obligations in a dependent type theory. Its closest relatives in that respect are developments in Coq and
+Lean~\cite{lean4}.
+
+\paragraph{Validating specifications.} Vacuity detection began in model checking~\cite{beer,kupferman}. mCoq~\cite{mcoq} mutates Coq developments and asks
+which mutants still check, and IronSpec~\cite{ironspec} mutates and tests the specifications of verified systems. Our controls apply the same idea to code under a fixed contract, and
+they are fewer and chosen by hand. What we add is a record of how industrial contracts became vacuous and the evidence classes of Section~\ref{sec:method}. Fonseca et
+al.~\cite{fonseca} found defects of verified distributed systems at their interfaces and in their specifications, and Yang et
+al.~\cite{csmith} found bugs in the unverified parts of CompCert by differential testing. Both results argue for testing beside proof.
+
+\paragraph{IFC validation.} The buildingSMART service~\cite{bsvalidate} is the public reference point, and its schema check uses IfcOpenShell~\cite{ifcopenshell}, which evaluates EXPRESS rules in
+Python. IFC-Lite~\cite{ifclite} compiles all rules, including global ones and those of defined types, to TypeScript and covers
+more of the schema than we do. To our knowledge no other IFC validator has machine-checked proofs. We see these tools as complementary: they provide breadth and we provide an independent
+opinion whose definition can be inspected.
+
+\section{Conclusion}\label{sec:conclusion}
+
+Verified validation of industrial building models is feasible. The parser keeps pace with a tuned unverified one to within
+about ten percent on large files, and the checks cover nearly all entity rules of two schema releases and agree with the established implementation on a real model.
+The proofs were not the bottleneck of confidence. The contracts were. A contract that a wrong program satisfies looks exactly like a good one in a green build, and only an attempt to
+write that wrong program reveals the difference. We suggest that verified developments publish their negative controls beside their proofs and say how each of them fails.
+
+Three steps would strengthen this work most: a verified compiler for the remaining rule clauses, generated mutants instead of chosen ones, and a
+comparison against rules read by people who have not seen our definitions. A standards body is well placed to
+provide the last.
+
+\subsubsection*{Data availability.} The artifact contains the sources, the release binaries with checksums, the benchmark records, the negative controls and the scripts that write every table of
+this paper.
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+\end{document}

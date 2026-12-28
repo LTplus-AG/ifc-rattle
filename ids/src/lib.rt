@@ -1,0 +1,57 @@
+//! Deterministic declaration index and reference checks. Preserve duplicates
+//! during sorting so a repeated instance number cannot silently disappear.
+#![total]
+#![targets("x86_64-linux")]
+
+pub fn index(rows: &[(u32, usize, usize, usize, usize)]) -> Vec<u32>
+    ensures { specs.Index rows.now result }
+    ensures complete { (other : List ℕ) → specs.Index rows.now other → result ≡ other }
+{
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row.0);
+    }
+    ids.sort_unstable();
+    ids
+}
+
+/// A sorted declaration table is unique exactly when it strictly increases.
+pub fn unique(ids: &[u32]) -> bool
+    ensures { result ≡ true → specs.Unique ids.now }
+    ensures refused { result ≡ false → ¬ specs.Unique ids.now }
+    ensures duplicate { specs.Sorted ids.now → result ≡ false → specs.Repeated ids.now }
+{
+    let mut i = 1;
+    while i < ids.len() {
+        if ids[i - 1] >= ids[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn contains(ids: &[u32], id: u32) -> bool
+    ensures { specs.Sorted ids.now → result ≡ true → specs.Member ids.now id }
+    ensures refused { specs.Sorted ids.now → result ≡ false → ¬ specs.Member ids.now id }
+{
+    match ids.binary_search(&id) {
+        Ok(_) => return true,
+        Err(_) => false,
+    }
+}
+
+/// Check references by binary search. The semantic guarantee applies to
+/// sorted input, including any table produced by index().
+pub fn resolved(ids: &[u32], refs: &[u32]) -> bool
+    ensures { specs.Sorted ids.now → result ≡ true → specs.Resolved ids.now refs.now }
+    ensures refused { specs.Sorted ids.now → result ≡ false → ¬ specs.Resolved ids.now refs.now }
+    ensures missing { specs.Sorted ids.now → result ≡ false → specs.Missing ids.now refs.now }
+{
+    for &id in refs {
+        if !contains(ids, id) {
+            return false;
+        }
+    }
+    true
+}

@@ -1,0 +1,52 @@
+//! Single-inheritance checks for a table of one-based EXPRESS entity IDs.
+//! The parent of every root and the sentinel in slot zero are both zero.
+#![targets("x86_64-linux")]
+#![total]
+
+fn reaches(parents: &[u32], a: u32, b: u32, limit: usize) -> bool
+    ensures sound { result ≡ true → specs.Reach parents.now a b limit }
+    ensures complete { specs.Reach parents.now a b limit → result ≡ true }
+{
+    if a == b { return true; }
+    if limit == 0 || a == 0 || a as usize >= parents.len() {
+        return false;
+    }
+    reaches(parents, parents[a as usize], b, limit - 1)
+}
+
+fn valid(parents: &[u32], choices: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.Valid parents.now choices.now }
+    ensures complete { specs.Valid parents.now choices.now → result ≡ true }
+{
+    for &id in choices {
+        if id == 0 || id as usize >= parents.len() {
+            return false;
+        }
+    }
+    true
+}
+
+fn hit(parents: &[u32], actual: u32, choices: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.Hit parents.now actual choices.now }
+    ensures complete { specs.Hit parents.now actual choices.now → result ≡ true }
+{
+    for &id in choices {
+        if reaches(parents, actual, id, 128) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Require a well-founded chain and a match with the class or an ancestor.
+/// The 128-edge bound includes the last edge to the sentinel.
+pub fn accepts(parents: &[u32], actual: u32, choices: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.Accepts parents.now actual choices.now }
+    ensures complete { specs.Accepts parents.now actual choices.now → result ≡ true }
+    ensures refused { result ≡ false → ¬ specs.Accepts parents.now actual choices.now }
+{
+    if parents.len() == 0 || parents[0] != 0 || actual == 0 {
+        return false;
+    }
+    valid(parents, choices) && reaches(parents, actual, 0, 128) && hit(parents, actual, choices)
+}

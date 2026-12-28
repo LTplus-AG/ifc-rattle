@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.required.crate.needs as needs
+from RattleGenerated.Prelude use None
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub inspect-returns-in_err-spans-clause-complete {𝓁} : needs.inspect-returns-in_err-spans-clause-complete-goal {𝓁}
+inspect-returns-in_err-spans-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.6 (grind witness.7))
+
+pub inspect-returns-then-field-len-clause-complete {𝓁} : needs.inspect-returns-then-field-len-clause-complete-goal {𝓁}
+inspect-returns-then-field-len-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.6 (grind witness.7))
+
+pub inspect-returns-then-b-end-clause-complete {𝓁} : needs.inspect-returns-then-b-end-clause-complete-goal {𝓁}
+inspect-returns-then-b-end-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.6 (grind witness.7))
+
+pub inspect-returns-then-bytes-ne36-clause-complete {𝓁} : needs.inspect-returns-then-bytes-ne36-clause-complete-goal {𝓁}
+inspect-returns-then-bytes-ne36-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.6 (grind witness.7))
+
+pub inspect-returns-clause-complete {𝓁} : needs.inspect-returns-clause-complete-goal {𝓁}
+inspect-returns-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.6 (grind witness.7))
+
+pub missing-returns-then-row_index-len-clause-complete {𝓁} : needs.missing-returns-then-row_index-len-clause-complete-goal {𝓁}
+missing-returns-then-row_index-len-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind parsed
+
+pub missing-returns-in_err-at-clause-complete {𝓁} : needs.missing-returns-in_err-at-clause-complete-goal {𝓁}
+missing-returns-in_err-at-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))
+
+pub missing-returns-clause-complete {𝓁} : needs.missing-returns-clause-complete-goal {𝓁}
+missing-returns-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))

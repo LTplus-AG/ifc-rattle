@@ -1,0 +1,206 @@
+from native.List use get_elem?
+from RattleGenerated.Prelude use List, false, true, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, length
+from RattleGenerated.Prelude use
+    ℕ, Bool, Option, Some, None, cond, leb, eqb, ◌+◌, ◌*◌, ◌-◌, ◌&&◌, ◌||◌
+
+abbrev pub digit : ℕ → Bool
+digit b = leb 48 b && leb b 57
+
+abbrev pub letter : ℕ → Bool
+letter b = (leb 65 b && leb b 90) || (leb 97 b && leb b 122)
+
+abbrev pub space : ℕ → Bool
+space b = eqb b 32 || (leb 9 b && leb b 13)
+
+-- Printable ASCII 0x20..=0x7E: legal operand of ISO 10303-21 \S\ page directive.
+abbrev pub printable : ℕ → Bool
+printable b = leb 32 b && leb b 126
+
+-- Unbounded arithmetic. Only the final mathematical value determines overflow.
+abbrev pub extend : ℕ → ℕ → Option ℕ
+extend id b = cond (leb (id * 10 + (b - 48)) 4294967295) (Some (id * 10 + (b - 48))) None
+
+
+-- Digits bs start end value reads [start,end) in mathematical base ten.
+pub data Digits (bs : List ℕ) (start : ℕ) : ℕ → ℕ → Type 0 where
+  empty : Digits bs start start 0
+  append_digit : (i v b : ℕ)
+      → Digits bs start i v
+      → get_elem? bs i ≡ Some b
+      → digit b ≡ true
+      → Digits bs start (i + 1) (v * 10 + (b - 48))
+
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At bs i b = get_elem? bs i ≡ Some b
+
+abbrev pub Pair : List ℕ → ℕ → ℕ → ℕ → Type 0
+Pair bs i a b = At bs i a × At bs (i + 1) b
+
+-- Exhausting the input counts as a failed lookahead.
+abbrev pub Away : List ℕ → ℕ → ℕ → Type 0
+Away bs i b = (length bs ≤ i) ⊎ (get_elem? bs i ≢ Some b)
+
+-- The comment body begins after the two opening bytes. No earlier */ is legal.
+abbrev pub Clear : List ℕ → ℕ → ℕ → Type 0
+Clear bs start stop = (i : ℕ) → start ≤ i → i < stop → ¬ Pair bs i 42 47
+
+abbrev pub Comment : List ℕ → ℕ → ℕ → Type 0
+Comment bs start end =
+    (start + 2 ≤ end) × Clear bs start (end - 2) × Pair bs (end - 2) 42 47
+
+-- A 4-byte ISO 10303-21 \S\<c> page directive where c is printable ASCII (0x20..=0x7E).
+abbrev pub PageDir : List ℕ → ℕ → Type 0
+PageDir bs i =
+    At bs i 92 × At bs (i + 1) 83 × At bs (i + 2) 92
+    × ((c : ℕ) × At bs (i + 3) c × (printable c ≡ true))
+
+-- Negation of PageDir at a backslash byte i.
+abbrev pub NotPageDir : List ℕ → ℕ → Type 0
+NotPageDir bs i =
+    Away bs (i + 1) 83
+    ⊎ Away bs (i + 2) 92
+    ⊎ ((length bs ≤ i + 3) ⊎ ((c : ℕ) × At bs (i + 3) c × (printable c ≡ false)))
+
+-- A prefix inside quotes consists of non-quotes (excluding \\ and \S\<printable> starts),
+-- doubled quotes (''), escaped backslashes (\\), and 4-byte \S\<printable> page directives.
+pub data Text (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  initial : Text bs start start
+  ordinary : (i b : ℕ) → Text bs start i → At bs i b → b ≢ 39
+      → (b ≡ 92 → Away bs (i + 1) 92 × NotPageDir bs i)
+      → Text bs start (i + 1)
+  doubled : (i : ℕ) → Text bs start i → Pair bs i 39 39 → Text bs start (i + 2)
+  escaped_bs : (i : ℕ) → Text bs start i → Pair bs i 92 92 → Text bs start (i + 2)
+  page_dir : (i : ℕ) → Text bs start i → PageDir bs i → Text bs start (i + 4)
+
+abbrev pub Literal : List ℕ → ℕ → ℕ → Type 0
+Literal bs start end = Text bs start (end - 1) × At bs (end - 1) 39 × Away bs end 39
+
+pub data Trivia (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  none : Trivia bs start start
+  blank : (i b : ℕ) → Trivia bs start i → At bs i b → space b ≡ true → Trivia bs start (i + 1)
+  note : (i j : ℕ) → Trivia bs start i → Pair bs i 47 42 → Comment bs (i + 2) j → Trivia bs start j
+
+pub data Key (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  first : (b : ℕ) → At bs start b → letter b ≡ true → Key bs start (start + 1)
+  more : (i b : ℕ) → Key bs start i → At bs i b
+      → (letter b || digit b || eqb b 95) ≡ true → Key bs start (i + 1)
+
+-- Inside a group, depth must stay positive until the final right parenthesis.
+-- Only complete lexical units can advance the position. Comments and strings
+-- are indivisible here and the plain rule excludes both opening tokens.
+abbrev pub Plain : List ℕ → ℕ → ℕ → Type 0
+Plain bs i b = At bs i b × (b ≢ 40) × (b ≢ 41) × (b ≢ 39) × (b ≢ 59) × (b ≢ 61)
+    × (b ≡ 47 → Away bs (i + 1) 42)
+
+pub data Inside (bs : List ℕ) (start : ℕ) : ℕ → ℕ → Type 0 where
+  open_group : At bs start 40 → Inside bs start (start + 1) 1
+  deeper : (i d : ℕ) → Inside bs start i d → At bs i 40 → Inside bs start (i + 1) (d + 1)
+  shallower : (i d : ℕ) → Inside bs start i d → 1 < d → At bs i 41 → Inside bs start (i + 1) (d - 1)
+  quoted : (i d j : ℕ) → Inside bs start i d → At bs i 39 → Literal bs (i + 1) j → Inside bs start j d
+  annotated : (i d j : ℕ) → Inside bs start i d → Pair bs i 47 42 → Comment bs (i + 2) j → Inside bs start j d
+  plain : (i d b : ℕ) → Inside bs start i d → Plain bs i b → Inside bs start (i + 1) d
+
+abbrev pub Group : List ℕ → ℕ → ℕ → Type 0
+Group bs start end = Inside bs start (end - 1) 1 × At bs (end - 1) 41
+
+-- Evidence for a single record. Intermediate offsets witness a decomposition
+-- with no gaps or overlaps. The keyword and record spans index the input.
+abbrev pub Record : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Record bs start id k h end =
+    (digits equals opening close : ℕ) ×
+    (id ≤ 4294967295) × At bs start 35 × (start + 1 < digits) × Digits bs (start + 1) digits id
+    × Trivia bs digits equals × At bs equals 61 × Trivia bs (equals + 1) k
+    × Key bs k h × Trivia bs h opening × Group bs opening close
+    × Trivia bs close (end - 1) × At bs (end - 1) 59
+
+-- Evidence for an ISO 10303-21 complex entity instance: #id = (TYPE1(...)TYPE2(...));
+-- Opening parenthesis is at `opening`; balanced group + trailing `;` match Group.
+abbrev pub ComplexRecord : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+ComplexRecord bs start id opening end =
+    (digits equals close : ℕ) ×
+    (id ≤ 4294967295) × At bs start 35 × (start + 1 < digits) × Digits bs (start + 1) digits id
+    × Trivia bs digits equals × At bs equals 61 × Trivia bs (equals + 1) opening
+    × Group bs opening close
+    × Trivia bs close (end - 1) × At bs (end - 1) 59
+
+-- Either a simple record (k < h) or a complex entity instance (k == h at '(').
+abbrev pub AnyRecord : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+AnyRecord bs start id k h end =
+    Record bs start id k h end ⊎ ((k ≡ h) × ComplexRecord bs start id k end)
+
+-- A nonempty suffix starts with neither a space nor a complete comment.
+abbrev pub Stopped : List ℕ → ℕ → Type 0
+Stopped bs i =
+    (b : ℕ) × At bs i b × (space b ≡ false)
+      × (Pair bs i 47 42 → Clear bs (i + 2) (length bs))
+
+-- A cursor is justified by a chain of complete records starting at byte zero.
+-- Each link covers every byte to the next cursor, including leading trivia.
+pub data Prefix (bs : List ℕ) : ℕ → Type 0 where
+  begin : Prefix bs 0
+  scanned : (pos start id k h end : ℕ) → Prefix bs pos
+      → (pos ≤ start) → (start < end) → Trivia bs pos start
+      → Record bs start id k h end → Prefix bs end
+
+-- Negative certificates. A "stop" at EOF is distinct from an unmatched
+-- byte. All positions are absolute in bs, including those inside comments.
+abbrev pub Ended : List ℕ → ℕ → Type 0
+Ended bs i = (i ≡ length bs) ⊎ Stopped bs i
+
+abbrev pub NotClass : (ℕ → Bool) → List ℕ → ℕ → Type 0
+NotClass cls bs i = (i ≡ length bs) ⊎ ((b : ℕ) × At bs i b × (cls b ≡ false))
+
+abbrev pub key_rest : ℕ → Bool
+key_rest b = letter b || digit b || eqb b 95
+
+abbrev pub NoNumber : List ℕ → ℕ → Type 0
+NoNumber bs s = NotClass digit bs s ⊎
+    ((j v : ℕ) × Digits bs s j v × (4294967295 < v))
+
+-- Interior faults are reachable only across well-framed units. An EOF in
+-- a literal requires proof that every earlier quote was doubled.
+abbrev pub Blocked : List ℕ → ℕ → Type 0
+Blocked bs i =
+    (i ≡ length bs) ⊎ At bs i 59 ⊎ At bs i 61
+    ⊎ (At bs i 39 × Text bs (i + 1) (length bs))
+    ⊎ (Pair bs i 47 42 × Clear bs (i + 2) (length bs))
+
+abbrev pub NoGroup : List ℕ → ℕ → Type 0
+NoGroup bs s = Away bs s 40 ⊎
+    ((i d : ℕ) × Inside bs s i d × Blocked bs i)
+
+-- Valid prefixes are carried all the way to the specific obstructing byte.
+-- Maximal munch matters: without it a scanner could split #123 after #1
+-- and reject the '2' as a missing '='.
+abbrev pub BeforeEq : List ℕ → ℕ → ℕ → Type 0
+BeforeEq bs s e = (j v : ℕ) × At bs s 35 × (s + 1 < j) × Digits bs (s + 1) j v
+    × (v ≤ 4294967295) × NotClass digit bs j × Trivia bs j e × Ended bs e
+
+abbrev pub BeforeKey : List ℕ → ℕ → ℕ → Type 0
+BeforeKey bs s k = (e : ℕ) × BeforeEq bs s e × At bs e 61 × Trivia bs (e + 1) k × Ended bs k
+
+abbrev pub BeforeGroup : List ℕ → ℕ → ℕ → Type 0
+BeforeGroup bs s a = (k h : ℕ) × BeforeKey bs s k × Key bs k h × NotClass key_rest bs h
+    × Trivia bs h a × Ended bs a
+
+pub data Refusal (bs : List ℕ) (s : ℕ) : Type 0 where
+  missing_hash : Away bs s 35 → Refusal bs s
+  bad_id : At bs s 35 → NoNumber bs (s + 1) → Refusal bs s
+  missing_eq : (e : ℕ) → BeforeEq bs s e → Away bs e 61 → Refusal bs s
+  missing_key : (k : ℕ) → BeforeKey bs s k → NotClass letter bs k → Refusal bs s
+  bad_group : (a : ℕ) → BeforeGroup bs s a → NoGroup bs a → Refusal bs s
+  missing_semi : (a z t : ℕ) → BeforeGroup bs s a → Group bs a z
+      → Trivia bs z t → Ended bs t → Away bs t 59 → Refusal bs s
+
+-- Negative certificate for record_any / next_any (rejects both simple and complex records).
+pub data RefusalAny (bs : List ℕ) (s : ℕ) : Type 0 where
+  any_missing_hash : Away bs s 35 → RefusalAny bs s
+  any_bad_id : At bs s 35 → NoNumber bs (s + 1) → RefusalAny bs s
+  any_missing_eq : (e : ℕ) → BeforeEq bs s e → Away bs e 61 → RefusalAny bs s
+  any_missing_head : (k : ℕ) → BeforeKey bs s k → NotClass letter bs k → Away bs k 40 → RefusalAny bs s
+  any_bad_group : (a : ℕ) → BeforeGroup bs s a → NoGroup bs a → RefusalAny bs s
+  any_missing_semi : (a z t : ℕ) → BeforeGroup bs s a → Group bs a z
+      → Trivia bs z t → Ended bs t → Away bs t 59 → RefusalAny bs s
+  any_bad_complex_group : (k : ℕ) → BeforeKey bs s k → At bs k 40 → NoGroup bs k → RefusalAny bs s
+  any_missing_complex_semi : (k z t : ℕ) → BeforeKey bs s k → Group bs k z
+      → Trivia bs z t → Ended bs t → Away bs t 59 → RefusalAny bs s

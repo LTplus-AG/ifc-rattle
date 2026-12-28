@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌<◌, ◌⊎◌, ◌≡◌, inl, inr
+use Rattle.dispatch.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub find-returns-then-same-clause-complete {𝓁} : needs.find-returns-then-same-clause-complete-goal {𝓁}
+find-returns-then-same-clause-complete p i first =
+    let found = first.0 in
+    let before = first.1 in
+    let here = p.loop-i.i in
+    let cases : (here < i) ⊎ (here ≡ i) ⊎ (i < here) = omega in
+    elim cases [
+      | inl earlier ↦ absurd (before here earlier (grind, p.element-table.value, p.element-table.is,
+                                                   grind (p.same.ensures.value p.if-same.is)))
+      | inr other ↦ elim other [
+          | inl same ↦ grind
+          | inr later ↦ absurd (p.loop-i.invariant.1 i later found)
+        ]
+    ]

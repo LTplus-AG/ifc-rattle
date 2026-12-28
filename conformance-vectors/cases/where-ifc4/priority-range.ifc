@@ -1,0 +1,12 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('priority-range.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCWALL('0000000000000000000001',$,$,$,$,$,$,$,$);
+#2=IFCWALL('0000000000000000000002',$,$,$,$,$,$,$,$);
+#3=IFCRELCONNECTSPATHELEMENTS('0000000000000000000003',$,$,$,$,#1,#2,(101),(),.ATEND.,.ATSTART.);
+ENDSEC;
+END-ISO-10303-21;

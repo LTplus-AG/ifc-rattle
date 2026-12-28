@@ -1,0 +1,444 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.inverses.crate.needs as needs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ℕ, List, Bool, true, false, cond, eqb, min, Some, None, length, take, drop, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌,
+    ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.List use Permᴰ
+use std.List.Permᴰ
+from std.Path use subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_next, has_some
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.wire.specs use Number, Field
+from Rattle.wire.specs.Number use one, more
+from Rattle.conformance.specs use Accepts, Path, Reach
+from Rattle.conformance.specs.Path use here, follow
+from Rattle.inverses.specs use
+    Rule, Node, Kind, Mask, Decides, Sorted, occ, weight, arrivals, Lower, Cites, Sources, Cursor, Within, Line,
+    Step, Lines, Block, Blocks
+from Rattle.inverses.specs.Lines use begin, add
+from Rattle.inverses.specs.Blocks use start, next
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Counting occurrences
+
+occ-append : (t : ℕ) (xs ys : List ℕ) → occ t (xs ++ ys) ≡ occ t xs + occ t ys
+occ-append t [] ys = omega
+occ-append t (x ∷ xs) ys = grind (occ-append t xs ys)
+
+occ-moves : (t : ℕ) {xs ys : List ℕ} → Permᴰ xs ys → occ t xs ≡ occ t ys
+occ-moves t Permᴰ.nil = refl
+occ-moves t (Permᴰ.cons e d) = grind (e, occ-moves t d)
+occ-moves t (Permᴰ.swap e f) = grind (e, f)
+occ-moves t (Permᴰ.trans p q) = occ-moves t p ∙ occ-moves t q
+
+occ-none : (t : ℕ) (xs : List ℕ)
+    → ((j x : ℕ) → get_elem? xs j ≡ Some x → ¬ (x ≡ t)) → occ t xs ≡ 0
+occ-none t [] other = refl
+occ-none t (x ∷ xs) other =
+    let head : ¬ (x ≡ t) = other 0 x refl in
+    grind (head, occ-none t xs (λ j y at. other (suc j) y at))
+
+-- Peel the prefix off the front, so no list lemma on take is needed.
+occ-prefix-none : (t i : ℕ) (xs : List ℕ)
+    → ((j x : ℕ) → j < i → get_elem? xs j ≡ Some x → ¬ (x ≡ t)) → occ t (take i xs) ≡ 0
+occ-prefix-none t zero xs other = refl
+occ-prefix-none t (suc i) [] other = refl
+occ-prefix-none t (suc i) (x ∷ xs) other =
+    let head : ¬ (x ≡ t) = other 0 x omega refl in
+    grind (head, occ-prefix-none t i xs (λ j y lt at. other (suc j) y omega at))
+
+occ-suffix-none : (t i : ℕ) (xs : List ℕ)
+    → ((j x : ℕ) → i ≤ j → get_elem? xs j ≡ Some x → ¬ (x ≡ t)) → occ t xs ≡ occ t (take i xs)
+occ-suffix-none t zero xs other = occ-none t xs (λ j x at. other j x omega at)
+occ-suffix-none t (suc i) [] other = refl
+occ-suffix-none t (suc i) (x ∷ xs) other =
+    grind (occ-suffix-none t i xs (λ j y le at. other (suc j) y omega at))
+
+occ-found : (t i : ℕ) (xs : List ℕ) → get_elem? xs i ≡ Some t → 0 < occ t xs
+occ-found t i [] at = absurd (grind only at)
+occ-found t zero (x ∷ xs) at = grind
+occ-found t (suc i) (x ∷ xs) at = omega (occ-found t i xs at)
+
+occ-next : (t i : ℕ) (xs : List ℕ) {x : ℕ} → get_elem? xs i ≡ Some x
+    → occ t (take (i + 1) xs) ≡ occ t (take i xs) + cond (eqb x t) 1 0
+occ-next t i xs {x} at =
+    let step = take_next xs i at in
+    grind (step, occ-append t (take i xs) (x ∷ []))
+
+ordered : {ids : List ℕ} → Sorted ids → (i j x y : ℕ) → i < j
+    → get_elem? ids i ≡ Some x → get_elem? ids j ≡ Some y → x ≤ y
+ordered sorted i j x y lt a b =
+    let most = sorted i j x y lt a b in
+    let cases : (x ≤ y) ⊎ (y < x) = omega in
+    elim cases [ inl le ↦ le | inr gt ↦ absurd (most grind) ]
+
+-- ---- Classes
+
+bounded : {ps : List ℕ} {a b n : ℕ} → Path ps a b n → b ≡ 0 → 0 < a → a < length ps
+bounded (here a) eq pos = absurd omega
+bounded (follow a p b n pos lt at rest) eq _ = lt
+
+kind_bound : {ps : List ℕ} {c owner : ℕ} → Accepts ps c (owner ∷ []) → c < length ps
+kind_bound {ps} {c} p = bounded p.4.2 refl p.2
+
+-- ---- Candidate lists of groups, as in wr11
+
+uncons : {bs ps : List ℕ} {r : Rule} {n : Node} {ns : List Node} {gs : List (List ℕ)}
+    → Sources bs ps r (n ∷ ns) gs →
+      (ids : List ℕ) × (tail : List (List ℕ)) × (gs ≡ ids ∷ tail) × Cites bs ps r n ids × Sources bs ps r ns tail
+uncons {gs = []} bad = absurd bad
+uncons {gs = ids ∷ gs} pair = (ids, gs, refl, pair.0, pair.1)
+
+advance : {bs ps : List ℕ} {r : Rule} {rows pending : List Node} {n : Node} {acc : List (List ℕ)} {ids : List ℕ}
+    → Cursor bs ps r rows acc (n ∷ pending)
+    → Cites bs ps r n ids → ((other : List ℕ) → Cites bs ps r n other → ids ≡ other)
+    → Cursor bs ps r rows (acc ++ [ ids ]) pending
+advance {r = r} {pending = pending} {n = n} {ids = ids} old ok exact =
+    (λ tail rest. grind (old.0 (ids ∷ tail) (ok, rest), append_assoc),
+     λ all good.
+       let suffix = old.1 all good in
+       let step = uncons {r = r} {n = n} {ns = pending} {gs = suffix.0} suffix.2 in
+       (step.1, grind (suffix.1, step.2, exact step.0 step.3, append_assoc), step.4))
+
+-- ---- Canonical text
+
+number_unique : {before : List ℕ} {n m : ℕ} {a b : List ℕ}
+    → Number before n a → Number before m b → n ≡ m → a ≡ b
+number_unique (one d lo) (one e hi) eq = grind
+number_unique (one d lo) (more p e text pos hi prev) eq = absurd omega
+number_unique (more p d text pos lo prev) (one e hi) eq = absurd omega
+number_unique (more p d x pos lo prev) (more q e y nz hi other) eq =
+    grind (number_unique prev other omega)
+
+field_unique : {a b x y : List ℕ} {n : ℕ} → Field a n x → Field b n y → a ≡ b → x ≡ y
+field_unique p q eq = number_unique p (rw eq q) refl
+
+line_unique : {a b x y : List ℕ} {k id n : ℕ} {pass : Bool}
+    → Line a k id n pass x → Line b k id n pass y → a ≡ b → x ≡ y
+line_unique p q eq =
+    let rule = field_unique p.4 q.4 (grind) in
+    let name = field_unique p.5 q.5 rule in
+    let total = field_unique p.6 q.6 name in
+    let last = field_unique p.7 q.7 total in
+    grind
+
+decided : {P : Type 0} {a b : Bool} → Decides a P → Decides b P → a ≡ b
+decided {a = true} {b = true} p q = refl
+decided {a = false} {b = false} p q = refl
+decided {a = true} {b = false} p q = absurd (q.1 refl (p.0 refl))
+decided {a = false} {b = true} p q = absurd (p.1 refl (q.0 refl))
+
+step_unique : {ps : List ℕ} {r : Rule} {k : ℕ} {gs : List (List ℕ)} {n : Node} {a b x y : List ℕ}
+    → Step ps r k gs a n x → Step ps r k gs b n y → a ≡ b → x ≡ y
+step_unique (inl p) (inl q) eq = grind
+step_unique (inl p) (inr q) eq = absurd (p.0 q.0)
+step_unique (inr p) (inl q) eq = absurd (q.0 p.0)
+step_unique {k = k} {n = n} {b = b} {y = y} (inr p) (inr q) eq =
+    line_unique p.3 (rw (decided p.2 q.2) q.3) eq
+
+lines_unique : {ps : List ℕ} {r : Rule} {k : ℕ} {gs : List (List ℕ)} {ns : List Node}
+    {before x y : List ℕ} {i j : ℕ}
+    → Lines ps r k gs ns before i x → Lines ps r k gs ns before j y → i ≡ j → x ≡ y
+lines_unique begin begin eq = refl
+lines_unique begin (add j n a b prev at line) eq = absurd omega
+lines_unique (add i n a b prev at line) begin eq = absurd omega
+lines_unique {ps} {r} {k} {gs} {y = y} (add i n a b prev at line) (add j m c d other hit final) eq =
+    let same : m ≡ n = grind in
+    step_unique {r = r} {n = n} {b = c} line (subst (λ u. Step ps r k gs c u d) same final) (lines_unique prev other omega)
+
+-- A complete derivation visits every rule. Recover the groups at rule k.
+visited : {bs ps : List ℕ} {rules : List Rule} {ns : List Node} {m k : ℕ} {text : List ℕ} {r : Rule}
+    → Blocks bs ps rules ns m text → k < m → get_elem? rules k ≡ Some r
+    → (gs : List (List ℕ)) × Sources bs ps r ns gs
+visited start lt found = absurd omega
+visited {bs} {ps} {ns = ns} {k = k} {r = r} (next j t a b prev at block) lt found =
+    let cases : (k < j) ⊎ (k ≡ j) = omega in
+    elim cases [
+      | inl before ↦ visited prev before found
+      | inr same ↦
+        let rule : t ≡ r = grind only (same, at, found) in
+        (block.0, subst (λ u. Sources bs ps u ns block.0) rule block.1)
+    ]
+
+blocks_none : {bs ps : List ℕ} {rules : List Rule} {ns : List Node} {m : ℕ} {text : List ℕ}
+    → Blocks bs ps rules ns m text → m ≡ 0 → [] ≡ text
+blocks_none start eq = refl
+blocks_none (next j r a b prev at block) eq = absurd omega
+
+-- Extend uniqueness by one rule whose groups are unique.
+unique_next : {bs ps : List ℕ} {rules : List Rule} {ns : List Node} {m k : ℕ} {a b other : List ℕ}
+    {r : Rule} {gs : List (List ℕ)}
+    → ((text : List ℕ) → Blocks bs ps rules ns k text → a ≡ text)
+    → get_elem? rules k ≡ Some r
+    → ((hs : List (List ℕ)) → Sources bs ps r ns hs → gs ≡ hs)
+    → Lines ps r k gs ns a (length ns) b
+    → Blocks bs ps rules ns m other → m ≡ k + 1 → b ≡ other
+unique_next old found exact lines start eq = absurd omega
+unique_next {bs} {ps} {rules} {ns} {k = k} {a = a} {b = b} {r = r} {gs = gs} old found exact lines (next j t c d prev at block) eq =
+    let same : j ≡ k = omega in
+    let rule : t ≡ r = grind only (same, at, found) in
+    let prefix : a ≡ c = old c (subst (λ u. Blocks bs ps rules ns u c) same prev) in
+    let source : Sources bs ps r ns block.0 = subst (λ u. Sources bs ps u ns block.0) rule block.1 in
+    let groups : block.0 ≡ gs = sym (exact block.0 source) in
+    let one : Lines ps r j block.0 ns c (length ns) d = subst (λ u. Lines ps u j block.0 ns c (length ns) d) rule block.2 in
+    let two : Lines ps r k block.0 ns c (length ns) d = subst (λ u. Lines ps r u block.0 ns c (length ns) d) same one in
+    let three : Lines ps r k gs ns c (length ns) d = subst (λ u. Lines ps r k u ns c (length ns) d) groups two in
+    let four : Lines ps r k gs ns a (length ns) d = subst (λ u. Lines ps r k gs ns u (length ns) d) (sym prefix) three in
+    lines_unique lines four refl
+
+-- ---- Answers
+
+pushed : {A : Type 0} (xs : List A) (x : A) (c : ℕ) {b : A} → get_elem? (xs ++ [ x ]) c ≡ Some b
+    → ((c ≡ length xs) × (x ≡ b)) ⊎ (get_elem? xs c ≡ Some b)
+pushed [] x zero at = inl (refl, grind)
+pushed [] x (suc c) at = absurd (grind)
+pushed (y ∷ ys) x zero at = inr at
+pushed (y ∷ ys) x (suc c) at = elim (pushed ys x c at) [
+    | inl last ↦ inl (omega last.0, last.1)
+    | inr old ↦ inr old
+  ]
+
+-- Splitting the new position off the old ones is all a push needs.
+extend : {A : Type 0} (P : ℕ → A → Type 0) (xs : List A) (x : A)
+    → ((c : ℕ) (b : A) → get_elem? xs c ≡ Some b → P c b) → P (length xs) x
+    → (c : ℕ) (b : A) → get_elem? (xs ++ [ x ]) c ≡ Some b → P c b
+extend P xs x old new c b at = elim (pushed xs x c at) [
+    | inl last ↦ subst (λ u. P u b) (sym last.0) (subst (P (length xs)) last.1 new)
+    | inr before ↦ old c b before
+  ]
+
+take_at : {A : Type 0} (i j : ℕ) (xs : List A) → j < i → get_elem? (take i xs) j ≡ get_elem? xs j
+take_at zero j xs lt = absurd omega
+take_at (suc i) j [] lt = refl
+take_at (suc i) zero (x ∷ xs) lt = refl
+take_at (suc i) (suc j) (x ∷ xs) lt = take_at i j xs omega
+
+take_all : {A : Type 0} (i : ℕ) (xs : List A) → length xs ≤ i → take i xs ≡ xs
+take_all zero [] le = refl
+take_all zero (x ∷ xs) le = absurd omega
+take_all (suc i) [] le = refl
+take_all (suc i) (x ∷ xs) le = grind (take_all i xs omega)
+
+pub mask-loop-c-preserved {𝓁} : needs.mask-loop-c-preserved-goal {𝓁}
+mask-loop-c-preserved p =
+    let good : Decides p.accepts.result (Accepts p.args.parents.now p.loop-c.c (p.args.owner ∷ [])) =
+          (p.accepts.ensures.sound, p.accepts.ensures.refused) in
+    let place : p.loop-c.c ≡ length p.loop-c.out = sym p.loop-c.invariant.1 in
+    let all = extend (λ c b. Decides b (Accepts p.args.parents.now c (p.args.owner ∷ []))) p.loop-c.out p.accepts.result
+          p.loop-c.invariant.2 (subst (λ u. Decides p.accepts.result (Accepts p.args.parents.now u (p.args.owner ∷ []))) place good) in
+    (grind default_tactic, grind default_tactic, rw p.push.ensures.value all)
+
+pub lineage-returns-then-not-accepts-clause-complete {𝓁} : needs.lineage-returns-then-not-accepts-clause-complete-goal {𝓁}
+lineage-returns-then-not-accepts-clause-complete p good =
+    let root = good.3 p.loop-c.c p.loop-c.invariant.0 (grind default_tactic) in
+    absurd (p.accepts.ensures.refused p.if-not-accepts.is (rw p.class.is root))
+
+pub declares-returns-then-class-len-clause-complete {𝓁} : needs.declares-returns-then-class-len-clause-complete-goal {𝓁}
+declares-returns-then-class-len-clause-complete p good =
+    let inside = at_bound p.args.table.now (p.args.class - 1) good.2 in
+    absurd (omega (inside, good.0, p.len.ensures.value, p.if-class-len.is))
+
+pub slot-returns-then-index-len-clause-complete {𝓁} : needs.slot-returns-then-index-len-clause-complete-goal {𝓁}
+slot-returns-then-index-len-clause-complete p ids (inl none) = grind (p.new.ensures.value, none.1)
+slot-returns-then-index-len-clause-complete p ids (inr some) =
+    absurd (grind (at_bound p.args.node.now.3 p.args.index some.1, p.len.ensures.value, p.if-index-len.is))
+
+pub cites-returns-then-not-covers-clause-sound {𝓁} : needs.cites-returns-then-not-covers-clause-sound-goal {𝓁}
+cites-returns-then-not-covers-clause-sound p ids eq =
+    inr (p.covers.ensures.absent p.args.parents.now p.args.rule.1 p.requires p.if-not-covers.is, grind (p.new.ensures.value, eq))
+
+pub cites-returns-then-not-covers-clause-complete {𝓁} : needs.cites-returns-then-not-covers-clause-complete-goal {𝓁}
+cites-returns-then-not-covers-clause-complete p ids (inl kind) =
+    absurd (p.covers.ensures.absent p.args.parents.now p.args.rule.1 p.requires p.if-not-covers.is kind.0)
+cites-returns-then-not-covers-clause-complete p ids (inr other) = grind (p.new.ensures.value, other.1)
+
+pub cites-returns-clause-sound {𝓁} : needs.cites-returns-clause-sound-goal {𝓁}
+cites-returns-clause-sound p ids eq =
+    inl (p.covers.ensures.sound p.args.parents.now p.args.rule.1 p.requires p.if-not-covers.is, p.slot.ensures.sound ids eq)
+
+pub cites-returns-clause-complete {𝓁} : needs.cites-returns-clause-complete-goal {𝓁}
+cites-returns-clause-complete p ids (inl kind) = p.slot.ensures.complete ids kind.1
+cites-returns-clause-complete p ids (inr other) =
+    absurd (other.0 (p.covers.ensures.sound p.args.parents.now p.args.rule.1 p.requires p.if-not-covers.is))
+
+pub sources-loop-node-preserved {𝓁} : needs.sources-loop-node-preserved-goal {𝓁}
+sources-loop-node-preserved p =
+    let ids = p.in_ok-cites.field-0 in
+    let ok = p.cites.ensures.sound ids p.in_ok-cites.is in
+    let step = advance {bs = p.args.bytes.now} {ps = p.args.parents.now} {r = p.args.rule} {rows = p.args.nodes.now}
+          {pending = p.borrow-next.new} {n = p.in-Some.field-0.now} {acc = p.loop-node.groups} {ids = ids} (grind default_tactic) ok
+          (λ other obj. grind (p.cites.ensures.complete other obj, p.in_ok-cites.is)) in
+    grind (step, p.push.ensures.value)
+
+pub sources-returns-in_err-cites-clause-complete {𝓁} : needs.sources-returns-in_err-cites-clause-complete-goal {𝓁}
+sources-returns-in_err-cites-clause-complete p gs good =
+    let suf = p.loop-node.invariant.1 gs good in
+    let step = uncons {bs = p.args.bytes.now} {ps = p.args.parents.now} {r = p.args.rule} {n = p.in-Some.field-0.now}
+          {ns = p.borrow-next.new} {gs = suf.0} (grind (default_tactic, suf.2)) in
+    grind (p.cites.ensures.complete step.0 step.3)
+
+pub sources-returns-clause-sound {𝓁} : needs.sources-returns-clause-sound-goal {𝓁}
+sources-returns-clause-sound p gs eq =
+    let full = p.loop-node.invariant.0 [] (grind default_tactic) in
+    grind (default_tactic, full)
+
+pub sorted-returns-clause-unnamed-2 {𝓁} : needs.sorted-returns-clause-unnamed-2-goal {𝓁}
+sorted-returns-clause-unnamed-2 p t =
+    let same = occ-moves t p.sort_unstable.ensures.moves in
+    grind (default_tactic, same)
+
+-- A sorted neighbour of the same ID means it was already kept.
+pub distinct-loop-i-preserved {𝓁} : needs.distinct-loop-i-preserved-goal {𝓁}
+distinct-loop-i-preserved p =
+    let at : get_elem? p.sorted-all.result p.loop-i.i ≡ Some p.element-value.value = grind default_tactic in
+    let before : get_elem? p.sorted-all.result (p.loop-i.i - 1) ≡ Some p.element-value.value = grind default_tactic in
+    let inside : get_elem? (take p.loop-i.i p.sorted-all.result) (p.loop-i.i - 1) ≡ Some p.element-value.value =
+          take_at p.loop-i.i (p.loop-i.i - 1) p.sorted-all.result (omega p.if-i-ne0.is) ∙ before in
+    let kept = occ-found p.element-value.value (p.loop-i.i - 1) (take p.loop-i.i p.sorted-all.result) inside in
+    (grind default_tactic, p.loop-i.invariant.1, p.loop-i.invariant.2,
+     λ t.
+       let step = occ-next t p.loop-i.i p.sorted-all.result at in
+       let old = p.loop-i.invariant.3 t in
+       let cases : (t ≡ p.element-value.value) ⊎ (¬ (t ≡ p.element-value.value)) = omega in
+       elim cases [
+         | inl same ↦ grind (step, old, kept, same, p.i.is)
+         | inr other ↦ grind (step, old, other, p.i.is)
+       ])
+
+pub distinct-loop-i-preserved-2 {𝓁} : needs.distinct-loop-i-preserved-2-goal {𝓁}
+distinct-loop-i-preserved-2 p =
+    let at : get_elem? p.sorted-all.result p.loop-i.i ≡ Some p.element-value.value = grind default_tactic in
+    let fresh : occ p.element-value.value (take p.loop-i.i p.sorted-all.result) ≡ 0 =
+          elim p.if-i-ne0.branch [
+            | inl way ↦
+              let near : get_elem? p.sorted-all.result (p.loop-i.i - 1) ≡ Some way.element-value-2.value = grind default_tactic in
+              let less = ordered p.loop-i.invariant.1 (p.loop-i.i - 1) p.loop-i.i way.element-value-2.value p.element-value.value
+                    (omega way.if-i-ne0.is) near at in
+              occ-prefix-none p.element-value.value p.loop-i.i p.sorted-all.result (λ j x lt here.
+                let cases : (j ≡ p.loop-i.i - 1) ⊎ (j < p.loop-i.i - 1) = omega in
+                elim cases [
+                  | inl same ↦ grind (same, here, near, way.if-deref-id.is)
+                  | inr far ↦ λ eq.
+                    absurd (omega (ordered p.loop-i.invariant.1 j (p.loop-i.i - 1) x way.element-value-2.value far here near,
+                      less, eq, way.if-deref-id.is))
+                ])
+            | inr way ↦ grind (way.if-i-ne0.is)
+          ] in
+    (grind default_tactic, p.loop-i.invariant.1, p.loop-i.invariant.2,
+     λ t.
+       let step = occ-next t p.loop-i.i p.sorted-all.result at in
+       let old = p.loop-i.invariant.3 t in
+       let grown = occ-append t p.loop-i.out (p.element-value.value ∷ []) in
+       let cases : (t ≡ p.element-value.value) ⊎ (¬ (t ≡ p.element-value.value)) = omega in
+       elim cases [
+         | inl same ↦ grind (step, old, grown, fresh, same, p.i.is, p.push.ensures.value)
+         | inr other ↦ grind (step, old, grown, other, p.i.is, p.push.ensures.value)
+       ])
+
+pub distinct-returns {𝓁} : needs.distinct-returns-goal {𝓁}
+distinct-returns p t =
+    let whole : take p.loop-i.i p.sorted-all.result ≡ p.sorted-all.result = take_all p.loop-i.i p.sorted-all.result (grind) in
+    grind (whole, p.loop-i.invariant.3 t, p.loop-i.invariant.2 t)
+
+pub gather-loop-ids-preserved {𝓁} : needs.gather-loop-ids-preserved-goal {𝓁}
+gather-loop-ids-preserved p t =
+    let old = p.loop-ids.invariant t in
+    let head : p.loop-ids.ids-iterator ≡ p.in-Some.field-0.now ∷ p.borrow-next.new = grind default_tactic in
+    elim p.if-set.branch [
+      | inl way ↦
+        let text : p.if-set.out ≡ p.loop-ids.out ++ way.distinct.result = grind default_tactic in
+        let once : occ t way.distinct.result ≡ min 1 (occ t p.in-Some.field-0.now) = grind default_tactic in
+        grind (old, head, text, once, way.if-set.is, occ-append t p.loop-ids.out way.distinct.result)
+      | inr way ↦
+        let text : p.if-set.out ≡ p.loop-ids.out ++ p.in-Some.field-0.now = grind default_tactic in
+        grind (old, head, text, way.if-set.is, occ-append t p.loop-ids.out p.in-Some.field-0.now)
+    ]
+
+pub lower-loop-lo-init {𝓁} : needs.lower-loop-lo-init-goal {𝓁}
+lower-loop-lo-init p =
+    (omega, grind, λ j x lt at. absurd omega, λ j x le at. absurd (grind (at_bound p.args.ids.now j at, le, p.len-hi.ensures.value)))
+
+pub count-loop-i-init {𝓁} : needs.count-loop-i-init-goal {𝓁}
+count-loop-i-init p =
+    let good = p.lower-start.ensures.value in
+    let none = occ-prefix-none p.args.target p.lower-start.result p.args.ids.now
+          (λ j x lt at eq. absurd (omega (good.1 j x lt at, eq))) in
+    (omega, good.0, omega none)
+
+pub count-loop-i-preserved {𝓁} : needs.count-loop-i-preserved-goal {𝓁}
+count-loop-i-preserved p =
+    let step = occ-next p.args.target p.loop-i.i p.args.ids.now p.element-ids.is in
+    (omega (p.i.is, p.loop-i.invariant.0), grind, grind (step, p.loop-i.invariant, p.i.is, p.if-ids-target.is))
+
+pub count-returns-then-ids-target {𝓁} : needs.count-returns-then-ids-target-goal {𝓁}
+count-returns-then-ids-target p =
+    let good = p.lower-start.ensures.value in
+    let here = good.2 p.loop-i.i p.element-ids.value p.loop-i.invariant.0 p.element-ids.is in
+    let rest = occ-suffix-none p.args.target p.loop-i.i p.args.ids.now (λ j x le at eq.
+          let cases : (j ≡ p.loop-i.i) ⊎ (p.loop-i.i < j) = omega in
+          elim cases [
+            | inl same ↦ absurd (grind (same, at, eq, p.element-ids.is, p.if-ids-target.is))
+            | inr far ↦ absurd (omega (ordered p.requires p.loop-i.i j p.element-ids.value x far p.element-ids.is at,
+                here, eq, p.if-ids-target.is))
+          ]) in
+    grind (rest, p.loop-i.invariant.2)
+
+pub count-returns {𝓁} : needs.count-returns-goal {𝓁}
+count-returns p =
+    let whole : take p.loop-i.i p.args.ids.now ≡ p.args.ids.now = take_all p.loop-i.i p.args.ids.now (grind) in
+    grind (whole, p.loop-i.invariant.2)
+
+pub step-returns-then-not-covers {𝓁} : needs.step-returns-then-not-covers-goal {𝓁}
+step-returns-then-not-covers p =
+    inl (p.covers.ensures.absent p.args.parents.now p.args.rule.0 p.requires.unnamed-1 p.if-not-covers.is, refl)
+
+pub step-returns {𝓁} : needs.step-returns-goal {𝓁}
+step-returns p =
+    let total : p.count-n.result ≡ arrivals p.args.rule.5 p.args.node.now.0 p.args.groups.now =
+          p.count-n.ensures.value ∙ p.requires.counts p.args.node.now.0 in
+    let yes : p.within.result ≡ true → Within p.args.rule (arrivals p.args.rule.5 p.args.node.now.0 p.args.groups.now) =
+          λ eq. subst (Within p.args.rule) total (p.within.ensures.sound eq) in
+    let no : p.within.result ≡ false → ¬ Within p.args.rule (arrivals p.args.rule.5 p.args.node.now.0 p.args.groups.now) =
+          λ eq good. absurd (grind only (eq, p.within.ensures.complete (subst (Within p.args.rule) (sym total) good))) in
+    inr (p.covers.ensures.sound p.args.parents.now p.args.rule.0 p.requires.unnamed-1 p.if-not-covers.is,
+        p.within.result, (yes, no),
+        subst (λ u. Line p.args.out p.args.k p.args.node.now.0 u p.within.result p.line.result) total p.line.ensures.value)
+
+pub block-loop-i-init {𝓁} : needs.block-loop-i-init-goal {𝓁}
+block-loop-i-init p = (omega, p.mask-owners.ensures.value, p.gather-hits.ensures.order, p.gather-hits.ensures.unnamed-2, begin)
+
+pub block-loop-i-preserved {𝓁} : needs.block-loop-i-preserved-goal {𝓁}
+block-loop-i-preserved p =
+    let more = add p.loop-i.i p.element-nodes.value p.loop-i.out p.step-out.result p.loop-i.invariant.4 p.element-nodes.is
+          (grind p.step-out.ensures.value) in
+    (grind, p.loop-i.invariant.1, p.loop-i.invariant.2, p.loop-i.invariant.3, rw p.i.is more)
+
+pub blocks-loop-k-init {𝓁} : needs.blocks-loop-k-init-goal {𝓁}
+blocks-loop-k-init p = (omega, rw p.new-out.ensures.value start, λ other blocks. rw p.new-out.ensures.value (blocks_none blocks refl))
+
+pub blocks-returns-in_err-groups-clause-complete {𝓁} : needs.blocks-returns-in_err-groups-clause-complete-goal {𝓁}
+blocks-returns-in_err-groups-clause-complete p text full =
+    let found = visited full (grind) p.element-rules.is in
+    grind (p.sources-groups.ensures.complete found.0 found.1, p.in_err-groups.is)
+
+pub blocks-loop-k-preserved {𝓁} : needs.blocks-loop-k-preserved-goal {𝓁}
+blocks-loop-k-preserved p =
+    let gs = p.in_ok-groups.field-0 in
+    let good = p.sources-groups.ensures.sound gs p.in_ok-groups.is in
+    let lines = p.block-out.ensures.value in
+    let more = next p.loop-k.k p.element-rules.value p.loop-k.out p.block-out.result p.loop-k.invariant.1 p.element-rules.is
+          (gs, good, grind lines) in
+    (grind, rw p.k.is more, λ other blocks.
+      unique_next {gs = gs} p.loop-k.invariant.2 p.element-rules.is
+        (λ hs source. grind (p.sources-groups.ensures.complete hs source, p.in_ok-groups.is)) (grind lines) blocks p.k.is)
+
+pub report-returns-clause-sound {𝓁} : needs.report-returns-clause-sound-goal {𝓁}
+report-returns-clause-sound p text eq =
+    let payload = p.in_ok-_rows.field-0 in
+    (grind (p.lineage.ensures.sound), grind (p.named.ensures.sound), payload.0, payload.1,
+      grind (p.load-_rows.ensures.sound payload.0 payload.1 p.in_ok-_rows.is), grind (p.blocks.ensures.sound text eq))

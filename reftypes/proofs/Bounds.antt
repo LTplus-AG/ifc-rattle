@@ -1,0 +1,126 @@
+-- The order of two scaled numbers follows from their widths, or from their
+-- digits if the widths agree.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌,
+    ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌/◌, ◌%◌, inl, inr, refl, ⊤, Some, drop, take
+from Rattle.reftypes.specs use Digits10, value, region, Num, Reads, Holds, Bounded, up, down
+from Rattle.reftypes.crate.proofs.Decimals use region_snoc, digits_take, reads_unique
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from native.List use get_elem?, length-take_of_le
+from native.Nat use pow-add, pow-suc, pow-zero, one-le-pow, mul-le-mul, mul-lt-mul_of_pos_right, lt_of_mul-lt-mul_right,
+    pow-le-pow_right
+from std.Path use ap, subst, sym, ◌∙◌
+
+power_pos : (n : ℕ) → 0 < 10 ^ n
+power_pos n = one-le-pow n 10 omega
+
+power_next : (n : ℕ) → 10 ^ suc n ≡ 10 * 10 ^ n
+power_next n = omega (pow-suc 10 n)
+
+-- A number of n digits is below 10^n, and at least 10^(n - 1) without zeros at the top.
+digits_under : (xs : List ℕ) → Digits10 xs → value xs < 10 ^ length xs
+digits_under [] ok = omega (pow-zero 10)
+digits_under (x ∷ xs) ok = omega (ok.0, digits_under xs ok.1, power_next (length xs))
+
+digits_over : (xs : List ℕ) (d : ℕ) → 0 < d → 10 ^ length xs ≤ value (xs ++ [ d ])
+digits_over [] d pos = omega (pow-zero 10, pos)
+digits_over (x ∷ xs) d pos = omega (digits_over xs d pos, power_next (length xs))
+
+abbrev pub Sized : ℕ → ℕ → Type 0
+Sized v n = (10 ^ (n - 1) ≤ v) × (v < 10 ^ n)
+
+pub sized_zero : (ds : List ℕ) (n : ℕ) → value ds ≡ value (region ds 0 n) → n ≡ 0 → value ds ≡ 0
+sized_zero ds n eq none = eq ∙ ap (λ k. value (region ds 0 k)) none
+
+pub sized : (ds : List ℕ) (n : ℕ) → Digits10 ds → n ≤ length ds → value ds ≡ value (region ds 0 n)
+    → ((d : ℕ) → 0 < n → get_elem? ds (n - 1) ≡ Some d → 0 < d) → 0 < n → Sized (value ds) n
+sized ds n ok bound eq top pos =
+    let last = has_some ds (n - 1) (omega (pos, bound)) in
+    let next : (n - 1) + 1 ≡ n = omega pos in
+    let split : region ds 0 n ≡ take (n - 1) ds ++ [ last.0 ] =
+          ap (region ds 0) (sym next) ∙ region_snoc ds 0 (n - 1) last.0 last.1 omega in
+    let size : length (take (n - 1) ds) ≡ n - 1 = length-take_of_le (n - 1) ds (omega bound) in
+    let whole : length (take n ds) ≡ n = length-take_of_le n ds bound in
+    let low = digits_over (take (n - 1) ds) last.0 (top last.0 pos last.1) in
+    let high = digits_under (take n ds) (digits_take n ds ok) in
+    let first : value ds ≡ value (take (n - 1) ds ++ [ last.0 ]) = eq ∙ ap value split in
+    let powers : 10 ^ length (take (n - 1) ds) ≡ 10 ^ (n - 1) = ap (λ k. 10 ^ k) size in
+    let limits : 10 ^ length (take n ds) ≡ 10 ^ n = ap (λ k. 10 ^ k) whole in
+    (omega (low, first, powers), omega (high, eq, limits))
+
+-- A smaller width decides the order.
+pub order_apart : (v w m n x y : ℕ) → Sized v m → Sized w n → 0 < n → m + x < n + y → v * 10 ^ x < w * 10 ^ y
+order_apart v w m n x y a b pos lt =
+    let first : v * 10 ^ x < 10 ^ m * 10 ^ x = mul-lt-mul_of_pos_right a.1 (power_pos x) in
+    let steps : 10 ^ (m + x) ≤ 10 ^ ((n - 1) + y) = pow-le-pow_right {n = 10} omega (omega (lt, pos)) in
+    let last : 10 ^ (n - 1) * 10 ^ y ≤ w * 10 ^ y = mul-le-mul b.0 omega in
+    omega (first, steps, last, pow-add 10 m x, pow-add 10 (n - 1) y)
+
+shift : (v p x y : ℕ) → x ≡ p + y → v * 10 ^ x ≡ v * 10 ^ p * 10 ^ y
+shift v p x y eq =
+    let split : 10 ^ x ≡ 10 ^ p * 10 ^ y = ap (λ k. 10 ^ k) eq ∙ pow-add 10 p y in
+    let move : v * (10 ^ p * 10 ^ y) ≡ v * 10 ^ p * 10 ^ y = omega in
+    ap (λ k. v * k) split ∙ move
+
+pub order_left : (v w p x y : ℕ) → x ≡ p + y → v * 10 ^ p < w → v * 10 ^ x < w * 10 ^ y
+order_left v w p x y eq lt =
+    let more : v * 10 ^ p * 10 ^ y < w * 10 ^ y = mul-lt-mul_of_pos_right lt (power_pos y) in
+    omega (more, shift v p x y eq)
+
+pub left_order : (v w p x y : ℕ) → x ≡ p + y → v * 10 ^ x < w * 10 ^ y → v * 10 ^ p < w
+left_order v w p x y eq lt =
+    lt_of_mul-lt-mul_right (10 ^ y) (omega (lt, shift v p x y eq))
+
+pub order_right : (v w p x y : ℕ) → y ≡ p + x → v < w * 10 ^ p → v * 10 ^ x < w * 10 ^ y
+order_right v w p x y eq lt =
+    let more : v * 10 ^ x < w * 10 ^ p * 10 ^ x = mul-lt-mul_of_pos_right lt (power_pos x) in
+    omega (more, shift w p y x eq)
+
+pub right_order : (v w p x y : ℕ) → y ≡ p + x → v * 10 ^ x < w * 10 ^ y → v < w * 10 ^ p
+right_order v w p x y eq lt =
+    lt_of_mul-lt-mul_right (10 ^ x) (omega (lt, shift w p y x eq))
+
+pub order_zero : (v w x y : ℕ) → v ≡ 0 → 0 < w → v * 10 ^ x < w * 10 ^ y
+order_zero v w x y none pos =
+    let more : 0 * 10 ^ y < w * 10 ^ y = mul-lt-mul_of_pos_right pos (power_pos y) in
+    let nil : v * 10 ^ x ≡ 0 = ap (λ k. k * 10 ^ x) none ∙ omega in
+    omega (more, nil)
+
+pub zero_order : (v w x y : ℕ) → w ≡ 0 → ¬ (v * 10 ^ x < w * 10 ^ y)
+zero_order v w x y none lt =
+    let nil : w * 10 ^ y ≡ 0 = ap (λ k. k * 10 ^ y) none ∙ omega in
+    omega (lt, nil)
+
+pub sized_pos : (v n : ℕ) → Sized v n → 0 < v
+sized_pos v n ok = omega (ok.0, power_pos (n - 1))
+
+pub region_pos : (ds : List ℕ) (n d : ℕ) → 0 < n → get_elem? ds (n - 1) ≡ Some d → 0 < d
+    → value ds ≡ value (region ds 0 n) → 0 < value ds
+region_pos ds n d pos at top eq =
+    let next : (n - 1) + 1 ≡ n = omega pos in
+    let split : region ds 0 n ≡ take (n - 1) ds ++ [ d ] =
+          ap (region ds 0) (sym next) ∙ region_snoc ds 0 (n - 1) d at omega in
+    let low = digits_over (take (n - 1) ds) d top in
+    omega (low, eq ∙ ap value split, power_pos (length (take (n - 1) ds)))
+
+pub close_widths : (m n x y l r : ℕ) → l ≡ x + m → r ≡ y + n → ¬ (l < r) → ¬ (r < l) → m + x ≡ n + y
+close_widths m n x y l r a b no_lt no_gt =
+    let cases : (l < r) ⊎ ((l ≡ r) ⊎ (r < l)) = omega in
+    elim cases [
+      | inl lt ↦ absurd (no_lt lt)
+      | inr rest ↦ elim rest [ | inl eq ↦ omega (a, b, eq) | inr gt ↦ absurd (no_gt gt) ]
+    ]
+
+-- ---- Padding
+
+pub pad_step : (p i : ℕ) → p * 10 * 10 ^ i ≡ p * 10 ^ (i + 1)
+pad_step p i =
+    let next : i + 1 ≡ suc i = omega in
+    let grow : 10 ^ (i + 1) ≡ 10 ^ i * 10 = ap (λ n. 10 ^ n) next ∙ pow-suc 10 i in
+    let move : p * 10 * 10 ^ i ≡ p * (10 ^ i * 10) = omega in
+    move ∙ ap (λ n. p * n) (sym grow)
+
+-- A token has one reading, so a bound on some reading is one on every reading.
+pub bounded_holds : (bs : List ℕ) (code : ℕ) (p : Num) → Reads bs p → Bounded bs code → Holds p (code % 4) (code / 4)
+bounded_holds bs code p is good =
+    subst (λ (q : Num). Holds q (code % 4) (code / 4)) (reads_unique good.1 is) good.2

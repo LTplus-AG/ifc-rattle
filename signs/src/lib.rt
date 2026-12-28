@@ -1,0 +1,97 @@
+//! Sign of bare decimals and typed positive-ratio fields at exact byte boundaries.
+#![total]
+#![targets("x86_64-linux")]
+
+
+fn name(bytes: &[u8], start: usize, wrapper: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (h : ℕ) → result ≡ Some h → (start < h) × (h ≤ length bytes.now) }
+    ensures sound { (h : ℕ) → result ≡ Some h → specs.Name bytes.now start wrapper.now h }
+    ensures complete { (h : ℕ) → specs.Name bytes.now start wrapper.now h → result ≡ Some h }
+{
+    let h = scanner::keyword(bytes, start)?;
+    if !kinds::same(bytes.split_at(h).0.split_at(start).1, wrapper) {
+        return None;
+    }
+    Some(h)
+}
+
+fn mark(bytes: &[u8], start: usize, b: u8) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Mark bytes.now start b j }
+    ensures complete { (j : ℕ) → specs.Mark bytes.now start b j → result ≡ Some j }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn sign(bytes: &[u8], start: usize, end: usize) -> u8
+    requires { start < length bytes.now }
+    ensures { result ≤ 3 }
+    ensures sound { specs.Sign bytes.now start end result }
+    ensures complete { (s : ℕ) → specs.Sign bytes.now start end s → result ≡ s }
+{
+    let mut spans = Vec::new();
+    spans.push((start, end));
+    if !magnitude::nonzero(bytes, &spans) { return 2; }
+    if bytes[start] == b'-' { return 1; }
+    3
+}
+
+fn bare(bytes: &[u8], start: usize, end: usize) -> Option<u8>
+    requires { start ≤ length bytes.now }
+    ensures { (s : ℕ) → result ≡ Some s → s ≤ 3 }
+    ensures sound { (s : ℕ) → result ≡ Some s → specs.Bare bytes.now start end s }
+    ensures complete { (s : ℕ) → specs.Bare bytes.now start end s → result ≡ Some s }
+{
+    let stop = values::decimal(bytes, start)?;
+    if stop != end { return None; }
+    Some(sign(bytes, start, end))
+}
+
+fn operand(bytes: &[u8], start: usize) -> Option<(u8, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (s end : ℕ) → result ≡ Some (s, end) → (s ≤ 3) × (end ≤ length bytes.now) }
+    ensures sound { (s end : ℕ) → result ≡ Some (s, end) → specs.Inner bytes.now start end s }
+    ensures complete { (s end : ℕ) → specs.Inner bytes.now start end s → result ≡ Some (s, end) }
+{
+    let at = scanner::trivia(bytes, start);
+    let end = values::decimal(bytes, at)?;
+    Some((sign(bytes, at, end), end))
+}
+
+fn wrapped(bytes: &[u8], start: usize, end: usize, wrapper: &[u8]) -> Option<u8>
+    requires { start ≤ length bytes.now }
+    ensures { (s : ℕ) → result ≡ Some s → s ≤ 3 }
+    ensures sound { (s : ℕ) → result ≡ Some s → specs.Wrapped bytes.now start end wrapper.now s }
+    ensures complete { (s : ℕ) → specs.Wrapped bytes.now start end wrapper.now s → result ≡ Some s }
+{
+    let h = name(bytes, start, wrapper)?;
+    let inner = mark(bytes, h, b'(')?;
+    let (at, stop) = operand(bytes, inner)?;
+    let close = mark(bytes, stop, b')')?;
+    if close != end { return None; }
+    Some(at)
+}
+
+fn decide(bytes: &[u8], start: usize, end: usize) -> u8
+    ensures { specs.Class bytes.now start end result }
+    ensures bound { result ≤ 6 }
+{
+    if start >= end || end > bytes.len() { return 0; }
+    if let Some(n) = bare(bytes, start, end) { return n; }
+    if let Some(n) = wrapped(bytes, start, end, b"IFCPOSITIVERATIOMEASURE") { return n + 3; }
+    0
+}
+
+pub fn classify(bytes: &[u8], start: usize, end: usize) -> u8
+    ensures sound { specs.Class bytes.now start end result }
+    ensures complete { (code : ℕ) → specs.Class bytes.now start end code → result ≡ code }
+    ensures bound { result ≤ 6 }
+{
+    decide(bytes, start, end)
+}

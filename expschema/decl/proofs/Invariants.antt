@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, ◌-◌, length, ◌+◌
+from Rattle.expdecl.crate.given use position-given, add-given, rename-given, restrict-given, derive-given, parse-given
+use Rattle.expdecl.specs as S
+
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-e = λ p. (p.i + length p.e-iterator ≡ length p.es.now)
+       × (S.position p.e-iterator p.key.now p.i ≡ S.position p.es.now p.key.now 0);
+}
+abbrev pub add {𝓁} : add-given {𝓁, _}
+add = record { loop-a = λ p. S.fresh p.a-iterator p.e.0 ≡ S.fresh p.db.1 p.e.0; }
+abbrev pub rename {𝓁} : rename-given {𝓁, _}
+rename = record { loop-pair = λ p. S.rename p.pair-iterator p.key ≡ S.rename p.scales.now p.key; }
+abbrev pub restrict {𝓁} : restrict-given {𝓁, _}
+restrict = record { loop-r = λ p. S.compatible p.r-iterator p.field p.sign ≡ S.compatible p.body.2 p.field p.sign; }
+abbrev pub derive {𝓁} : derive-given {𝓁, _}
+derive = record { loop-old = λ p. S.novel p.old-iterator p.pair ≡ S.novel p.body.1 p.pair; }
+abbrev pub parse {𝓁} : parse-given {𝓁, _}
+parse = record { loop-s = λ p. S.run p.state p.s-iterator ≡ S.parse p.lines.now; }

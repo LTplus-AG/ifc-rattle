@@ -1,0 +1,58 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌≡◌, ◌<◌, ◌+◌, refl
+from Prim.Native.Nat use suc, zero
+from Rattle.ids.specs use Unique
+from Rattle.core.specs.Sequences.Slice use HasAt
+from std.List use Perm, Mem, Nodup, Nodup-cons, eq-or-mem_of_mem-cons, mem-cons_self, not-mem-nil
+from std.List.Pairwise use nil
+from std.HLevel use ⊥_prop
+use std.List.Perm
+use std.Logic.Or
+use Rattle.aggregate.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+tail : {x : ℕ} {xs : List ℕ} → Unique (x ∷ xs) → Unique xs
+tail {x} {xs} inc i a b lt left right =
+    let r : HasAt (x ∷ xs) (suc (i + 1)) b = right in
+    inc (suc i) a b omega left (grind r)
+
+-- With strict neighbours, a smaller head cannot recur anywhere in the tail.
+below : (x y : ℕ) (ys : List ℕ) → x < y → Unique (y ∷ ys) → ¬ Mem x (y ∷ ys)
+below x y [] lt inc m = Or.elim ⊥_prop (eq-or-mem_of_mem-cons m) (λ eq. omega) not-mem-nil
+below x y (z ∷ zs) lt inc m =
+    let yz = inc 0 y z omega refl refl in
+    Or.elim ⊥_prop (eq-or-mem_of_mem-cons m) (λ eq. omega) (below x z zs omega (tail {x = y} {xs = z ∷ zs} inc))
+
+distinct : (xs : List ℕ) → Unique xs → Nodup xs
+distinct [] inc = nil
+distinct (x ∷ []) inc = Nodup-cons.1 (not-mem-nil, nil)
+distinct (x ∷ y ∷ ys) inc =
+    Nodup-cons.1 (below x y ys (inc 0 x y omega refl refl) (tail {x = x} {xs = y ∷ ys} inc), distinct (y ∷ ys) (tail {x = x} {xs = y ∷ ys} inc))
+
+-- Equal adjacent elements are themselves a counterexample to Nodup.
+clash : (xs : List ℕ) (i x : ℕ) → HasAt xs i x → HasAt xs (i + 1) x → Nodup xs → ⊥
+clash [] i x at next d = grind
+clash (a ∷ []) zero x at next d = grind
+clash (a ∷ b ∷ bs) zero x at next d =
+    let eq : a ≡ b = grind in
+    (Nodup-cons.0 d).0 (rw eq mem-cons_self)
+clash (a ∷ xs) (suc i) x at next d =
+    let r : HasAt (a ∷ xs) (suc (i + 1)) x = grind next in
+    clash xs i x at r (Nodup-cons.0 d).1
+
+pub valid-returns-clause-sound {𝓁} : needs.valid-returns-clause-sound-goal {𝓁}
+valid-returns-clause-sound p accepted =
+    let perm : Perm p.args.classes p.deref.result.now = grind p.sort_unstable.ensures.permutes in
+    let inc = p.unique.ensures.value accepted in
+    (grind, grind, λ _. Perm.nodup (Perm.symm perm) (distinct _ inc))
+
+pub valid-returns-clause-refused {𝓁} : needs.valid-returns-clause-refused-goal {𝓁}
+valid-returns-clause-refused p failed valid =
+    let perm : Perm p.args.classes p.deref.result.now = grind p.sort_unstable.ensures.permutes in
+    let dup = p.unique.ensures.duplicate (grind p.sort_unstable.ensures.sorts) failed in
+    clash _ dup.0 dup.1 dup.2 dup.3 (Perm.nodup perm (valid.2 p.if-not-unique.is))
+
+pub valid-returns-clause-complete {𝓁} : needs.valid-returns-clause-complete-goal {𝓁}
+valid-returns-clause-complete p valid = grind (valid-returns-clause-refused p)

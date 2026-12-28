@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ℕ, Some, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.scanner.specs use At
+from Rattle.magnitude.specs use Span, Mantissa, PositiveDigit
+from Rattle.magnitude.crate.given use component-given, any-given
+
+abbrev pub component {𝓁} : component-given {𝓁, _}
+component = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × Mantissa p.bytes.now p.start p.i
+      × ((k b : ℕ) → p.start ≤ k → k < p.i → At p.bytes.now k b → 49 ≤ b → b ≤ 57 → ⊥);
+  loop-i-measure = λ p. p.end - p.i;
+}
+
+abbrev pub any {𝓁} : any-given {𝓁, _}
+any = record {
+  loop-i = λ p. (p.i ≤ length p.coords.now)
+      × ((j : ℕ) (c : Span) → j < p.i → get_elem? p.coords.now j ≡ Some c
+          → ¬ PositiveDigit p.bytes.now c.0 c.1);
+  loop-i-measure = λ p. length p.coords - p.i;
+}

@@ -1,0 +1,599 @@
+from RattleGenerated.Prelude use
+    ℕ, Bool, true, false, eqb, ltb, leb, cond, ◌||◌, ◌&&◌,
+    List, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌,
+    Option, inl, inr, Some, None, length, refl
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use subst
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.explex.specs use lex
+pub from Rattle.expdecl.specs use Schema, Entity, parse
+pub from Rattle.expflat.specs use Table
+use Rattle.expflat.specs as F
+pub from Rattle.expheader.specs use SchemaMatches
+pub from Rattle.wherevm.specs use
+    Instr, Rule, Node, is_bin, tri_not, tri_and, tri_or, tri_xor, tri_bin,
+    valid_class, ValidClassList, ValidDimTable, ValidParents, ValidLeaf, ValidLeafW1, ValidLeafW2, ValidLeafW3,
+    Leaf, WellFormed, ValidProg, ValidRules, Eval, Report, Checked,
+    EvalExists, EvalEnumEq, EvalStrNonEmpty, EvalStrEq, EvalSign, EvalTypeOf,
+    EvalDerefExists, EvalDerefEnumEq, EvalDerefTypeOf, EvalListLen, EvalInvCount,
+    EvalSelfTypeOf, EvalInvFirstTypeOf, EvalInvFirstDerefTypeOf, EvalSlotContainsSelf, EvalRefEq,
+    EvalDecCmpConst, EvalDecCmpScaled, EvalDecLinear3,
+    EvalListQueryTypeOf, EvalDerefListQueryTypeOf, EvalInvDerefTypeOfCount, EvalInvFirstListQueryTypeOf,
+    EvalDerefDimCmp, EvalDerefDimEqSlot, EvalListQueryDimNeq, EvalSlotContainsRef,
+    EvalListLenCmpSlot, EvalDerefListLenCmp, EvalListQuerySign, EvalListElemSign,
+    EvalBlengthMod, EvalListQueryEnum, EvalSlotEnumEqDeref, EvalListQueryTypeOfDiff,
+    EvalListUniqueStr, EvalInvUniqueDefNames, EvalWrapperCheck, EvalSameTypeOfSlot,
+    EvalListUniformTypeOf, EvalListSubsetDerefList, EvalBSplineParamCheck, EvalNestedListCheck,
+    EvalConsecutiveSegments, EvalEdgeListChain, EvalPixelCheck, EvalListDerefListLenUniform,
+    EvalListAllInRange, EvalCorrectDimensions, EvalCorrectUnitAssignment, EvalSlotRefEqDeref,
+    EvalPairRefEq, EvalSelfDimCmp, EvalWrappedSign, EvalMinorNeq,
+    EvalBasisSurface,
+    BasisCfg, LitBasisCfg, SubTargets, SubVerdict
+from Rattle.wherevm.specs.WellFormed use wf_leaf, wf_not, wf_bin, wf_sub, wf_if
+from Rattle.wherevm.specs.Eval use e_leaf, e_not, e_bin, e_sub_none, e_sub_some, e_if
+
+pub mod Syntax
+pub mod Wire
+pub mod Meaning
+pub from Rattle.expwhere.specs.Syntax use *
+pub from Rattle.expwhere.specs.Wire use *
+pub from Rattle.expwhere.specs.Meaning use *
+
+-- Schema read via verified explex + expdecl.
+abbrev pub read : Word → Option Schema
+read exp = elim (lex exp) [ Some lines ↦ parse lines | None ↦ None ]
+
+-- Validated lowering of one AST leaf node to a single wherevm instruction.
+abbrev pub lower_leaf_instr : AstNode → Instr
+lower_leaf_instr nd = (nd.0 - 100, nd.1, nd.2, nd.3, nd.4, nd.5)
+
+-- Direct semantic evaluation of an AST leaf node (independent of VM bytecode encoding).
+-- Tags 140 to 162, in three parts as in wherevm.
+abbrev pub AstLeafEvalW3 : List ℕ → List Node → List ℕ → Node → AstNode → ℕ → Type 0
+AstLeafEvalW3 bs ns ps row nd v =
+    ((nd.0 ≡ 158) × EvalPairRefEq bs ns row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 159) × (nd.1 ≤ 5) × EvalSelfDimCmp bs ns ps row nd.1 nd.2 nd.5 v)
+    ⊎ ((nd.0 ≡ 160) × (nd.2 ≤ 5) × EvalWrappedSign bs row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 161) × (nd.4 ≤ 8) × EvalMinorNeq bs ns row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 162) × (cfg : BasisCfg) × LitBasisCfg (lower_leaf_instr nd) cfg × EvalBasisSurface bs ns ps row cfg v)
+
+abbrev pub AstLeafEvalW2 : List ℕ → List Node → List ℕ → Node → AstNode → ℕ → Type 0
+AstLeafEvalW2 bs ns ps row nd v =
+    ((nd.0 ≡ 146) × EvalBSplineParamCheck bs row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 147) × (nd.3 ≤ 1) × EvalNestedListCheck bs row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 148) × EvalConsecutiveSegments bs row nd.1 v)
+    ⊎ ((nd.0 ≡ 149) × EvalEdgeListChain bs ns ps row nd.1 nd.2 nd.3 nd.5 v)
+    ⊎ ((nd.0 ≡ 150) × (nd.4 ≤ 1) × EvalPixelCheck bs row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 151) × EvalListDerefListLenUniform bs ns row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 152) × EvalListAllInRange bs row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 153) × EvalCorrectDimensions bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 154) × EvalCorrectUnitAssignment bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 155) × EvalSlotRefEqDeref bs ns row nd.1 nd.2 nd.3 v)
+    ⊎ AstLeafEvalW3 bs ns ps row nd v
+
+abbrev pub AstLeafEvalW1 : List ℕ → List Node → List ℕ → Node → AstNode → ℕ → Type 0
+AstLeafEvalW1 bs ns ps row nd v =
+    ((nd.0 ≡ 140) × EvalListUniqueStr bs ns ps row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 141) × EvalInvUniqueDefNames bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 142) × (nd.2 ≤ 1) × EvalWrapperCheck bs row nd.1 nd.2 nd.5 v)
+    ⊎ ((nd.0 ≡ 143) × EvalSameTypeOfSlot bs ns row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 144) × (nd.2 ≤ 1) × EvalListUniformTypeOf bs ns row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 145) × EvalListSubsetDerefList bs ns row nd.1 nd.2 nd.3 v)
+    ⊎ AstLeafEvalW2 bs ns ps row nd v
+
+abbrev pub AstLeafEval : List ℕ → List Node → List ℕ → Node → AstNode → ℕ → Type 0
+AstLeafEval bs ns ps row nd v =
+    ((nd.0 ≡ 100) × (nd.1 ≤ 2) × (v ≡ nd.1))
+    ⊎ ((nd.0 ≡ 105) × EvalExists bs row nd.1 v)
+    ⊎ ((nd.0 ≡ 106) × EvalEnumEq bs row nd.1 nd.5 v)
+    ⊎ ((nd.0 ≡ 107) × EvalStrNonEmpty bs row nd.1 v)
+    ⊎ ((nd.0 ≡ 108) × EvalStrEq bs row nd.1 nd.5 v)
+    ⊎ ((nd.0 ≡ 109) × (nd.2 ≤ 5) × EvalSign bs row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 110) × EvalTypeOf bs ns ps row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 111) × EvalDerefExists bs ns row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 112) × EvalDerefEnumEq bs ns row nd.1 nd.2 nd.5 v)
+    ⊎ ((nd.0 ≡ 113) × EvalDerefTypeOf bs ns ps row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 114) × (nd.2 ≤ 5) × EvalListLen bs row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 115) × (nd.3 ≤ 11) × EvalInvCount bs ns ps row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 116) × EvalSelfTypeOf ps row nd.1 v)
+    ⊎ ((nd.0 ≡ 117) × EvalInvFirstTypeOf bs ns ps row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 118) × EvalInvFirstDerefTypeOf bs ns ps row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 119) × EvalSlotContainsSelf bs row nd.1 v)
+    ⊎ ((nd.0 ≡ 120) × EvalRefEq bs row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 121) × (nd.2 ≤ 5) × EvalDecCmpConst bs row nd.1 nd.2 nd.5 v)
+    ⊎ ((nd.0 ≡ 122) × (nd.3 ≤ 5) × (nd.4 ≤ 2) × EvalDecCmpScaled bs row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 123) × (nd.4 ≤ 17) × EvalDecLinear3 bs row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 124) × (nd.3 ≤ 11) × EvalListQueryTypeOf bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 125) × EvalDerefListQueryTypeOf bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 126) × EvalInvDerefTypeOfCount bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 127) × EvalInvFirstListQueryTypeOf bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 128) × (nd.2 ≤ 5) × EvalDerefDimCmp bs ns ps row nd.1 nd.2 nd.3 nd.5 v)
+    ⊎ ((nd.0 ≡ 129) × EvalDerefDimEqSlot bs ns ps row nd.1 nd.2 nd.5 v)
+    ⊎ ((nd.0 ≡ 130) × (nd.3 ≤ 5) × EvalListQueryDimNeq bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 131) × EvalSlotContainsRef bs row nd.1 nd.2 v)
+    ⊎ ((nd.0 ≡ 132) × (nd.3 ≤ 5) × EvalListLenCmpSlot bs row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 133) × (nd.3 ≤ 5) × EvalDerefListLenCmp bs ns row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 134) × (nd.2 ≤ 5) × (nd.3 ≤ 5) × EvalListQuerySign bs row nd.1 nd.2 nd.3 nd.4 v)
+    ⊎ ((nd.0 ≡ 135) × (nd.3 ≤ 5) × EvalListElemSign bs row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 136) × (0 < nd.2) × (nd.3 < nd.2) × EvalBlengthMod bs row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 137) × (nd.3 ≤ 5) × EvalListQueryEnum bs ns row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ ((nd.0 ≡ 138) × EvalSlotEnumEqDeref bs ns row nd.1 nd.2 nd.3 v)
+    ⊎ ((nd.0 ≡ 139) × (nd.4 ≤ 5) × EvalListQueryTypeOfDiff bs ns ps row nd.1 nd.2 nd.3 nd.4 nd.5 v)
+    ⊎ AstLeafEvalW1 bs ns ps row nd v
+
+-- Inductive 3-valued semantics of an AST expression rooted at `idx`, on the instance `row`.
+-- Tag 156 is Sub: the tree nd.3 runs on the instances that the slot nd.1 names, chosen by
+-- nd.2, and nd.4 says how their verdicts become one. Tag 157 is If: the guard nd.1 selects
+-- nd.2 when it is TRUE, and nd.3 when it is FALSE or UNKNOWN.
+pub data EvalAst (arena : List AstNode) (bs : List ℕ) (ns : List Node) (ps : List ℕ)
+    : Node → ℕ → ℕ → ℕ → Type 0 where
+  ea_leaf : {row : Node} (d idx v : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd
+      → AstLeafEval bs ns ps row nd v
+      → EvalAst arena bs ns ps row d idx v
+  ea_not : {row : Node} (d idx x : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 101 → 0 < d
+      → EvalAst arena bs ns ps row (d - 1) nd.1 x
+      → EvalAst arena bs ns ps row d idx (tri_not x)
+  ea_and : {row : Node} (d idx x y : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 102 → 0 < d
+      → EvalAst arena bs ns ps row (d - 1) nd.1 x
+      → EvalAst arena bs ns ps row (d - 1) nd.2 y
+      → EvalAst arena bs ns ps row d idx (tri_and x y)
+  ea_or : {row : Node} (d idx x y : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 103 → 0 < d
+      → EvalAst arena bs ns ps row (d - 1) nd.1 x
+      → EvalAst arena bs ns ps row (d - 1) nd.2 y
+      → EvalAst arena bs ns ps row d idx (tri_or x y)
+  ea_xor : {row : Node} (d idx x y : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 104 → 0 < d
+      → EvalAst arena bs ns ps row (d - 1) nd.1 x
+      → EvalAst arena bs ns ps row (d - 1) nd.2 y
+      → EvalAst arena bs ns ps row d idx (tri_xor x y)
+  ea_sub_none : {row : Node} (d idx : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 156 → 0 < d
+      → SubTargets bs ns row nd.1 nd.2 None
+      → EvalAst arena bs ns ps row d idx 2
+  ea_sub_some : {row : Node} (d idx v : ℕ) (nd : AstNode) (ks vs : List ℕ)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 156 → 0 < d
+      → SubTargets bs ns row nd.1 nd.2 (Some ks) → length vs ≡ length ks
+      → ((m k w : ℕ) (t : Node) → get_elem? ks m ≡ Some k → get_elem? ns k ≡ Some t → get_elem? vs m ≡ Some w
+         → EvalAst arena bs ns ps t (d - 1) nd.3 w)
+      → SubVerdict nd.4 vs v
+      → EvalAst arena bs ns ps row d idx v
+  ea_if : {row : Node} (d idx x v : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 157 → 0 < d
+      → EvalAst arena bs ns ps row (d - 1) nd.1 x
+      → EvalAst arena bs ns ps row (d - 1) (cond (eqb x 1) nd.2 nd.3) v
+      → EvalAst arena bs ns ps row d idx v
+
+abbrev pub is_ast_leaf_tag : ℕ → Bool
+is_ast_leaf_tag t = eqb t 100 || (leb 105 t && leb t 155) || (leb 158 t && leb t 162)
+
+-- Inductive AST-to-prefix-bytecode lowering relation.
+pub data LowerAst (plen : ℕ) (arena : List AstNode) : ℕ → ℕ → List Instr → Type 0 where
+  la_leaf : (d idx : ℕ) (nd : AstNode)
+      → get_elem? arena idx ≡ Some nd
+      → is_ast_leaf_tag nd.0 ≡ true
+      → ValidLeaf plen (lower_leaf_instr nd)
+      → LowerAst plen arena d idx [ lower_leaf_instr nd ]
+  la_not : (d idx : ℕ) (nd : AstNode) (sub : List Instr)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 101 → 0 < d
+      → LowerAst plen arena (d - 1) nd.1 sub
+      → LowerAst plen arena d idx ([ (1, 0, 0, 0, 0, []) ] ++ sub)
+  -- AND is opcode 2, OR 3 and XOR 4.
+  la_binary : (d idx : ℕ) (nd : AstNode) (lp rp : List Instr)
+      → get_elem? arena idx ≡ Some nd → 102 ≤ nd.0 → nd.0 ≤ 104 → 0 < d
+      → LowerAst plen arena (d - 1) nd.1 lp
+      → LowerAst plen arena (d - 1) nd.2 rp
+      → LowerAst plen arena d idx ([ (nd.0 - 100, 0, 0, 0, 0, []) ] ++ lp ++ rp)
+  -- The operand c is the length of the body.
+  la_sub : (d idx : ℕ) (nd : AstNode) (sub : List Instr)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 156 → 0 < d → nd.2 ≤ 3 → nd.4 % 8 ≤ 6
+      → LowerAst plen arena (d - 1) nd.3 sub
+      → LowerAst plen arena d idx ([ (56, nd.1, nd.2, length sub, nd.4, []) ] ++ sub)
+  -- The operands a and b are the lengths of the two branches.
+  la_if : (d idx : ℕ) (nd : AstNode) (gp tp ep : List Instr)
+      → get_elem? arena idx ≡ Some nd → nd.0 ≡ 157 → 0 < d
+      → LowerAst plen arena (d - 1) nd.1 gp
+      → LowerAst plen arena (d - 1) nd.2 tp
+      → LowerAst plen arena (d - 1) nd.3 ep
+      → LowerAst plen arena d idx ([ (57, length tp, length ep, 0, 0, []) ] ++ gp ++ tp ++ ep)
+
+-- List helper lemmas for HasAt inside concatenated prefix programs.
+len_append : {A : Type 0} (xs ys : List A) → length (xs ++ ys) ≡ length xs + length ys
+len_append [] ys = omega
+len_append (_ ∷ xs) ys = let h = len_append xs ys in omega
+
+elem_append_at : {A : Type 0} (pre : List A) (x : A) (post : List A)
+    → get_elem? (pre ++ (x ∷ post)) (length pre) ≡ Some x
+elem_append_at [] x post = refl
+elem_append_at (_ ∷ pre) x post = elem_append_at pre x post
+
+has_at_middle : {A : Type 0} (pre : List A) (x : A) (post : List A)
+    → HasAt (pre ++ (x ∷ post)) (length pre) x
+has_at_middle pre x post = elem_append_at pre x post
+
+-- Leaf tag properties.
+leaf_not_one : {t : ℕ} → is_ast_leaf_tag t ≡ true → ¬ (t - 100 ≡ 1)
+leaf_not_one h eq = absurd (grind (h, eq))
+
+leaf_not_bin : {t : ℕ} → is_ast_leaf_tag t ≡ true → is_bin (t - 100) ≡ false
+leaf_not_bin h = grind h
+
+binary_is_bin : {t : ℕ} → 102 ≤ t → t ≤ 104 → is_bin (t - 100) ≡ true
+binary_is_bin lo hi = grind (lo, hi)
+
+-- Semantic correspondence between AstLeafEval and wherevm::specs.Leaf.
+pub leaf_eval_sound : {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node} {nd : AstNode} {v : ℕ}
+    → AstLeafEval bs ns ps row nd v → Leaf bs ns ps row (lower_leaf_instr nd) v
+leaf_eval_sound {nd = nd} h = grind h
+
+-- Only a leaf tag satisfies AstLeafEval.
+leaf_tagged : {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node} {nd : AstNode} {v : ℕ}
+    → AstLeafEval bs ns ps row nd v → is_ast_leaf_tag nd.0 ≡ true
+leaf_tagged h = grind h
+
+-- ============================================================================
+-- Theorem 1: Compiler-output well-formedness (LowerAst -> wherevm.WellFormed)
+-- ============================================================================
+pub lower_well_formed : {plen : ℕ} {arena : List AstNode} {d idx : ℕ} {prog : List Instr}
+    → LowerAst plen arena d idx prog
+    → (pre post : List Instr)
+    → WellFormed plen (pre ++ prog ++ post) d (length pre) (length pre + length prog)
+lower_well_formed {plen = plen} (la_leaf d idx nd at leaf_ok vl) pre post =
+    let ins = lower_leaf_instr nd in
+    let h_at : HasAt (pre ++ (ins ∷ post)) (length pre) ins = has_at_middle pre ins post in
+    let wf : WellFormed plen (pre ++ (ins ∷ post)) d (length pre) (length pre + 1) =
+          wf_leaf d (length pre) ins h_at (leaf_not_one {t = nd.0} leaf_ok) (leaf_not_bin {t = nd.0} leaf_ok) vl in
+    grind (wf, append_assoc pre [ ins ] post)
+lower_well_formed {plen = plen} (la_not d idx nd sub at tag_eq pos_d sub_l) pre post =
+    let op : Instr = (1, 0, 0, 0, 0, []) in
+    let prog : List Instr = pre ++ ([ op ] ++ sub) ++ post in
+    let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (sub ++ post), append_assoc) in
+    let ih = lower_well_formed sub_l (pre ++ [ op ]) post in
+    let l1 = len_append pre [ op ] in
+    let l2 = len_append [ op ] sub in
+    let wf : WellFormed plen prog d (length pre) (length (pre ++ [ op ]) + length sub) =
+          wf_not d (length pre) (length (pre ++ [ op ]) + length sub) op h_at refl pos_d (grind (ih, l1, append_assoc)) in
+    grind (wf, l1, l2, append_assoc)
+lower_well_formed {plen = plen} (la_binary d idx nd lp rp at lo hi pos_d l_l r_l) pre post =
+    let op : Instr = (nd.0 - 100, 0, 0, 0, 0, []) in
+    let prog : List Instr = pre ++ ([ op ] ++ lp ++ rp) ++ post in
+    let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (lp ++ rp ++ post), append_assoc) in
+    let pre1 = pre ++ [ op ] in
+    let pre2 = pre1 ++ lp in
+    let ihl = lower_well_formed l_l pre1 (rp ++ post) in
+    let ihr = lower_well_formed r_l pre2 post in
+    let l1 = len_append pre [ op ] in
+    let l2 = len_append pre1 lp in
+    let l3 = len_append lp rp in
+    let l4 = len_append [ op ] (lp ++ rp) in
+    let wf : WellFormed plen prog d (length pre) (length pre2 + length rp) =
+          wf_bin d (length pre) (length pre1 + length lp) (length pre2 + length rp) op
+              h_at (binary_is_bin {t = nd.0} lo hi) pos_d
+              (grind (ihl, l1, append_assoc))
+              (grind (ihr, l1, l2, append_assoc)) in
+    grind (wf, l1, l2, l3, l4, append_assoc)
+lower_well_formed {plen = plen} (la_sub d idx nd sub at tag_eq pos_d sel agg sub_l) pre post =
+    let op : Instr = (56, nd.1, nd.2, length sub, nd.4, []) in
+    let prog : List Instr = pre ++ ([ op ] ++ sub) ++ post in
+    let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (sub ++ post), append_assoc) in
+    let ih = lower_well_formed sub_l (pre ++ [ op ]) post in
+    let l1 = len_append pre [ op ] in
+    let l2 = len_append [ op ] sub in
+    let wf : WellFormed plen prog d (length pre) (length pre + 1 + length sub) =
+          wf_sub d (length pre) op h_at refl pos_d sel agg (grind (ih, l1, append_assoc)) in
+    grind (wf, l1, l2, append_assoc)
+lower_well_formed {plen = plen} (la_if d idx nd gp tp ep at tag_eq pos_d g_l t_l e_l) pre post =
+    let op : Instr = (57, length tp, length ep, 0, 0, []) in
+    let prog : List Instr = pre ++ ([ op ] ++ gp ++ tp ++ ep) ++ post in
+    let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (gp ++ tp ++ ep ++ post), append_assoc) in
+    let pre1 = pre ++ [ op ] in
+    let pre2 = pre1 ++ gp in
+    let pre3 = pre2 ++ tp in
+    let ihg = lower_well_formed g_l pre1 (tp ++ ep ++ post) in
+    let iht = lower_well_formed t_l pre2 (ep ++ post) in
+    let ihe = lower_well_formed e_l pre3 post in
+    let l1 = len_append pre [ op ] in
+    let l2 = len_append pre1 gp in
+    let l3 = len_append pre2 tp in
+    let l4 = len_append [ op ] (gp ++ tp ++ ep) in
+    let l5 = len_append gp (tp ++ ep) in
+    let l6 = len_append tp ep in
+    let wf : WellFormed plen prog d (length pre) (length pre2 + length tp + length ep) =
+          wf_if d (length pre) (length pre2) op h_at refl pos_d
+              (grind (ihg, l1, l2, append_assoc))
+              (grind (iht, l1, l2, append_assoc))
+              (grind (ihe, l1, l2, l3, append_assoc)) in
+    grind (wf, l1, l2, l3, l4, l5, l6, append_assoc)
+
+pub lower_valid_prog : {plen idx : ℕ} {arena : List AstNode} {prog : List Instr}
+    → LowerAst plen arena 128 idx prog → ValidProg plen prog
+lower_valid_prog {prog = prog} h =
+    let wf = lower_well_formed h [] [] in
+    grind (wf, append-nil prog)
+
+-- ============================================================================
+-- Theorem 2: AST-to-bytecode semantic soundness (LowerAst + EvalAst -> wherevm.Eval)
+-- ============================================================================
+
+-- What a derivation says about the node at its root, by the tag of that node.
+abbrev Rows : List AstNode → List ℕ → List Node → List ℕ → ℕ → ℕ → List ℕ → List ℕ → Type 0
+Rows arena bs ns ps d idx ks vs =
+    (m k w : ℕ) (t : Node) → get_elem? ks m ≡ Some k → get_elem? ns k ≡ Some t → get_elem? vs m ≡ Some w
+    → EvalAst arena bs ns ps t d idx w
+
+abbrev Shape : List AstNode → List ℕ → List Node → List ℕ → Node → ℕ → AstNode → ℕ → Type 0
+Shape arena bs ns ps row d nd v =
+    ((is_ast_leaf_tag nd.0 ≡ true) × AstLeafEval bs ns ps row nd v)
+    ⊎ ((nd.0 ≡ 101) × (x : ℕ) × EvalAst arena bs ns ps row (d - 1) nd.1 x × (v ≡ tri_not x))
+    ⊎ ((102 ≤ nd.0) × (nd.0 ≤ 104) × (x y : ℕ) × EvalAst arena bs ns ps row (d - 1) nd.1 x
+        × EvalAst arena bs ns ps row (d - 1) nd.2 y × (v ≡ tri_bin (nd.0 - 100) x y))
+    ⊎ ((nd.0 ≡ 156) × SubTargets bs ns row nd.1 nd.2 None × (v ≡ 2))
+    ⊎ ((nd.0 ≡ 156) × (ks vs : List ℕ) × SubTargets bs ns row nd.1 nd.2 (Some ks) × (length vs ≡ length ks)
+        × Rows arena bs ns ps (d - 1) nd.3 ks vs × SubVerdict nd.4 vs v)
+    ⊎ ((nd.0 ≡ 157) × (x : ℕ) × EvalAst arena bs ns ps row (d - 1) nd.1 x
+        × EvalAst arena bs ns ps row (d - 1) (cond (eqb x 1) nd.2 nd.3) v)
+
+same_node : {arena : List AstNode} {idx : ℕ} {a b : AstNode} → get_elem? arena idx ≡ Some a → get_elem? arena idx ≡ Some b → b ≡ a
+same_node h k = grind only (h, k)
+
+shape : {arena : List AstNode} {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node} {d idx v : ℕ} {nd : AstNode}
+    → get_elem? arena idx ≡ Some nd → EvalAst arena bs ns ps row d idx v → Shape arena bs ns ps row d nd v
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_leaf _ _ _ n at' ev) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m v) (same_node {arena = arena} {idx = idx} at at')
+      (inl (leaf_tagged {bs = bs} {ns = ns} {ps = ps} {row = row} {nd = n} {v = v} ev, ev))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_not _ _ x n at' tag _ ev) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m (tri_not x)) (same_node {arena = arena} {idx = idx} at at') (inr (inl (tag, x, ev, refl)))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_and _ _ x y n at' tag _ l r) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m (tri_and x y)) (same_node {arena = arena} {idx = idx} at at')
+      (inr (inr (inl (omega, omega, x, y, l, r, rw tag refl))))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_or _ _ x y n at' tag _ l r) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m (tri_or x y)) (same_node {arena = arena} {idx = idx} at at')
+      (inr (inr (inl (omega, omega, x, y, l, r, rw tag refl))))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_xor _ _ x y n at' tag _ l r) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m (tri_xor x y)) (same_node {arena = arena} {idx = idx} at at')
+      (inr (inr (inl (omega, omega, x, y, l, r, rw tag refl))))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_sub_none _ _ n at' tag _ none) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m 2) (same_node {arena = arena} {idx = idx} at at') (inr (inr (inr (inl (tag, none, refl)))))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_sub_some _ _ _ n ks vs at' tag _ some len rows verdict) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m v) (same_node {arena = arena} {idx = idx} at at')
+      (inr (inr (inr (inr (inl (tag, ks, vs, some, len, rows, verdict))))))
+shape {arena} {bs} {ns} {ps} {row} {d} {idx} {v} {nd} at (ea_if _ _ x _ n at' tag _ guard branch) =
+    subst (λ (m : AstNode). Shape arena bs ns ps row d m v) (same_node {arena = arena} {idx = idx} at at')
+      (inr (inr (inr (inr (inr (tag, x, guard, branch))))))
+
+-- An instruction and its body lie inside the program.
+inside : (pre : List Instr) (op : Instr) (body post : List Instr)
+    → length pre + 1 + length body ≤ length (pre ++ ([ op ] ++ body) ++ post)
+inside pre op body post =
+    omega (len_append (pre ++ ([ op ] ++ body)) post, len_append pre ([ op ] ++ body), len_append [ op ] body)
+
+pick : {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node} {prog : List Instr} {d i j k v : ℕ} (b : Bool)
+    → (b ≡ true → Eval bs ns ps row prog d i j v) → (b ≡ false → Eval bs ns ps row prog d j k v)
+    → Eval bs ns ps row prog d (cond b i j) (cond b j k) v
+pick true first second = first refl
+pick false first second = second refl
+
+pub lower_sound : {plen : ℕ} {arena : List AstNode}
+    {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node}
+    {d idx v : ℕ} {prog : List Instr}
+    → LowerAst plen arena d idx prog
+    → EvalAst arena bs ns ps row d idx v
+    → (pre post : List Instr)
+    → Eval bs ns ps row (pre ++ prog ++ post) d (length pre) (length pre + length prog) v
+lower_sound {arena = arena} {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} (la_leaf d idx nd at leaf_ok vl) ev pre post =
+    elim (shape {nd = nd} at ev) [
+      | inl leaf ↦
+          let ins = lower_leaf_instr nd in
+          let h_at : HasAt (pre ++ (ins ∷ post)) (length pre) ins = has_at_middle pre ins post in
+          let ev' : Leaf bs ns ps row ins v = leaf_eval_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {nd = nd} {v = v} leaf.1 in
+          let e : Eval bs ns ps row (pre ++ (ins ∷ post)) d (length pre) (length pre + 1) v =
+                e_leaf d (length pre) v ins h_at (leaf_not_one {t = nd.0} leaf_ok) (leaf_not_bin {t = nd.0} leaf_ok) ev' in
+          grind (e, append_assoc pre [ ins ] post)
+      | inr (inl w) ↦ absurd (grind only (leaf_ok, w.0))
+      | inr (inr (inl w)) ↦ absurd (grind (leaf_ok, w.0, w.1))
+      | inr (inr (inr (inl w))) ↦ absurd (grind only (leaf_ok, w.0))
+      | inr (inr (inr (inr (inl w)))) ↦ absurd (grind only (leaf_ok, w.0))
+      | inr (inr (inr (inr (inr w)))) ↦ absurd (grind only (leaf_ok, w.0))
+      ]
+lower_sound {arena = arena} {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} (la_not d idx nd sub at tag pos_d sub_l) ev pre post =
+    elim (shape {nd = nd} at ev) [
+      | inl w ↦ absurd (grind only (tag, w.0))
+      | inr (inl w) ↦
+          let op : Instr = (1, 0, 0, 0, 0, []) in
+          let prog : List Instr = pre ++ ([ op ] ++ sub) ++ post in
+          let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (sub ++ post), append_assoc) in
+          let pre1 = pre ++ [ op ] in
+          let ih = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = w.1} sub_l w.2 pre1 post in
+          let l1 = len_append pre [ op ] in
+          let l2 = len_append [ op ] sub in
+          let e : Eval bs ns ps row prog d (length pre) (length pre1 + length sub) (tri_not w.1) =
+                e_not d (length pre) (length pre1 + length sub) w.1 op h_at refl pos_d (grind (ih, l1, append_assoc)) in
+          grind (e, w.3, l1, l2, append_assoc)
+      | inr (inr (inl w)) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inr (inl w))) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inr (inr (inl w)))) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inr (inr (inr w)))) ↦ absurd (omega (tag, w.0))
+      ]
+lower_sound {arena = arena} {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} (la_binary d idx nd lp rp at lo hi pos_d l_l r_l) ev pre post =
+    elim (shape {nd = nd} at ev) [
+      | inl w ↦ absurd (grind (lo, hi, w.0))
+      | inr (inl w) ↦ absurd (omega (lo, w.0))
+      | inr (inr (inl w)) ↦
+          let x = w.2 in let y = w.3 in
+          let op : Instr = (nd.0 - 100, 0, 0, 0, 0, []) in
+          let prog : List Instr = pre ++ ([ op ] ++ lp ++ rp) ++ post in
+          let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (lp ++ rp ++ post), append_assoc) in
+          let pre1 = pre ++ [ op ] in
+          let pre2 = pre1 ++ lp in
+          let ihl = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = x} l_l w.4 pre1 (rp ++ post) in
+          let ihr = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = y} r_l w.5 pre2 post in
+          let l1 = len_append pre [ op ] in
+          let l2 = len_append pre1 lp in
+          let l3 = len_append lp rp in
+          let l4 = len_append [ op ] (lp ++ rp) in
+          let e : Eval bs ns ps row prog d (length pre) (length pre2 + length rp) (tri_bin (nd.0 - 100) x y) =
+                e_bin d (length pre) (length pre1 + length lp) (length pre2 + length rp) x y op
+                    h_at (binary_is_bin {t = nd.0} lo hi) pos_d
+                    (grind (ihl, l1, append_assoc))
+                    (grind (ihr, l1, l2, append_assoc)) in
+          let e' : Eval bs ns ps row prog d (length pre) (length pre2 + length rp) v = rw w.6 e in
+          grind (e', l1, l2, l3, l4, append_assoc)
+      | inr (inr (inr (inl w))) ↦ absurd (omega (hi, w.0))
+      | inr (inr (inr (inr (inl w)))) ↦ absurd (omega (hi, w.0))
+      | inr (inr (inr (inr (inr w)))) ↦ absurd (omega (hi, w.0))
+      ]
+lower_sound {arena = arena} {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} (la_sub d idx nd sub at tag pos_d sel agg sub_l) ev pre post =
+    elim (shape {nd = nd} at ev) [
+      | inl w ↦ absurd (grind only (tag, w.0))
+      | inr (inl w) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inl w)) ↦ absurd (omega (tag, w.1))
+      | inr (inr (inr (inl w))) ↦
+          let op : Instr = (56, nd.1, nd.2, length sub, nd.4, []) in
+          let prog : List Instr = pre ++ ([ op ] ++ sub) ++ post in
+          let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (sub ++ post), append_assoc) in
+          let room = inside pre op sub post in
+          let l2 = len_append [ op ] sub in
+          let e : Eval bs ns ps row prog d (length pre) (length pre + 1 + length sub) 2 =
+                e_sub_none d (length pre) op h_at refl pos_d room w.1 in
+          grind (e, w.2, l2)
+      | inr (inr (inr (inr (inl w)))) ↦
+          let op : Instr = (56, nd.1, nd.2, length sub, nd.4, []) in
+          let prog : List Instr = pre ++ ([ op ] ++ sub) ++ post in
+          let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (sub ++ post), append_assoc) in
+          let room = inside pre op sub post in
+          let l1 = len_append pre [ op ] in
+          let l2 = len_append [ op ] sub in
+          let e : Eval bs ns ps row prog d (length pre) (length pre + 1 + length sub) v =
+                e_sub_some d (length pre) v op w.1 w.2 h_at refl pos_d room w.3 w.4
+                    (λ m k x t is_k is_t is_x.
+                      let ih = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = t} {v = x} sub_l (w.5 m k x t is_k is_t is_x) (pre ++ [ op ]) post in
+                      grind (ih, l1, append_assoc))
+                    w.6 in
+          grind (e, l2)
+      | inr (inr (inr (inr (inr w)))) ↦ absurd (omega (tag, w.0))
+      ]
+lower_sound {arena = arena} {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} (la_if d idx nd gp tp ep at tag pos_d g_l t_l e_l) ev pre post =
+    elim (shape {nd = nd} at ev) [
+      | inl w ↦ absurd (grind only (tag, w.0))
+      | inr (inl w) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inl w)) ↦ absurd (omega (tag, w.1))
+      | inr (inr (inr (inl w))) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inr (inr (inl w)))) ↦ absurd (omega (tag, w.0))
+      | inr (inr (inr (inr (inr w)))) ↦
+          let x = w.1 in
+          let op : Instr = (57, length tp, length ep, 0, 0, []) in
+          let body : List Instr = gp ++ tp ++ ep in
+          let prog : List Instr = pre ++ ([ op ] ++ body) ++ post in
+          let h_at : HasAt prog (length pre) op = grind (has_at_middle pre op (gp ++ tp ++ ep ++ post), append_assoc) in
+          let pre1 = pre ++ [ op ] in
+          let pre2 = pre1 ++ gp in
+          let pre3 = pre2 ++ tp in
+          let l1 = len_append pre [ op ] in
+          let l2 = len_append pre1 gp in
+          let l3 = len_append pre2 tp in
+          let l4 = len_append [ op ] body in
+          let l5 = len_append (gp ++ tp) ep in
+          let l6 = len_append gp tp in
+          let room : length pre2 + length tp + length ep ≤ length prog = omega (inside pre op body post, l1, l2, l5, l6) in
+          let guard = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = x} g_l w.2 pre1 (tp ++ ep ++ post) in
+          let guard' : Eval bs ns ps row prog (d - 1) (length pre + 1) (length pre2) x = grind (guard, l1, l2, append_assoc) in
+          let branch : (b : Bool) → eqb x 1 ≡ b → Eval bs ns ps row prog (d - 1) (cond b (length pre2) (length pre2 + length tp))
+                  (cond b (length pre2 + length tp) (length pre2 + length tp + length ep)) v = λ b is.
+                pick {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} b
+                  (λ on. let h = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} t_l (grind only (w.3, is, on)) pre2 (ep ++ post) in
+                     grind (h, append_assoc))
+                  (λ off. let h = lower_sound {bs = bs} {ns = ns} {ps = ps} {row = row} {v = v} e_l (grind only (w.3, is, off)) pre3 post in
+                     grind (h, l3, append_assoc)) in
+          let e : Eval bs ns ps row prog d (length pre) (length pre2 + length tp + length ep) v =
+                e_if d (length pre) (length pre2) x v op h_at refl pos_d room guard' (branch (eqb x 1) refl) in
+          grind (e, l1, l2, l4, l5, l6, append_assoc)
+      ]
+
+pub lower_eval_sound : {plen idx v : ℕ} {arena : List AstNode} {prog : List Instr}
+    {bs : List ℕ} {ns : List Node} {ps : List ℕ} {row : Node}
+    → LowerAst plen arena 128 idx prog
+    → EvalAst arena bs ns ps row 128 idx v
+    → Eval bs ns ps row prog 128 0 (length prog) v
+lower_eval_sound {prog = prog} lo ev =
+    let h = lower_sound lo ev [] [] in
+    grind (h, append-nil prog)
+
+-- ============================================================================
+-- Theorem 3: expflat.Compiled -> wherevm.ValidParents
+-- ============================================================================
+pub expflat_valid_parents : {db : Schema} {t : Table} {ps : List ℕ}
+    → F.Compiled db t ps → (length ps ≡ length t + 1) → ValidParents ps (length t)
+expflat_valid_parents ok aligned =
+    let v = ok.3 in
+    (omega (aligned, v.1), aligned, v.2, λ c ge1 lt. F.member v.3 c omega lt)
+
+-- ============================================================================
+-- Theorem 4: a compiled bundle accounts for every WHERE clause of the schema
+-- ============================================================================
+
+-- `prog` is the bytecode of a tree that says what the tokens say.
+abbrev pub Translated : List Entity → List ℕ → List Attr → Table → Word → Toks → List Instr → Type 0
+Translated ents ps ss t prefix ts prog =
+    (es : List Expr) × (root : ℕ) × (ast : List AstNode) × (top : ℕ)
+    × Spells ts es root × (Means ss t prefix es ast root top ⊎ Elsewhere ents ps ss t prefix es ast root top)
+    × LowerAst (length ps) ast 128 top prog
+
+-- The first `n` clauses, in order. Each has become the next rule, with its
+-- metadata, or the next skipped name. No other rule or name is there.
+pub data Split (es : List Entity) (t : Table) (ps : List ℕ) (prefix : Word) (cs : List Source)
+    : ℕ → List Rule → List RuleMeta → List Word → Type 0 where
+  s_none : Split es t ps prefix cs 0 [] [] []
+  s_rule : (n : ℕ) (rules : List Rule) (meta : List RuleMeta) (skipped : List Word) (c : Source) (prog : List Instr)
+      → Split es t ps prefix cs n rules meta skipped → get_elem? cs n ≡ Some c
+      → Translated es ps (attrs es ps 128 c.0) t prefix c.2 prog
+      → Split es t ps prefix cs (n + 1) (rules ++ [ (length rules, c.0, prog) ])
+          (meta ++ [ (length rules, c.1, c.0) ]) skipped
+  s_skip : (n : ℕ) (rules : List Rule) (meta : List RuleMeta) (skipped : List Word) (c : Source)
+      → Split es t ps prefix cs n rules meta skipped → get_elem? cs n ≡ Some c
+      → Split es t ps prefix cs (n + 1) rules meta (skipped ++ [ c.1 ])
+
+abbrev pub Flat : Schema → Table → List ℕ → Type 0
+Flat db t ps = F.Compiled db t ps × (length ps ≡ length t + 1)
+
+abbrev pub Bundled : Word → Schema → WhereBundle → Type 0
+Bundled exp db b =
+    (b.0 ≡ db.2) × Flat db b.1 b.2
+    × ((cs : List Source) × (clauses exp b.1 ≡ Some cs) × (b.6 ≡ length cs)
+        × Split db.0 b.1 b.2 (type_prefix db.2) cs (length cs) b.3 b.4 b.5)
+
+-- Which clauses are skipped is not specified. `b.5` names them.
+abbrev pub CompiledSchema : Word → WhereBundle → Type 0
+CompiledSchema exp b = (db : Schema) × (read exp ≡ Some db) × Bundled exp db b
+
+-- No clause disappears.
+pub counted : {es : List Entity} {t : Table} {ps : List ℕ} {prefix : Word} {cs : List Source} {n : ℕ}
+    {rules : List Rule} {meta : List RuleMeta} {skipped : List Word}
+    → Split es t ps prefix cs n rules meta skipped
+    → (length rules + length skipped ≡ n) × (length meta ≡ length rules)
+counted s_none = (refl, refl)
+counted (s_rule n rules meta skipped c prog prev at ok) =
+    let h = counted prev in
+    let a = len_append rules [ (length rules, c.0, prog) ] in
+    let b = len_append meta [ (length rules, c.1, c.0) ] in
+    (omega, omega)
+counted (s_skip n rules meta skipped c prev at) =
+    let h = counted prev in let a = len_append skipped [ c.1 ] in (omega, h.1)
+
+-- The skipped names, then the verdicts of the rules.
+abbrev pub Evaluated : Word → Word → Word → Type 0
+Evaluated exp ifc out =
+    (b : WhereBundle) × (text : Word) × CompiledSchema exp b × SchemaMatches b.0 ifc
+    × Report ifc b.1 b.2 b.3 text × (out ≡ coverage b ++ text)
+
+-- Why there is no report.
+abbrev pub Refused : Word → Word → Type 0
+Refused exp ifc =
+    (read exp ≡ None)
+    ⊎ ((db : Schema) × (read exp ≡ Some db) × ¬ SchemaMatches db.2 ifc)
+    ⊎ ((b : WhereBundle) → ¬ CompiledSchema exp b)
+    ⊎ ((b : WhereBundle) × CompiledSchema exp b × ((text : Word) → ¬ Report ifc b.1 b.2 b.3 text))

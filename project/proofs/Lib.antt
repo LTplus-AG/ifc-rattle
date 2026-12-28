@@ -1,0 +1,46 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.project.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleGenerated.Prelude use Some, None, inl, inr, ◌<◌, ◌≤◌, ◌⊎◌
+
+pub unique-returns-clause-sound {𝓁} : needs.unique-returns-clause-sound-goal {𝓁}
+unique-returns-clause-sound p accepted w =
+    elim p.match-first.branch [
+      | inl way ↦ p.first.ensures.absent way.in-None.is w.0 (grind) w.3.0 w.3
+      | inr way ↦
+        let i = way.in-Some.field-0 in
+        let before = p.first.ensures.earliest i way.in-Some.is in
+        let after = way.first-in-Some.ensures.absent (grind (way.is_none.ensures.value, way.value-is, accepted)) in
+        let cases : (w.0 < i) ⊎ (i ≤ w.0) = omega in
+        elim cases [
+           | inl earlier ↦ before w.0 (grind) earlier w.3
+           | inr later ↦ after w.1 (grind) w.4.0 w.4
+        ]
+    ]
+
+pub check-returns-then-is_some-clause-complete {𝓁} : needs.check-returns-then-is_some-clause-complete-goal {𝓁}
+check-returns-then-is_some-clause-complete p w =
+    grind (p.parse-rows.ensures.complete w.0 None w.1)
+
+pub check-returns-then-is_some-clause-repeated {𝓁} : needs.check-returns-then-is_some-clause-repeated-goal {𝓁}
+check-returns-then-is_some-clause-repeated p w =
+    grind (p.parse-rows.ensures.complete w.0 None w.1)
+
+pub check-returns-then-not-unique-clause-complete {𝓁} : needs.check-returns-then-not-unique-clause-complete-goal {𝓁}
+check-returns-then-not-unique-clause-complete p w =
+    absurd (w.2 (grind (p.parse-rows.ensures.complete w.0 None w.1, p.unique.ensures.refused p.if-not-unique.is)))
+
+pub check-returns-then-not-unique-clause-invalid {𝓁} : needs.check-returns-then-not-unique-clause-invalid-goal {𝓁}
+check-returns-then-not-unique-clause-invalid p w =
+    grind (p.parse-rows.ensures.complete w.0 (Some w.1) w.2)
+
+pub check-returns-clause-invalid {𝓁} : needs.check-returns-clause-invalid-goal {𝓁}
+check-returns-clause-invalid p w =
+    grind (p.parse-rows.ensures.complete w.0 (Some w.1) w.2)
+
+pub check-returns-clause-repeated {𝓁} : needs.check-returns-clause-repeated-goal {𝓁}
+check-returns-clause-repeated p w =
+    absurd (p.unique.ensures.sound p.if-not-unique.is (grind (p.parse-rows.ensures.complete w.0 None w.1)))

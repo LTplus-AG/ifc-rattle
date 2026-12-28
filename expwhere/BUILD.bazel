@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "expwhere",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//binding",
+        "//conformance",
+        "//expschema/decl:expdecl",
+        "//expschema/flat:expflat",
+        "//expschema/header:expheader",
+        "//expschema/lex:explex",
+        "//expschema/sign:expsign",
+        "//wherevm",
+        "@rattle//library/std",
+    ],
+)

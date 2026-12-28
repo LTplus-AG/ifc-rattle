@@ -1,0 +1,12 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('two-projects.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROJECTLIBRARY('0000000000000000000001',$,'L',$,$,$,$,$,$);
+#2=IFCPROJECT('0000000000000000000002',$,'A',$,$,$,$,$,$);
+#3=IFCPROJECT('0000000000000000000003',$,'B',$,$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;

@@ -1,0 +1,160 @@
+from RattleGenerated.Prelude use
+    List, Bool, true, false, cond, eqb, min, ℕ, Some, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ⊤, refl
+from native.List use get_elem?
+from Rattle.wire.specs use Field
+from Rattle.dispatch.specs use Entry, Table
+from Rattle.profile.specs use Matches
+from Rattle.refs.specs use Refs
+from Rattle.conformance.specs use Accepts
+from Rattle.sources.specs use Slice
+from Rattle.ids.specs use declared, Unique
+pub from Rattle.ids.specs use Sorted
+from std.List use Perm
+pub from Rattle.binding.specs use Row, Node, Cell, Model
+from Rattle.binding.specs use Objects
+
+-- Owner class, referring class, forward slot, lower and upper bound, SET.
+abbrev pub Rule : Type 0
+Rule = ℕ × ℕ × ℕ × ℕ × ℕ × Bool
+
+abbrev pub Schema : Type 0
+Schema = Table × List ℕ × List Rule
+
+-- The instance's class is the owner class or one of its subtypes. A table
+-- index counts from zero and a class from one.
+abbrev pub Kind : List ℕ → ℕ → ℕ → Type 0
+Kind ps index owner = Accepts ps (index + 1) [ owner ]
+
+abbrev pub Decides : Bool → Type 0 → Type 0
+Decides b P = (b ≡ true → P) × (b ≡ false → ¬ P)
+
+abbrev pub Mask : List ℕ → ℕ → List Bool → Type 0
+Mask ps owner m = (length m ≡ length ps)
+    × ((c : ℕ) (b : Bool) → get_elem? m c ≡ Some b → Decides b (Accepts ps c [ owner ]))
+
+-- Slot zero is the sentinel, even in an empty table. Every class has a finite
+-- chain of parents, and the table names them all.
+abbrev pub Rooted : List ℕ → ℕ → Type 0
+Rooted ps n = (c : ℕ) → 0 < c → c < n → Accepts ps c [ c ]
+
+abbrev pub Lineage : List ℕ → ℕ → Type 0
+Lineage ps entries = (length ps ≡ entries + 1) × (length ps ≤ 4294967295)
+    × (get_elem? ps 0 ≡ Some 0) × Rooted ps (length ps)
+
+-- The class exists and has the slot. A policy has one code per physical slot.
+abbrev pub Declares : Table → ℕ → ℕ → Type 0
+Declares table class slot = (0 < class)
+    × (e : Entry) × (get_elem? table (class - 1) ≡ Some e) × (slot < length e.1)
+
+abbrev pub Named : List Rule → Table → ℕ → Type 0
+Named rules table n = (i : ℕ) (r : Rule) → i < n → get_elem? rules i ≡ Some r →
+    (0 < r.0) × (r.0 ≤ length table) × Declares table r.1 r.2 × (r.3 ≤ r.4)
+
+-- The references in the raw bytes of one field, in order, repeats included.
+abbrev pub Slot : List ℕ → Node → ℕ → List ℕ → Type 0
+Slot bs n index ids =
+    ((length n.3 ≤ index) × (ids ≡ []))
+    ⊎ ((c : Cell) × (get_elem? n.3 index ≡ Some c) × (c.0 ≤ c.1) × (c.1 ≤ length bs)
+        × Refs (Slice bs c.0 c.1) ids)
+
+-- What one instance contributes to a rule before SET semantics apply.
+abbrev pub Cites : List ℕ → List ℕ → Rule → Node → List ℕ → Type 0
+Cites bs ps r n ids =
+    (Kind ps n.1 r.1 × Slot bs n r.2 ids) ⊎ ((¬ Kind ps n.1 r.1) × (ids ≡ []))
+
+abbrev pub Sources : List ℕ → List ℕ → Rule → List Node → List (List ℕ) → Type 0
+Sources bs ps r [] [] = ⊤
+Sources bs ps r [] (_ ∷ _) = ⊥
+Sources bs ps r (_ ∷ _) [] = ⊥
+Sources bs ps r (n ∷ ns) (ids ∷ gs) = Cites bs ps r n ids × Sources bs ps r ns gs
+
+abbrev pub Cursor : List ℕ → List ℕ → Rule → List Node → List (List ℕ) → List Node → Type 0
+Cursor bs ps r ns acc pending =
+    ((tail : List (List ℕ)) → Sources bs ps r pending tail → Sources bs ps r ns (acc ++ tail))
+  × ((all : List (List ℕ)) → Sources bs ps r ns all →
+       (tail : List (List ℕ)) × (all ≡ acc ++ tail) × Sources bs ps r pending tail)
+
+abbrev pub occ : ℕ → List ℕ → ℕ
+occ t [] = 0
+occ t (x ∷ xs) = cond (eqb x t) 1 0 + occ t xs
+
+-- A SET holds each referring instance once however often its list repeats
+-- the target. A BAG keeps every occurrence.
+abbrev pub weight : Bool → ℕ → List ℕ → ℕ
+weight set t ids = cond set (min 1 (occ t ids)) (occ t ids)
+
+abbrev pub arrivals : Bool → ℕ → List (List ℕ) → ℕ
+arrivals set t [] = 0
+arrivals set t (ids ∷ gs) = weight set t ids + arrivals set t gs
+
+-- Everything before the position is smaller and everything after is not.
+abbrev pub Lower : List ℕ → ℕ → ℕ → Type 0
+Lower ids t i = (i ≤ length ids)
+    × ((j x : ℕ) → j < i → get_elem? ids j ≡ Some x → x < t)
+    × ((j x : ℕ) → i ≤ j → get_elem? ids j ≡ Some x → t ≤ x)
+
+abbrev pub Within : Rule → ℕ → Type 0
+Within r n = (r.3 ≤ n) × (n ≤ r.4)
+
+abbrev pub bit : Bool → ℕ
+bit pass = cond pass 1 0
+
+abbrev pub Line : List ℕ → ℕ → ℕ → ℕ → Bool → List ℕ → Type 0
+Line before k id n pass after =
+    (x y z t : List ℕ) × Field (before ++ [ 73 ]) k x × Field x id y
+    × Field y n z × Field z (bit pass) t × (after ≡ t ++ [ 10 ])
+
+abbrev pub Step : List ℕ → Rule → ℕ → List (List ℕ) → List ℕ → Node → List ℕ → Type 0
+Step ps r k gs before n after =
+    ((¬ Kind ps n.1 r.0) × (after ≡ before))
+    ⊎ (Kind ps n.1 r.0 × (pass : Bool) × Decides pass (Within r (arrivals r.5 n.0 gs))
+        × Line before k n.0 (arrivals r.5 n.0 gs) pass after)
+
+-- Consume all instances once, in source order.
+pub data Lines (ps : List ℕ) (r : Rule) (k : ℕ) (gs : List (List ℕ)) (ns : List Node) (before : List ℕ)
+    : ℕ → List ℕ → Type 0 where
+  begin : Lines ps r k gs ns before 0 before
+  add : (i : ℕ) (n : Node) (a b : List ℕ) → Lines ps r k gs ns before i a
+      → get_elem? ns i ≡ Some n → Step ps r k gs a n b → Lines ps r k gs ns before (i + 1) b
+
+abbrev pub Block : List ℕ → List ℕ → List Node → Rule → ℕ → List ℕ → List ℕ → Type 0
+Block bs ps ns r k before after = (gs : List (List ℕ)) × Sources bs ps r ns gs
+    × Lines ps r k gs ns before (length ns) after
+
+pub data Blocks (bs ps : List ℕ) (rules : List Rule) (ns : List Node) : ℕ → List ℕ → Type 0 where
+  start : Blocks bs ps rules ns 0 []
+  next : (k : ℕ) (r : Rule) (a b : List ℕ) → Blocks bs ps rules ns k a
+      → get_elem? rules k ≡ Some r → Block bs ps ns r k a b → Blocks bs ps rules ns (k + 1) b
+
+abbrev pub Report : List ℕ → Schema → List ℕ → Type 0
+Report bs s text = Lineage s.1 (length s.0) × Named s.2 s.0 (length s.2)
+    × (rs : List Row) × (ns : List Node) × Model bs s.0 rs ns
+    × Blocks bs s.1 s.2 ns (length s.2) text
+
+abbrev pub Checked : List ℕ → Bool → Schema → List ℕ → Type 0
+Checked bs x3 s text = Matches bs x3 × Report bs s text
+
+abbrev pub Selected : List ℕ → ℕ → Schema → Schema → List ℕ → Type 0
+Selected bs mode four three text =
+    ((mode ≡ 52) × Checked bs false four text)
+    ⊎ ((mode ≡ 51) × Checked bs true three text)
+
+-- Each group belongs to one instance and no two instances share an ID.
+-- So a sum of SET weights is the number of distinct referring instances.
+abbrev pub owners : List Node → List ℕ
+owners [] = []
+owners (n ∷ ns) = n.0 ∷ owners ns
+
+same_ids : {bs : List ℕ} {table : Table} {rs : List Row} {ns : List Node}
+    → Objects bs table rs ns → declared rs ≡ owners ns
+same_ids {rs = []} {ns = []} ok = refl
+same_ids {rs = []} {ns = _ ∷ _} bad = absurd bad
+same_ids {rs = _ ∷ _} {ns = []} bad = absurd bad
+same_ids {bs = bs} {table = table} {rs = r ∷ rs} {ns = n ∷ ns} ok =
+    grind (ok.0.3, same_ids {bs = bs} {table = table} {rs = rs} {ns = ns} ok.1)
+
+pub unique_owners : {bs text : List ℕ} {s : Schema} → (p : Report bs s text)
+    → (ids : List ℕ) × Perm (owners p.3) ids × Sorted ids × Unique ids
+unique_owners {bs = bs} {s = s} p =
+    let eq = same_ids {bs = bs} {table = s.0} {rs = p.2} {ns = p.3} p.4.2 in
+    (p.4.1.0, grind (eq, p.4.1.1.0), p.4.1.1.1, p.4.1.2)

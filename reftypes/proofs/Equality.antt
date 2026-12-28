@@ -1,0 +1,117 @@
+-- One step of the token equality, read and built at a fuel that is not a literal.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌,
+    inl, inr, refl, ⊤, Some, drop, take
+from Rattle.scanner.specs use Digits
+from Rattle.scanner.specs.Numbers use digits_same
+from Rattle.fields.specs use Fields, Spans
+from Rattle.reftypes.specs use Same, SameNumber, SameReference, SameGroup, Folding, Folded, Stem, Pairs, Instance,
+    Parted, Apart, Every, Differs, Sorting, region
+from std.List use append_assoc
+from std.Path use subst, sym, ap, ◌∙◌
+
+pub same_exact : {a b : List ℕ} (fuel : ℕ) → a ≡ b → Same a b fuel
+unfolding Same
+same_exact zero eq = eq
+same_exact (suc n) eq = inl eq
+
+pub same_none : {a b : List ℕ} (fuel : ℕ) → fuel ≡ 0 → Same a b fuel → a ≡ b
+unfolding Same
+same_none zero _ same = same
+same_none (suc n) bad same = absurd (omega bad)
+
+pub same_step : {a b : List ℕ} (fuel : ℕ) → ¬ (fuel ≡ 0)
+    → (Folding a × Folded a b) ⊎ SameNumber a b ⊎ SameReference a b ⊎ SameGroup (λ x y. Same x y (fuel - 1)) a b
+    → Same a b fuel
+unfolding Same
+same_step zero pos step = absurd (pos refl)
+same_step {a} {b} (suc n) pos step =
+    let less : suc n - 1 ≡ n = omega in
+    inr (subst (λ m. (Folding a × Folded a b) ⊎ SameNumber a b ⊎ SameReference a b
+      ⊎ SameGroup (λ x y. Same x y m) a b) less step)
+
+pub group_only : {a b : List ℕ} (fuel : ℕ) → ¬ (fuel ≡ 0) → ¬ (a ≡ b) → ¬ (Folding a × Folded a b)
+    → ¬ SameNumber a b → ¬ SameReference a b → Same a b fuel → SameGroup (λ x y. Same x y (fuel - 1)) a b
+unfolding Same
+group_only zero pos _ _ _ _ same = absurd (pos refl)
+group_only (suc n) pos ne nf nn nr (inl eq) = absurd (ne eq)
+group_only (suc n) pos ne nf nn nr (inr (inl fold)) = absurd (nf fold)
+group_only (suc n) pos ne nf nn nr (inr (inr (inl num))) = absurd (nn num)
+group_only (suc n) pos ne nf nn nr (inr (inr (inr (inl ref)))) = absurd (nr ref)
+group_only {a} {b} (suc n) pos ne nf nn nr (inr (inr (inr (inr group)))) =
+    let less : suc n - 1 ≡ n = omega in
+    subst (λ m. SameGroup (λ x y. Same x y m) a b) (sym less) group
+
+pub group_at : (R : List ℕ → List ℕ → Type 0) {a b : List ℕ} (h k : ℕ) → SameGroup R a b
+    → ((n : ℕ) → Stem a n → n ≡ h) → ((n : ℕ) → Stem b n → n ≡ k)
+    → Folded (take h a) (take k b) × ((xs ys : Spans) × Fields (drop h a) xs × Fields (drop k b) ys
+        × Pairs R (drop h a) (drop k b) xs ys)
+group_at R {a} {b} h k group one two =
+    subst (λ n. Folded (take n a) (take k b) × ((xs ys : Spans) × Fields (drop n a) xs × Fields (drop k b) ys
+        × Pairs R (drop n a) (drop k b) xs ys)) (one group.0 group.4)
+      (subst (λ n. Folded (take group.0 a) (take n b) × ((xs ys : Spans) × Fields (drop group.0 a) xs × Fields (drop n b) ys
+        × Pairs R (drop group.0 a) (drop n b) xs ys)) (two group.1 group.5)
+        (group.6, (group.2, group.3, group.7, group.8, group.9)))
+
+pub instance_unique : {bs : List ℕ} {i j : ℕ} → Instance bs i → Instance bs j → i ≡ j
+instance_unique one two = digits_same one.3 two.3 refl
+
+-- ---- Partition of a list of tokens
+
+pub parted_unique : (bs : List ℕ) (spans : Spans) {ids jds : List ℕ} {rest tail : Spans}
+    → Parted bs spans ids rest → Parted bs spans jds tail → (ids ≡ jds) × (rest ≡ tail)
+parted_unique bs [] one two = (one.0 ∙ sym two.0, one.1 ∙ sym two.1)
+parted_unique bs (s ∷ ss) (inl one) (inl two) =
+    let id = instance_unique one.2 two.2 in
+    let more = parted_unique bs ss one.4 two.4 in
+    (one.3 ∙ (λ i. id i ∷ more.0 i) ∙ sym two.3, more.1)
+parted_unique bs (s ∷ ss) (inl one) (inr two) = absurd (two.1 one.0 one.2)
+parted_unique bs (s ∷ ss) (inr one) (inl two) = absurd (one.1 two.0 two.2)
+parted_unique bs (s ∷ ss) (inr one) (inr two) =
+    let more = parted_unique bs ss one.3 two.3 in
+    (more.0, one.2 ∙ (λ i. s ∷ more.1 i) ∙ sym two.2)
+
+pub apart_snoc : (bs : List ℕ) (ts : Spans) (s : ℕ × ℕ) → Apart bs ts → Every (Differs bs s) ts → Apart bs (ts ++ [ s ])
+apart_snoc bs [] s apart new = (tt, tt)
+apart_snoc bs (t ∷ ts) s apart new = (every_snoc ts apart.0, apart_snoc bs ts s apart.1 new.1)
+  where
+    every_snoc : (us : Spans) → Every (λ u. Differs bs u t) us → Every (λ u. Differs bs u t) (us ++ [ s ])
+    every_snoc [] _ = (new.0, tt)
+    every_snoc (u ∷ us) all = (all.0, every_snoc us all.1)
+
+-- A token that was refused as a repetition is refused by the specification.
+pub apart_middle : (bs : List ℕ) (ts : Spans) (s : ℕ × ℕ) (more : Spans) → Apart bs (ts ++ (s ∷ more))
+    → Every (Differs bs s) ts
+apart_middle bs [] s more apart = tt
+apart_middle bs (t ∷ ts) s more apart = (every_middle ts apart.0, apart_middle bs ts s more apart.1)
+  where
+    every_middle : (us : Spans) → Every (λ u. Differs bs u t) (us ++ (s ∷ more)) → Differs bs s t
+    every_middle [] all = all.0
+    every_middle (u ∷ us) all = every_middle us all.1
+
+pub every_snoc : {A : Type 0} (P : A → Type 0) (xs : List A) (x : A) → Every P xs → P x → Every P (xs ++ [ x ])
+every_snoc P [] x all one = (one, tt)
+every_snoc P (y ∷ ys) x all one = (all.0, every_snoc P ys x all.1 one)
+
+pub parted_other : {bs : List ℕ} {s : ℕ × ℕ} {ss : Spans} {ids : List ℕ} {rest : Spans}
+    → Parted bs (s ∷ ss) ids rest → ((id : ℕ) → ¬ Instance (region bs s.0 s.1) id)
+    → (tail : Spans) × (rest ≡ s ∷ tail) × Parted bs ss ids tail
+parted_other (inl ref) none = absurd (none ref.0 ref.2)
+parted_other (inr other) none = (other.0, other.2, other.3)
+
+pub sorting_rest : {bs : List ℕ} {spans : Spans} {ids : List ℕ} {others : Spans} {s : ℕ × ℕ} {ss : Spans}
+    → Sorting bs spans ids others (s ∷ ss) → ((id : ℕ) → ¬ Instance (region bs s.0 s.1) id)
+    → Sorting bs spans ids (others ++ [ s ]) ss
+sorting_rest {bs} {spans} {ids} {others} {s} {ss} old none =
+    ((λ more tail good. subst (λ (r : Spans). Parted bs spans (ids ++ more) r) (sym (append_assoc others [ s ] tail))
+        (old.0 more (s ∷ tail) (inr (tail, none, refl, good)))),
+     (λ all rest whole.
+        let split = old.1 all rest whole in
+        let head = parted_other split.4 none in
+        (split.0, head.0, split.2,
+         split.3 ∙ ap (λ (t : Spans). others ++ t) head.1 ∙ sym (append_assoc others [ s ] head.0), head.2)))
+
+pub parted_length : (bs : List ℕ) (spans : Spans) (ids : List ℕ) → Parted bs spans ids [] → length ids ≡ length spans
+parted_length bs [] ids nil = ap length nil.0
+parted_length bs (s ∷ ss) ids (inl one) = ap length one.3 ∙ ap suc (parted_length bs ss one.1 one.4)
+parted_length bs (s ∷ ss) ids (inr bad) = absurd (grind only (bad.2))

@@ -1,0 +1,71 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, cond, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌-◌
+from native.List use get_elem?
+from Rattle.uniqueness.specs use
+    Mask, Named, Declared, Entry, entry_cmp, Sorted, Index, Lines, Blocks, folded as fold, stripped, key as key_of, after, Key, Canons, wide as widen
+from Rattle.uniqueness.crate.given use
+    folded-given, name-given, wide-given, key-given, index-given, lower-given, block-given, blocks-given, named-given, declared-given
+from RattleGenerated.Prelude use Some
+from Rattle.core.specs.Traits.Cmp use Less
+
+abbrev pub folded {𝓁} : folded-given {𝓁, _}
+folded = record {
+  loop-b = λ p. p.out ++ fold p.b-iterator ≡ fold p.bytes.now;
+}
+
+abbrev pub name {𝓁} : name-given {𝓁, _}
+name = record {
+  loop-b = λ p. p.out ++ cond p.lead (stripped p.b-iterator) p.b-iterator ≡ 35 ∷ stripped p.bytes.now;
+}
+
+abbrev pub wide {𝓁} : wide-given {𝓁, _}
+wide = record {
+  loop-c = λ p. p.out ++ widen p.c-iterator ≡ 39 ∷ widen p.cps.now;
+}
+
+abbrev pub key {𝓁} : key-given {𝓁, _}
+key = record {
+  loop-slot = λ p. (texts : Key) × Canons texts p.out
+      × (after texts (key_of p.bytes.now p.node.now p.slot-iterator) ≡ key_of p.bytes.now p.node.now p.slots.now);
+}
+
+abbrev pub index {𝓁} : index-given {𝓁, _}
+index = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × Index p.bytes.now p.parents.now p.rule.now p.nodes.now p.i p.out;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}
+
+abbrev pub lower {𝓁} : lower-given {𝓁, _}
+lower = record {
+  loop-lo = λ p. (p.lo ≤ p.hi) × (p.hi ≤ length p.all.now)
+      × ((j : ℕ) (e : Entry) → j < p.lo → get_elem? p.all.now j ≡ Some e → entry_cmp e p.probe.now ≡ Less)
+      × ((j : ℕ) (e : Entry) → p.hi ≤ j → get_elem? p.all.now j ≡ Some e → ¬ (entry_cmp e p.probe.now ≡ Less));
+  loop-lo-measure = λ p. p.hi - p.lo;
+}
+
+abbrev pub block {𝓁} : block-given {𝓁, _}
+block = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now)
+      × Lines p.bytes.now p.parents.now p.rule.now p.k p.nodes.now p.args.out p.i p.out;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}
+
+abbrev pub blocks {𝓁} : blocks-given {𝓁, _}
+blocks = record {
+  loop-k = λ p. (p.k ≤ length p.rules.now) × Blocks p.bytes.now p.parents.now p.rules.now p.nodes.now p.k p.out;
+  loop-k-measure = λ p. length p.rules - p.k;
+}
+
+abbrev pub named {𝓁} : named-given {𝓁, _}
+named = record {
+  loop-i = λ p. (p.i ≤ length p.rules.now) × Named p.rules.now p.table.now p.i;
+  loop-i-measure = λ p. length p.rules - p.i;
+}
+
+abbrev pub declared {𝓁} : declared-given {𝓁, _}
+declared = record {
+  loop-j = λ p. (p.j ≤ length p.slots.now) × Declared p.table.now p.class p.slots.now p.j;
+  loop-j-measure = λ p. length p.slots - p.j;
+}

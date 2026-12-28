@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌≡◌, ◌<◌, ◌≤◌, ℕ, length
+from Rattle.bignat.specs use Digits, value, place, remaining
+from Rattle.bignat.crate.given use accumulate-given, shift-given, mul-given, sub-given, valid-given
+
+abbrev pub accumulate {𝓁} : accumulate-given {𝓁, _}
+accumulate = record {
+  loop-i = λ p. Digits p.out × (p.carry < 10) ×
+      (place p.out (remaining p.a.now p.i * p.d + remaining p.b.now p.i + p.carry)
+       ≡ value p.a.now * p.d + value p.b.now);
+  loop-i-measure = λ p. length p.a + length p.b - p.i;
+}
+
+abbrev pub shift {𝓁} : shift-given {𝓁, _}
+shift = record {
+  loop-d = λ p. p.out ++ p.d-iterator ≡ 0 ∷ p.a.now;
+}
+
+abbrev pub mul {𝓁} : mul-given {𝓁, _}
+mul = record {
+  loop-i = λ p. Digits p.out × (value p.out ≡ value p.a.now * remaining p.b.now p.i);
+  loop-i-measure = λ p. p.i;
+}
+
+-- If subtraction is possible the unvisited high digits cover the debt.
+-- Supplying any valid difference k for those digits reconstructs the sum.
+abbrev pub sub {𝓁} : sub-given {𝓁, _}
+sub = record {
+  loop-i = λ p. Digits p.out × (p.borrow ≤ 1)
+    × (value p.b.now ≤ value p.a.now →
+        remaining p.b.now p.i + p.borrow ≤ remaining p.a.now p.i)
+    × ((k : ℕ) → remaining p.a.now p.i ≡ remaining p.b.now p.i + p.borrow + k →
+        value p.a.now ≡ value p.b.now + place p.out k);
+  loop-i-measure = λ p. length p.a + length p.b - p.i;
+}
+
+abbrev pub valid {𝓁} : valid-given {𝓁, _}
+valid = record {
+  loop-d = λ p. (Digits p.d-iterator → Digits p.xs.now)
+      × (Digits p.xs.now → Digits p.d-iterator);
+}

@@ -1,0 +1,28 @@
+\begin{tabular}{lrrrrrr}
+\toprule
+Program & Files & Records & Time (ms) & MB/s & Range & RSS (MiB) \\
+\midrule
+\multicolumn{7}{l}{\emph{All files}} \\
+\texttt{ifc-scan} & 102 & 668{,}630 & 295.8 & 172.6 & 171--173 & 6.2 \\
+\texttt{ifc-parse} & 102 & 668{,}630 & 255.1 & 200.4 & 188--201 & 15.9 \\
+\texttt{ifc-check} & 101 & 668{,}162 & 238.3 & 214.3 & 211--216 & 11.8 \\
+Rust scan & 102 & 668{,}630 & 143.2 & 356.8 & 351--356 & 8.1 \\
+Rust parse & 102 & 668{,}630 & 264.2 & 193.4 & 191--194 & 8.4 \\
+\midrule
+\multicolumn{7}{l}{\emph{Files of at least 1\,MB}} \\
+\texttt{ifc-scan} & 13 & 579{,}223 & 195.4 & 214.1 & 212--217 & 6.2 \\
+\texttt{ifc-parse} & 13 & 579{,}223 & 156.6 & 267.2 & 243--270 & 15.9 \\
+\texttt{ifc-check} & 13 & 579{,}223 & 143.3 & 292.0 & 288--294 & 11.8 \\
+Rust scan & 13 & 579{,}223 & 50.1 & 834.4 & 823--847 & 8.1 \\
+Rust parse & 13 & 579{,}223 & 144.6 & 289.4 & 285--292 & 8.4 \\
+\midrule
+\multicolumn{7}{l}{\emph{Files accepted by all programs}} \\
+\texttt{ifc-scan} & 66 & 142{,}890 & 112.7 & 179.6 & 177--179 & 4.3 \\
+\texttt{ifc-parse} & 66 & 142{,}890 & 111.9 & 181.2 & 179--182 & 8.1 \\
+\texttt{ifc-check} & 66 & 142{,}890 & 110.8 & 183.0 & 177--185 & 6.6 \\
+\texttt{ifc-bind} & 66 & 142{,}890 & 237.9 & 85.2 & 84--85 & 19.7 \\
+\texttt{ifc-type} & 66 & 142{,}890 & 379.3 & 53.4 & 52--54 & 26.9 \\
+Rust scan & 66 & 142{,}890 & 79.4 & 255.5 & 250--253 & 6.2 \\
+Rust parse & 66 & 142{,}890 & 130.6 & 155.2 & 152--156 & 6.4 \\
+\bottomrule
+\end{tabular}

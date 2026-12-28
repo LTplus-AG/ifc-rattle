@@ -1,0 +1,109 @@
+//! Extract the three incoming roles of IfcShapeModel.WR11 from parsed rows.
+#![total]
+#![targets("x86_64-linux")]
+use parser::Row;
+
+pub type Edge = (u32, u8, Vec<u32>);
+
+fn product(key: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Product key.now }
+    ensures complete { specs.Product key.now → result ≡ true }
+{
+    kinds::same(key, b"IFCPRODUCTREPRESENTATION")
+        || kinds::same(key, b"IFCPRODUCTDEFINITIONSHAPE")
+        || kinds::same(key, b"IFCMATERIALDEFINITIONREPRESENTATION")
+}
+
+fn shape(key: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Shape key.now }
+    ensures complete { specs.Shape key.now → result ≡ true }
+{
+    kinds::same(key, b"IFCSHAPEMODEL")
+        || kinds::same(key, b"IFCSHAPEREPRESENTATION")
+        || kinds::same(key, b"IFCTOPOLOGYREPRESENTATION")
+}
+
+fn role(key: &[u8]) -> u8
+    ensures sound { specs.Role key.now result }
+    ensures complete { (code : ℕ) → specs.Role key.now code → result ≡ code }
+{
+    if product(key) { return 1; }
+    if kinds::same(key, b"IFCREPRESENTATIONMAP") { return 2; }
+    if kinds::same(key, b"IFCSHAPEASPECT") { return 3; }
+    if shape(key) { return 4; }
+    0
+}
+
+// A field returned by fields::split is a whole value without trivia.
+// Of all the validated value alternatives only references start with '#'.
+fn bare(bytes: &[u8], start: usize) -> bool
+    ensures sound { result ≡ true → specs.Bare bytes.now start }
+    ensures complete { specs.Bare bytes.now start → result ≡ true }
+{
+    start < bytes.len() && bytes[start] == b'#'
+}
+
+fn all_refs(bytes: &[u8], fields: &[(usize, usize)]) -> bool
+    ensures sound { result ≡ true → specs.All bytes.now fields.now (length fields.now) }
+    ensures complete { specs.All bytes.now fields.now (length fields.now) → result ≡ true }
+{
+    let mut i = 0;
+    while i < fields.len() {
+        if !bare(bytes, fields[i].0) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn valid(bytes: &[u8], code: u8) -> bool
+    ensures sound { result ≡ true → specs.Valid bytes.now code }
+    ensures complete { specs.Valid bytes.now code → result ≡ true }
+{
+    if code == 2 { return bare(bytes, 0); }
+    let Some(spans) = fields::split(bytes) else { return false; };
+    spans.len() != 0 && all_refs(bytes, &spans)
+}
+
+fn slot(bytes: &[u8], index: usize) -> Option<(usize, usize)>
+    ensures { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.Slot bytes.now index a b }
+    ensures complete { (a b : ℕ) → specs.Slot bytes.now index a b → result ≡ Some (a, b) }
+{
+    let spans = fields::split(bytes)?;
+    if index >= spans.len() { return None; }
+    let (a, b) = spans[index];
+    if a >= b || b > bytes.len() { return None; }
+    Some((a, b))
+}
+
+fn read(bytes: &[u8], code: u8, index: usize) -> Option<Vec<u32>>
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Read bytes.now code index ids }
+    ensures complete { (ids : List ℕ) → specs.Read bytes.now code index ids → result ≡ Some ids }
+{
+    let (a, b) = slot(bytes, index)?;
+    let value = bytes.split_at(b).0.split_at(a).1;
+    if !valid(value, code) { return None; }
+    refs::collect(value)
+}
+
+fn links(args: &[u8], code: u8) -> Option<Vec<u32>>
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Links args.now code ids }
+    ensures complete { (ids : List ℕ) → specs.Links args.now code ids → result ≡ Some ids }
+{
+    if code == 1 { return read(args, code, 2); }
+    if code == 2 { return read(args, code, 1); }
+    if code == 3 { return read(args, code, 0); }
+    Some(Vec::new())
+}
+
+pub fn classify(bytes: &[u8], row: Row) -> Option<Edge>
+    ensures sound { (e : specs.Edge) → result ≡ Some e → specs.Event bytes.now row e }
+    ensures complete { (e : specs.Edge) → specs.Event bytes.now row e → result ≡ Some e }
+{
+    let (id, key, h, _, end) = row;
+    if key >= h || h >= end || end > bytes.len() { return None; }
+    let code = role(bytes.split_at(h).0.split_at(key).1);
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let ids = links(args, code)?;
+    Some((id, code, ids))
+}

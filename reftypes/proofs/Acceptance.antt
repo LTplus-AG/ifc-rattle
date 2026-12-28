@@ -1,0 +1,167 @@
+-- One step of the recursive acceptance relation, and its agreement with the
+-- shorter path for lists of references.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌,
+    inl, inr, refl, ⊤, Some, drop, take
+from Rattle.scanner.specs use letter
+from Rattle.scanner.specs.Numbers use key_first
+from Rattle.fields.specs use Fields, Spans
+from Rattle.reftypes.specs use Bounded, Accepts, Shape, Group, Selection, Scalar, Domain, DomainAt, Target, Reference,
+    RefMembers, RefGroup, Element, Members, Every, Wrapped, Parted, Distinct, Apart, Instance, region, head
+from Rattle.reftypes.crate.proofs.Equality use parted_unique, parted_length
+from std.List use Nodup
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Path use subst, sym, ap, ◌∙◌
+
+abbrev Down : List Target → List ℕ → List Domain → ℕ → List ℕ → ℕ → Type 0
+Down index parents program fuel = λ b child. Accepts b index parents program child (fuel - 1)
+
+pub accept_close : {bs : List ℕ} {index : List Target} {parents : List ℕ} {program : List Domain} {id : ℕ}
+    (fuel : ℕ) (d : Domain) → ¬ (fuel ≡ 0) → DomainAt program id d
+    → Shape bs index parents (λ b child. Accepts b index parents program child (fuel - 1)) d
+    → Accepts bs index parents program id fuel
+unfolding Accepts
+accept_close zero d pos at shape = absurd (pos refl)
+accept_close {bs} {index} {parents} {program} (suc n) d pos at shape =
+    let less : suc n - 1 ≡ n = omega in
+    (d, at, subst (λ m. Shape bs index parents (λ b child. Accepts b index parents program child m) d) less shape)
+
+pub accept_fuel : {bs : List ℕ} {index : List Target} {parents : List ℕ} {program : List Domain} {id : ℕ}
+    (fuel : ℕ) → Accepts bs index parents program id fuel → (¬ (fuel ≡ 0)) × (id < length program)
+unfolding Accepts
+accept_fuel zero bad = absurd bad
+accept_fuel {program} {id} (suc n) good = ((λ eq. omega eq), at_bound program id good.1)
+
+pub accept_shape : {bs : List ℕ} {index : List Target} {parents : List ℕ} {program : List Domain} {id : ℕ}
+    (fuel : ℕ) (d : Domain) → DomainAt program id d → Accepts bs index parents program id fuel
+    → Shape bs index parents (λ b child. Accepts b index parents program child (fuel - 1)) d
+unfolding Accepts
+accept_shape zero d at bad = absurd bad
+accept_shape {bs} {index} {parents} {program} (suc n) d at good =
+    let less : suc n - 1 ≡ n = omega in
+    let same : good.0 ≡ d = grind only (good.1, at) in
+    subst (λ m. Shape bs index parents (λ b child. Accepts b index parents program child m) d) (sym less)
+      (subst (Shape bs index parents (λ b child. Accepts b index parents program child n)) same good.2)
+
+pub scalar_kind : {bs : List ℕ} {k : ℕ} {names : List (List ℕ × ℕ)} → Scalar bs k names → 4 ≤ k
+scalar_kind (inl a) = omega a.0
+scalar_kind (inr (inl a)) = omega a.0
+scalar_kind (inr (inr (inl a))) = omega a.0
+scalar_kind (inr (inr (inr (inl a)))) = omega a.0
+scalar_kind (inr (inr (inr (inr (inl a))))) = omega a.0
+scalar_kind (inr (inr (inr (inr (inr (inl a)))))) = omega a.0
+scalar_kind (inr (inr (inr (inr (inr (inr (inl a))))))) = omega a.0
+scalar_kind (inr (inr (inr (inr (inr (inr (inr a))))))) = omega a.0
+
+pub shape_reference : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    → d.0 ≡ 1 → Shape bs index parents P d → Reference bs index parents d.1
+shape_reference k (inl a) = absurd (omega (k, a))
+shape_reference k (inr (inl a)) = a.1
+shape_reference k (inr (inr (inl a))) = absurd (omega (k, a.0))
+shape_reference k (inr (inr (inr (inl a)))) = absurd (omega (k, a.0))
+shape_reference {bs} {d = d} k (inr (inr (inr (inr a)))) = absurd (omega (k, scalar_kind {bs = bs} {names = d.2} a.0))
+
+pub shape_group : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    → d.0 ≡ 2 → Shape bs index parents P d → Group bs P d
+shape_group k (inl a) = absurd (omega (k, a))
+shape_group k (inr (inl a)) = absurd (omega (k, a.0))
+shape_group k (inr (inr (inl a))) = a.1
+shape_group k (inr (inr (inr (inl a)))) = absurd (omega (k, a.0))
+shape_group {bs} {d = d} k (inr (inr (inr (inr a)))) = absurd (omega (k, scalar_kind {bs = bs} {names = d.2} a.0))
+
+pub shape_selection : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    → d.0 ≡ 3 → Shape bs index parents P d → Selection bs index parents P d
+shape_selection k (inl a) = absurd (omega (k, a))
+shape_selection k (inr (inl a)) = absurd (omega (k, a.0))
+shape_selection k (inr (inr (inl a))) = absurd (omega (k, a.0))
+shape_selection k (inr (inr (inr (inl a)))) = a.1
+shape_selection {bs} {d = d} k (inr (inr (inr (inr a)))) = absurd (omega (k, scalar_kind {bs = bs} {names = d.2} a.0))
+
+pub shape_scalar : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    → ¬ (d.0 ≡ 0) → ¬ (d.0 ≡ 1) → ¬ (d.0 ≡ 2) → ¬ (d.0 ≡ 3) → Shape bs index parents P d
+    → Scalar bs d.0 d.2 × Every (Bounded bs) d.1
+shape_scalar a b c e (inl x) = absurd (a x)
+shape_scalar a b c e (inr (inl x)) = absurd (b x.0)
+shape_scalar a b c e (inr (inr (inl x))) = absurd (c x.0)
+shape_scalar a b c e (inr (inr (inr (inl x)))) = absurd (e x.0)
+shape_scalar a b c e (inr (inr (inr (inr x)))) = x
+
+pub wrapped_head : {bs : List ℕ} {names : List (List ℕ × ℕ)} {id a b : ℕ} → Wrapped bs names id a b → ¬ (head bs ≡ 35)
+wrapped_head {bs = []} good eq = absurd (omega eq)
+wrapped_head {bs = x ∷ xs} good eq =
+    let first = key_first good.3.0 in
+    let same : first.0 ≡ 35 = grind only (first.1, eq) in
+    absurd (grind (same, first.2))
+
+pub every_map : {A : Type 0} {P Q : A → Type 0} (f : (x : A) → P x → Q x) (xs : List A) → Every P xs → Every Q xs
+every_map f [] all = tt
+every_map f (x ∷ xs) all = (f x all.0, every_map f xs all.1)
+
+-- ---- Lists of references
+
+abbrev Refers : List Target → List ℕ → List ℕ → List ℕ → Type 0
+Refers index parents choices = λ b. Reference b index parents choices
+
+refs_every : {bs : List ℕ} {index : List Target} {parents choices : List ℕ} (spans : Spans) (ids : List ℕ)
+    → RefMembers bs index parents choices spans ids → Every (Element bs (Refers index parents choices)) spans
+refs_every [] ids refs = tt
+refs_every (s ∷ ss) [] refs = absurd refs
+refs_every (s ∷ ss) (id ∷ ids) refs = ((refs.0.0, refs.0.1, (id, refs.0.2)), refs_every ss ids refs.1)
+
+refs_parted : {bs : List ℕ} {index : List Target} {parents choices : List ℕ} (spans : Spans) (ids : List ℕ)
+    → RefMembers bs index parents choices spans ids → Parted bs spans ids []
+refs_parted [] [] refs = (refl, refl)
+refs_parted [] (id ∷ ids) refs = absurd refs
+refs_parted (s ∷ ss) [] refs = absurd refs
+refs_parted (s ∷ ss) (id ∷ ids) refs = inl (id, ids, refs.0.2.1, refl, refs_parted ss ids refs.1)
+
+refs_from : {bs : List ℕ} {index : List Target} {parents choices : List ℕ} (spans : Spans)
+    → Every (Element bs (Refers index parents choices)) spans → (ids : List ℕ) × RefMembers bs index parents choices spans ids
+refs_from [] all = ([], tt)
+refs_from (s ∷ ss) all =
+    let more = refs_from ss all.1 in
+    (all.0.2.0 ∷ more.0, ((all.0.0, all.0.1, all.0.2.1), more.1))
+
+pub refs_group : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    {choices : List ℕ} (kid : ℕ) → d.1 ≡ [ kid ] → ((b : List ℕ) → Reference b index parents choices → P b kid)
+    → RefGroup bs index parents choices d.3 → Group bs P d
+refs_group {bs} {index} {parents} {P} {d} {choices} kid eq up group =
+    let spans = group.1.0 in
+    let ids = group.1.2.0 in
+    let refs = group.1.2.1 in
+    let limits = group.1.2.2 in
+    let parted = refs_parted spans ids refs in
+    let size = parted_length bs spans ids parted in
+    (group.0, (kid, spans, eq, group.1.1,
+      (omega (size, limits.0), omega (size, limits.1),
+       every_map (λ s one. (one.0, one.1, up (region bs s.0 s.1) one.2)) spans (refs_every spans ids refs),
+       λ unique. (ids, [], parted, limits.2 unique, tt))))
+
+pub group_refs : {bs : List ℕ} {index : List Target} {parents : List ℕ} {P : List ℕ → ℕ → Type 0} {d : Domain}
+    {choices : List ℕ} (kid : ℕ) → d.1 ≡ [ kid ] → ((b : List ℕ) → P b kid → Reference b index parents choices)
+    → Group bs P d → RefGroup bs index parents choices d.3
+group_refs {bs} {index} {parents} {P} {d} {choices} kid eq down group =
+    let spans = group.1.1 in
+    let same : group.1.0 ≡ kid = grind only (group.1.2, eq) in
+    let members = subst (λ k. Members bs (λ b. P b k) d.3 spans) same group.1.4 in
+    let all = refs_from spans (every_map (λ s one. (one.0, one.1, down (region bs s.0 s.1) one.2)) spans members.2) in
+    let parted = refs_parted spans all.0 all.1 in
+    let size = parted_length bs spans all.0 parted in
+    (group.0, (spans, group.1.3, (all.0, all.1,
+      (omega (size, members.0), omega (size, members.1),
+       λ unique. let far = members.3 unique in
+         subst Nodup (parted_unique bs spans far.2 parted).0 far.3))))
+
+-- With one step to spare, a child of the reference kind accepts exactly the references.
+pub reference_up : {index : List Target} {parents : List ℕ} {program : List Domain} {kid : ℕ} (fuel : ℕ) (d : Domain)
+    → 0 < fuel → DomainAt program kid d → d.0 ≡ 1
+    → (b : List ℕ) → Reference b index parents d.1 → Accepts b index parents program kid fuel
+reference_up fuel d pos at kind b ref =
+    accept_close fuel d (λ eq. omega (eq, pos)) at (inr (inl (kind, ref)))
+
+pub reference_down : {index : List Target} {parents : List ℕ} {program : List Domain} {kid : ℕ} (fuel : ℕ) (d : Domain)
+    → DomainAt program kid d → d.0 ≡ 1
+    → (b : List ℕ) → Accepts b index parents program kid fuel → Reference b index parents d.1
+reference_down {index} {parents} {program} fuel d at kind b good =
+    shape_reference {bs = b} {index = index} {parents = parents}
+      {P = λ c child. Accepts c index parents program child (fuel - 1)} {d = d} kind (accept_shape fuel d at good)

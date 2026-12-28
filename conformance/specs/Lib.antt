@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌+◌, ◌≤◌, ◌<◌, ◌≡◌, ◌⊎◌, ⊤
+from Rattle.core.specs.Sequences.Slice use HasAt
+
+-- Zero is the end of a parent chain and has no outgoing edge.
+pub data Path (ps : List ℕ) : ℕ → ℕ → ℕ → Type 0 where
+  here : (a : ℕ) → Path ps a a 0
+  follow : (a p b n : ℕ) → 0 < a → a < length ps → HasAt ps a p → Path ps p b n
+      → Path ps a b (n + 1)
+
+abbrev pub Reach : List ℕ → ℕ → ℕ → ℕ → Type 0
+Reach ps a b limit = (n : ℕ) × (n ≤ limit) × Path ps a b n
+
+abbrev pub Valid : List ℕ → List ℕ → Type 0
+Valid ps [] = ⊤
+Valid ps (c ∷ cs) = (0 < c) × (c < length ps) × Valid ps cs
+
+abbrev pub Hit : List ℕ → ℕ → List ℕ → Type 0
+Hit ps a [] = ⊥
+Hit ps a (c ∷ cs) = Reach ps a c 128 ⊎ Hit ps a cs
+
+-- The actual class must reach the sentinel in at most 128 edges even
+-- when the actual class is itself an admissible choice.
+abbrev pub Accepts : List ℕ → ℕ → List ℕ → Type 0
+Accepts ps a cs = (0 < length ps) × HasAt ps 0 0 × (0 < a)
+    × Valid ps cs × Reach ps a 0 128 × Hit ps a cs

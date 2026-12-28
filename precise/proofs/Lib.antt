@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.precise.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, Option, Some, None, ◌≡◌, refl
+from Rattle.wire.specs use Number
+from RattleGenerated.Prelude use ◌/◌, ◌%◌
+from Rattle.wire.specs.Number use one, more
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub number-returns-then-n-lt10 {𝓁} : needs.number-returns-then-n-lt10-goal {𝓁}
+number-returns-then-n-lt10 p = rw p.push.ensures.value (one p.args.n p.if-n-lt10.is)
+
+pub number-returns {𝓁} : needs.number-returns-goal {𝓁}
+number-returns p =
+    let step = more (p.args.n / 10) (p.args.n % 10) p.borrow-number.new grind grind p.number.ensures.value in
+    grind step

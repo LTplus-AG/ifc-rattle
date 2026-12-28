@@ -1,0 +1,156 @@
+//! Verified ISO 10303-21 STEP-21 string escape decoder CLI.
+//! Protocols:
+//!   D\n<raw_step_string>         -> "<len>[ U+XXXX ...]\n" (exit 0) or exit 1 on malformed
+//!   E\n<len_a>\n<a><b>           -> "1\n" | "0\n" (exit 0) or exit 1 on malformed
+//!   L\n<raw_step_string>         -> "<len>\n" (exit 0) or exit 1 on malformed
+//!   B\n(<len>\n<raw>)*           -> one "OK <len>[ U+XXXX ...]\n" or "ERR\n" line per item
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn hex_nibble(n: u32) -> u8 {
+    let v = (n & 15) as u8;
+    if v < 10 { b'0' + v } else { b'A' + (v - 10) }
+}
+
+fn push_codepoint(out: &mut Vec<u8>, cp: u32) {
+    out.push(b' ');
+    out.push(b'U');
+    out.push(b'+');
+    if cp > 0xFFFFF {
+        out.push(hex_nibble(cp >> 20));
+        out.push(hex_nibble(cp >> 16));
+    } else if cp > 0xFFFF {
+        out.push(hex_nibble(cp >> 16));
+    }
+    out.push(hex_nibble(cp >> 12));
+    out.push(hex_nibble(cp >> 8));
+    out.push(hex_nibble(cp >> 4));
+    out.push(hex_nibble(cp));
+}
+
+fn emit_decoded(out: &mut Vec<u8>, cps: &[u32]) {
+    wire::number(out, cps.len());
+    let mut i: usize = 0;
+    while i < cps.len() {
+        push_codepoint(out, cps[i]);
+        i += 1;
+    }
+    out.push(b'\n');
+}
+
+fn parse_usize_line(input: &[u8], start: usize) -> Option<(usize, usize)> {
+    let mut i = start;
+    let mut n: usize = 0;
+    while i < input.len() && input[i] != b'\n' {
+        let b = input[i];
+        if b < b'0' || b > b'9' || n > input.len() / 10 {
+            return None;
+        }
+        n = n * 10 + (b - b'0') as usize;
+        i += 1;
+    }
+    if i == start || i == input.len() {
+        return None;
+    }
+    Some((n, i + 1))
+}
+
+fn run_decode(raw: &[u8], out: &mut Vec<u8>) -> u8 {
+    let Some(cps) = stepstr::decode(raw) else {
+        return 1;
+    };
+    emit_decoded(out, &cps);
+    0
+}
+
+fn run_len(raw: &[u8], out: &mut Vec<u8>) -> u8 {
+    let Some(n) = stepstr::char_len(raw) else {
+        return 1;
+    };
+    wire::number(out, n);
+    out.push(b'\n');
+    0
+}
+
+fn run_equal(rest: &[u8], out: &mut Vec<u8>) -> u8 {
+    let Some((len_a, pos)) = parse_usize_line(rest, 0) else {
+        return 2;
+    };
+    if len_a > rest.len() - pos {
+        return 2;
+    }
+    let a = &rest[pos..pos + len_a];
+    let b = &rest[pos + len_a..];
+    match stepstr::equal(a, b) {
+        Some(true) => {
+            out.push(b'1');
+            out.push(b'\n');
+            0
+        }
+        Some(false) => {
+            out.push(b'0');
+            out.push(b'\n');
+            0
+        }
+        None => 1,
+    }
+}
+
+fn run_batch(rest: &[u8], out: &mut Vec<u8>) -> u8 {
+    let mut pos: usize = 0;
+    while pos < rest.len() {
+        let Some((n, start)) = parse_usize_line(rest, pos) else {
+            return 2;
+        };
+        if n > rest.len() - start {
+            return 2;
+        }
+        let raw = &rest[start..start + n];
+        match stepstr::decode(raw) {
+            Some(cps) => {
+                out.extend_from_slice(b"OK ");
+                emit_decoded(out, &cps);
+            }
+            None => {
+                out.extend_from_slice(b"ERR\n");
+            }
+        }
+        pos = start + n;
+    }
+    0
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() {
+        return 4;
+    }
+    if input.len() < 2 || input[1] != b'\n' {
+        return 2;
+    }
+    let mode = input[0];
+    let rest = &input[2..];
+    let mut out = Vec::new();
+    let status = if mode == b'D' {
+        run_decode(rest, &mut out)
+    } else if mode == b'E' {
+        run_equal(rest, &mut out)
+    } else if mode == b'L' {
+        run_len(rest, &mut out)
+    } else if mode == b'B' {
+        run_batch(rest, &mut out)
+    } else {
+        2
+    };
+    if status != 0 {
+        return status;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() {
+        4
+    } else {
+        0
+    }
+}

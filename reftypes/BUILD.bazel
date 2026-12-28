@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "reftypes",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//aggregate",
+        "//binding",
+        "//bignat",
+        "//conformance",
+        "//dispatch",
+        "//fields",
+        "//kinds",
+        "//precision",
+        "//scanner",
+        "//values",
+        "@rattle//library/std",
+    ],
+)

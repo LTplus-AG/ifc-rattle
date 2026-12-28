@@ -1,0 +1,76 @@
+//! One signed decimal row per application, 12 matrix and four point entries.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn read(bytes: &[u8], start: usize, separator: u8) -> Option<(i64, usize)> {
+    if start >= bytes.len() { return None; }
+    let negative = bytes[start] == b'-';
+    let mut i = if negative { start + 1 } else { start };
+    let begin = i;
+    let mut n: u128 = 0;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        n = n * 10 + (bytes[i] - b'0') as u128;
+        if n > 9223372036854775808 { return None; }
+        i += 1;
+    }
+    if i == begin || i == bytes.len() || bytes[i] != separator { return None; }
+    let signed = if negative { -(n as i128) } else { n as i128 };
+    if signed > 9223372036854775807 { return None; }
+    Some((signed as i64, i + 1))
+}
+
+fn coeff(bytes: &[u8], start: usize) -> Option<(i32, usize)> {
+    let (n, i) = read(bytes, start, b' ')?;
+    if n < -2147483648 || n > 2147483647 { return None; }
+    Some((n as i32, i))
+}
+
+fn row(bytes: &[u8], start: usize) -> Option<(frame::Row, usize)> {
+    let (a, i) = coeff(bytes, start)?;
+    let (b, j) = coeff(bytes, i)?;
+    let (c, k) = coeff(bytes, j)?;
+    let (d, l) = coeff(bytes, k)?;
+    Some(((a,b,c,d), l))
+}
+
+fn number(out: &mut Vec<u8>, n: i128) {
+    if n < 0 {
+        out.push(b'-');
+        precise::number(out, (-n) as u128);
+    } else {
+        precise::number(out, n as u128);
+    }
+}
+
+fn apply(bytes: &[u8], start: usize, out: &mut Vec<u8>) -> Option<usize> {
+    let (x, i) = row(bytes, start)?;
+    let (y, j) = row(bytes, i)?;
+    let (z, k) = row(bytes, j)?;
+    let (a, l) = read(bytes, k, b' ')?;
+    let (b, m) = read(bytes, l, b' ')?;
+    let (c, n) = read(bytes, m, b' ')?;
+    let (w, end) = read(bytes, n, b'\n')?;
+    if w <= 0 { return None; }
+    let point = frame::apply(x, y, z, (a,b,c,w));
+    number(out, point.0);
+    out.push(b' ');
+    number(out, point.1);
+    out.push(b' ');
+    number(out, point.2);
+    out.push(b'\n');
+    Some(end)
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        let Some(end) = apply(&input, i, &mut out) else { return 1; };
+        i = end;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "precision",
+    visibility = ["//visibility:public"],
+    deps = ["//bignat", "//scanner", "//values", "@rattle//library/std"],
+)

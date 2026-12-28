@@ -1,0 +1,351 @@
+-- What a parsed WHERE clause has to compile to.
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, ◌*◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false
+from native.List use get_elem?
+from Prim.Native.Nat use zero, suc
+from std.Bool use not
+from Rattle.expsign.specs use same
+from Rattle.expflat.specs use Table
+use Rattle.expdecl.specs as D
+from Rattle.expwhere.specs.Syntax use Word, Expr, uppers, digit
+from Rattle.expwhere.specs.Wire use dec
+
+-- (tag, a, b, c, d, lit). Tag 100 is the constant a, 101 NOT a, 102 a AND b,
+-- 103 a OR b, 104 a XOR b, 105 to 155 and 158 to 162 are the predicates of wherevm.
+-- 156 runs the tree c on the instances that the slot a names, and 157 is IF a THEN b ELSE c.
+abbrev pub AstNode : Type 0
+AstNode = ℕ × ℕ × ℕ × ℕ × ℕ × List ℕ
+
+-- ---- Slots
+
+-- The declaring entity, the name, and whether the class redeclares it as DERIVE.
+abbrev pub Attr : Type 0
+Attr = Word × Word × Bool
+
+abbrev pub redeclared : List D.Pair → Word → Word → Bool
+redeclared [] o k = false
+redeclared (p ∷ ps) o k = (same p.0 o && same p.1 k) || redeclared ps o k
+
+abbrev pub inherited : List Attr → List D.Pair → List Attr
+inherited [] ps = []
+inherited (s ∷ ss) ps = (s.0, s.1, s.2 || redeclared ps s.0 s.1) ∷ inherited ss ps
+
+abbrev pub declared : Word → List D.Field → List Attr
+declared o [] = []
+declared o (f ∷ fs) = (o, f.0, false) ∷ declared o fs
+
+abbrev pub layer : List Attr → D.Entity → List Attr
+layer ss e = inherited ss e.3.1 ++ declared e.0 e.3.0
+
+-- The slots of class `id` in the order of a STEP row, those of its root first.
+abbrev pub attrs : List D.Entity → List ℕ → ℕ → ℕ → List Attr
+attrs es ps zero id = []
+attrs es ps (suc n) id = cond (eqb id 0 || leb (length ps) id || ltb (length es) id) []
+    (elim (get_elem? ps id) [
+      | None ↦ []
+      | Some p ↦ elim (get_elem? es (id - 1)) [ None ↦ [] | Some e ↦ layer (attrs es ps n p) e ]
+      ])
+
+abbrev pub slot_of : List Attr → Word → ℕ → Option ℕ
+slot_of [] k i = None
+slot_of (s ∷ ss) k i = cond (leb 4294967295 i) None (cond (not s.2 && same s.1 k) (Some i) (slot_of ss k (i + 1)))
+
+-- One-based. Zero is no class.
+abbrev pub class_of : Table → Word → ℕ → ℕ
+class_of [] k i = 0
+class_of (e ∷ es) k i = cond (leb 4294967295 i) 0 (cond (same e.0 k) (i + 1) (class_of es k (i + 1)))
+
+-- What precedes an entity's name in a TYPEOF string.
+abbrev pub type_prefix : Word → Word
+type_prefix w = cond (same w [ 73, 70, 67, 52, 95, 65, 68, 68, 50, 95, 84, 67, 49 ]) [ 73, 70, 67, 52 ] w ++ [ 46 ]
+
+-- ---- Core predicates
+
+-- A leaf, negated if the first field is true.
+abbrev pub Core : Type 0
+Core = Bool × AstNode
+
+abbrev pub node : List Expr → ℕ → Expr
+node es i = elim (get_elem? es i) [ None ↦ (0, 0, 0, [], []) | Some n ↦ n ]
+
+abbrev pub is_name : List Expr → ℕ → Word → Bool
+is_name es i w = ltb i (length es) && eqb (node es i).0 1 && same (node es i).3 w
+
+-- A call of `f` with one argument.
+abbrev pub is_call : List Expr → ℕ → Word → Bool
+is_call es i f = ltb i (length es) && eqb (node es i).0 10 && same (node es i).3 f && eqb (length (node es i).4) 1
+
+abbrev pub argument : List Expr → ℕ → ℕ
+argument es i = elim (get_elem? (node es i).4 0) [ None ↦ 0 | Some x ↦ x ]
+
+-- SELF or SELF\X
+abbrev pub is_self : List Expr → ℕ → Bool
+is_self es i = ltb i (length es) && (is_name es i [ 83, 69, 76, 70 ] || (eqb (node es i).0 8 && is_name es (node es i).1 [ 83, 69, 76, 70 ]))
+
+-- The slot that `x`, `SELF.x` or `SELF\X.x` reads.
+abbrev pub attr : List Attr → List Expr → ℕ → Option ℕ
+attr ss es i = cond (ltb i (length es) && (eqb (node es i).0 1 || (eqb (node es i).0 7 && is_self es (node es i).1)))
+    (slot_of ss (node es i).3 0) None
+
+abbrev pub absent : List Attr → Word → Bool
+absent ss k = elim (slot_of ss k 0) [ None ↦ true | Some _ ↦ false ]
+
+abbrev pub dotted : Word → Word
+dotted w = [ 46 ] ++ w ++ [ 46 ]
+
+-- ISO 10303-21 doubles ' and \ in a string.
+abbrev pub step_text : Word → Word → Option Word
+step_text [] out = Some (out ++ [ 39 ])
+step_text (b ∷ bs) out = cond (ltb b 32 || ltb 126 b) None
+    (step_text bs (cond (eqb b 39 || eqb b 92) (out ++ [ b, b ]) (out ++ [ b ])))
+
+-- How a STEP file spells TRUE, FALSE, `ITEM` or `Type.ITEM`. An attribute hides
+-- an item and a type of the same name.
+abbrev pub item : List Attr → List Expr → ℕ → Option Word
+item ss es i = let n = node es i in cond (ltb i (length es))
+    (cond (eqb n.0 1)
+      (cond (is_name es i [ 84, 82, 85, 69 ]) (Some [ 46, 84, 46 ]) (cond (is_name es i [ 70, 65, 76, 83, 69 ]) (Some [ 46, 70, 46 ])
+      (cond (is_name es i [ 85, 78, 75, 78, 79, 87, 78 ] || is_name es i [ 83, 69, 76, 70 ] || not (absent ss n.3)) None (Some (dotted n.3)))))
+      (cond (eqb n.0 7 && ltb n.1 (length es) && eqb (node es n.1).0 1 && not (is_name es n.1 [ 83, 69, 76, 70 ]) && absent ss (node es n.1).3)
+        (Some (dotted n.3)) None)) None
+
+-- `l = r`, or `l <> r` if `neg`
+abbrev pub same_value : List Attr → List Expr → Bool → ℕ → ℕ → Option Core
+same_value ss es neg l r = elim (attr ss es l) [
+    | None ↦ None
+    | Some s ↦ cond (ltb r (length es))
+        (cond (eqb (node es r).0 2)
+          (cond (eqb (length (node es r).3) 0) (Some (not neg, (107, s, 0, 0, 0, [])))
+            (elim (step_text (node es r).3 [ 39 ]) [ None ↦ None | Some w ↦ Some (neg, (108, s, 0, 0, 0, w)) ]))
+          (elim (item ss es r) [ None ↦ None | Some w ↦ Some (neg, (106, s, 0, 0, 0, w)) ])) None
+    ]
+
+-- 0 =, 1 >=, 2 <=, 3 >, 4 <, 5 <>
+abbrev pub relation : Word → Option ℕ
+relation w = cond (same w [ 61 ]) (Some 0) (cond (same w [ 62, 61 ]) (Some 1) (cond (same w [ 60, 61 ]) (Some 2)
+    (cond (same w [ 62 ]) (Some 3) (cond (same w [ 60 ]) (Some 4) (cond (same w [ 60, 62 ]) (Some 5) None)))))
+
+-- The relation with its sides exchanged.
+abbrev pub flip : ℕ → ℕ
+flip c = cond (eqb c 1) 2 (cond (eqb c 2) 1 (cond (eqb c 3) 4 (cond (eqb c 4) 3 c)))
+
+-- The code of a relation to zero: 0 >, 1 >=, 2 <, 3 =, 4 <=, 5 <>
+abbrev pub sign : ℕ → ℕ
+sign c = cond (eqb c 3) 0 (cond (eqb c 1) 1 (cond (eqb c 4) 2 (cond (eqb c 0) 3 (cond (eqb c 2) 4 5))))
+
+abbrev pub natural : Word → ℕ → Option ℕ
+natural [] n = Some n
+natural (b ∷ bs) n = cond (not (digit b) || ltb 429496728 n) None (natural bs (n * 10 + (b - 48)))
+
+-- `l <relation> n`, where `l` is a slot or its SIZEOF or HIINDEX
+abbrev pub compared : List Attr → List Expr → ℕ → ℕ → ℕ → Option Core
+compared ss es c l r = cond (ltb r (length es) && eqb (node es r).0 3)
+    (elim (natural (node es r).3 0) [
+      | None ↦ None
+      | Some n ↦ elim (attr ss es l) [
+          | Some s ↦ cond (eqb n 0) (Some (false, (109, s, sign c, 0, 0, []))) (Some (false, (121, s, c, 0, 0, dec n)))
+          | None ↦ cond (is_call es l [ 83, 73, 90, 69, 79, 70 ] || is_call es l [ 72, 73, 73, 78, 68, 69, 88 ])
+              (elim (attr ss es (argument es l)) [ None ↦ None | Some s ↦ Some (false, (114, s, c, n, 0, [])) ]) None
+          ]
+      ]) None
+
+-- `'SCHEMA.X' IN TYPEOF(x)`
+abbrev pub typed : List Attr → Table → Word → List Expr → ℕ → ℕ → Option Core
+typed ss t prefix es l r = let w = uppers (node es l).3 in let c = class_of t (drop (length prefix) w) 0 in
+    cond (ltb l (length es) && eqb (node es l).0 2 && is_call es r [ 84, 89, 80, 69, 79, 70 ] && leb (length prefix) (length w)
+        && same (take (length prefix) w) prefix && not (eqb c 0))
+      (cond (is_name es (argument es r) [ 83, 69, 76, 70 ]) (Some (false, (116, c, 0, 0, 0, [])))
+        (elim (attr ss es (argument es r)) [ None ↦ None | Some s ↦ Some (false, (110, s, c, 0, 0, [])) ])) None
+
+-- A type name that IFC4 and IFC4X3 misspell inside a disjunction. No value has that type.
+abbrev pub misspelt : Word
+misspelt = [ 73, 70, 67, 83, 87, 69, 80, 84, 68, 73, 83, 67, 83, 79, 76, 73, 68 ]
+
+-- `'SCHEMA.X' IN TYPEOF(x)` for that name, unless the schema has a class X
+abbrev pub undefined : Table → Word → List Expr → ℕ → ℕ → Bool
+undefined t prefix es l r = ltb l (length es) && eqb (node es l).0 2 && is_call es r [ 84, 89, 80, 69, 79, 70 ]
+    && same (uppers (node es l).3) (prefix ++ misspelt) && eqb (class_of t misspelt 0) 0
+
+abbrev pub same_instance : List Attr → List Expr → Bool → ℕ → ℕ → Option Core
+same_instance ss es neg l r = elim (attr ss es l) [
+    | None ↦ None
+    | Some x ↦ elim (attr ss es r) [ None ↦ None | Some y ↦ Some (neg, (120, x, y, 0, 0, [])) ]
+    ]
+
+abbrev pub either : Option Core → Option Core → Option Core
+either (Some c) b = Some c
+either None b = b
+
+-- `TYPEOF(x) = TYPEOF(y)`, or `<>` if `neg`
+abbrev pub same_type : List Attr → List Expr → Bool → ℕ → ℕ → Option Core
+same_type ss es neg l r = cond (is_call es l [ 84, 89, 80, 69, 79, 70 ] && is_call es r [ 84, 89, 80, 69, 79, 70 ])
+    (elim (attr ss es (argument es l)) [
+      | None ↦ None
+      | Some x ↦ elim (attr ss es (argument es r)) [ None ↦ None | Some y ↦ Some (neg, (143, x, y, 0, 0, [])) ]
+      ]) None
+
+-- `SIZEOF(x) = y * z`
+abbrev pub area : List Attr → List Expr → ℕ → ℕ → Option Core
+area ss es l r = cond (is_call es l [ 83, 73, 90, 69, 79, 70 ] && ltb r (length es) && eqb (node es r).0 6 && same (node es r).3 [ 42 ])
+    (elim (attr ss es (argument es l)) [
+      | None ↦ None
+      | Some x ↦ elim (attr ss es (node es r).1) [
+          | None ↦ None
+          | Some y ↦ elim (attr ss es (node es r).2) [ None ↦ None | Some z ↦ Some (false, (150, x, y, z, 1, [])) ]
+          ]
+      ]) None
+
+-- `SIZEOF(x) = SIZEOF(y)`
+abbrev pub equal_sizes : List Expr → ℕ → Bool
+equal_sizes es i = ltb i (length es) && eqb (node es i).0 6 && same (node es i).3 [ 61 ]
+    && is_call es (node es i).1 [ 83, 73, 90, 69, 79, 70 ] && is_call es (node es i).2 [ 83, 73, 90, 69, 79, 70 ]
+
+-- The slot x of `x[1]`
+abbrev pub first_of : List Attr → List Expr → ℕ → Option ℕ
+first_of ss es i = let j = (node es i).2 in cond (ltb i (length es) && eqb (node es i).0 9 && ltb j (length es) && eqb (node es j).0 3)
+    (elim (natural (node es j).3 0) [ None ↦ None | Some n ↦ cond (eqb n 1) (attr ss es (node es i).1) None ]) None
+
+abbrev pub shape_leaf : Option ℕ → Option ℕ → Option ℕ → Option ℕ → Option Core
+shape_leaf (Some x) (Some y) (Some a) (Some b) = cond (eqb x a && eqb y b) (Some (false, (147, x, y, 0, 0, []))) None
+shape_leaf _ _ _ _ = None
+
+-- `SIZEOF(x) = SIZEOF(y) AND SIZEOF(x[1]) = SIZEOF(y[1])`
+abbrev pub same_shape : List Attr → List Expr → ℕ → ℕ → Option Core
+same_shape ss es l r = cond (equal_sizes es l && equal_sizes es r)
+    (shape_leaf (attr ss es (argument es (node es l).1)) (attr ss es (argument es (node es l).2))
+      (first_of ss es (argument es (node es r).1)) (first_of ss es (argument es (node es r).2))) None
+
+abbrev pub core_binary : List Attr → Table → Word → List Expr → Word → ℕ → ℕ → Option Core
+core_binary ss t prefix es w l r =
+    cond (same w [ 73, 78 ]) (cond (undefined t prefix es l r) (Some (false, (100, 0, 0, 0, 0, []))) (typed ss t prefix es l r))
+   (cond (same w [ 65, 78, 68 ]) (same_shape ss es l r)
+   (cond (same w [ 58, 61, 58 ] || same w [ 58, 60, 62, 58 ]) (same_instance ss es (same w [ 58, 60, 62, 58 ]) l r)
+      (elim (relation w) [
+        | None ↦ None
+        | Some c ↦ either (either (compared ss es c l r) (compared ss es (flip c) r l))
+            (cond (eqb c 0 || eqb c 5) (either (either (same_value ss es (eqb c 5) l r) (same_value ss es (eqb c 5) r l))
+              (either (same_type ss es (eqb c 5) l r) (cond (eqb c 0) (either (area ss es l r) (area ss es r l)) None))) None)
+        ])))
+
+-- The leaf that the predicate at `i` has to become. None if it isn't in the core.
+abbrev pub core : List Attr → Table → Word → List Expr → ℕ → Option Core
+core ss t prefix es i = let n = node es i in cond (ltb i (length es))
+    (cond (is_name es i [ 70, 65, 76, 83, 69 ]) (Some (false, (100, 0, 0, 0, 0, [])))
+    (cond (is_name es i [ 84, 82, 85, 69 ]) (Some (false, (100, 1, 0, 0, 0, [])))
+    (cond (is_name es i [ 85, 78, 75, 78, 79, 87, 78 ]) (Some (false, (100, 2, 0, 0, 0, [])))
+    (cond (eqb n.0 1 || eqb n.0 7) (elim (attr ss es i) [ None ↦ None | Some s ↦ Some (false, (106, s, 0, 0, 0, [ 46, 84, 46 ])) ])
+    (cond (is_call es i [ 69, 88, 73, 83, 84, 83 ])
+        (elim (attr ss es (argument es i)) [ None ↦ None | Some s ↦ Some (false, (105, s, 0, 0, 0, [])) ])
+    (cond (is_call es i [ 73, 70, 67, 67, 79, 78, 83, 69, 67, 85, 84, 73, 86, 69, 83, 69, 71, 77, 69, 78, 84, 83 ])
+        (elim (attr ss es (argument es i)) [ None ↦ None | Some s ↦ Some (false, (148, s, 0, 0, 0, [])) ])
+    (cond (eqb n.0 6) (core_binary ss t prefix es n.3 n.1 n.2) None))))))) None
+
+-- The same comparison with a string or with zero, for a slot whose value names its type: TYPE('x') or TYPE(1.).
+abbrev pub wrapped : Core → Core
+wrapped c = (c.0, cond (eqb c.1.0 108) (142, c.1.1, 1, 0, 0, c.1.5) (160, c.1.1, c.1.2, 0, 0, []))
+
+-- ---- Conditions
+
+abbrev pub IsNot : List AstNode → ℕ → ℕ → Type 0
+IsNot ast r x = get_elem? ast r ≡ Some (101, x, 0, 0, 0, [])
+
+abbrev pub IsCore : List AstNode → ℕ → Core → Type 0
+IsCore ast r c = ((c.0 ≡ false) × (get_elem? ast r ≡ Some c.1))
+    ⊎ ((c.0 ≡ true) × (x : ℕ) × (get_elem? ast x ≡ Some c.1) × IsNot ast r x)
+
+-- The tag of NOT, AND, OR and XOR, or 0
+abbrev pub connective : Expr → ℕ
+connective n = cond (eqb n.0 5 && same n.3 [ 78, 79, 84 ]) 101
+    (cond (eqb n.0 6) (cond (same n.3 [ 65, 78, 68 ]) 102 (cond (same n.3 [ 79, 82 ]) 103 (cond (same n.3 [ 88, 79, 82 ]) 104 0))) 0)
+
+abbrev pub Inconstant : List AstNode → ℕ → Type 0
+Inconstant ast r = (nd : AstNode) × (get_elem? ast r ≡ Some nd) × (nd.0 ≢ 100)
+
+-- The tag at the root of what a call of a schema function becomes, or 0 for any tag.
+-- 140 IfcUniquePropertyName, IfcUniqueQuantityNames, IfcUniquePropertyTemplateNames, IfcUniquePropertySetNames,
+-- 141 IfcUniqueDefinitionNames, 146 IfcConstraintsParamBSpline, 148 IfcConsecutiveSegments,
+-- 149 IfcLoopHeadToTail, IfcPathHeadToTail, 153 IfcCorrectDimensions, 154 IfcCorrectUnitAssignment,
+-- NOT IfcCorrectFillAreaStyle, OR IfcCurveWeightsPositive, IfcSurfaceWeightsPositive,
+-- IF IfcCorrectLocalPlacement, IfcCorrectObjectAssignment, IfcShapeRepresentationTypes,
+-- IfcTaperedSweptAreaProfiles, IfcTopologyRepresentationTypes
+abbrev pub function_tag : Word → ℕ
+function_tag w =
+    cond (same w [ 73, 70, 67, 85, 78, 73, 81, 85, 69, 80, 82, 79, 80, 69, 82, 84, 89, 78, 65, 77, 69 ]
+        || same w [ 73, 70, 67, 85, 78, 73, 81, 85, 69, 81, 85, 65, 78, 84, 73, 84, 89, 78, 65, 77, 69, 83 ]
+        || same w [ 73, 70, 67, 85, 78, 73, 81, 85, 69, 80, 82, 79, 80, 69, 82, 84, 89, 84, 69, 77, 80, 76, 65, 84, 69, 78, 65, 77, 69, 83 ]
+        || same w [ 73, 70, 67, 85, 78, 73, 81, 85, 69, 80, 82, 79, 80, 69, 82, 84, 89, 83, 69, 84, 78, 65, 77, 69, 83 ]) 140
+    (cond (same w [ 73, 70, 67, 85, 78, 73, 81, 85, 69, 68, 69, 70, 73, 78, 73, 84, 73, 79, 78, 78, 65, 77, 69, 83 ]) 141
+    (cond (same w [ 73, 70, 67, 67, 79, 78, 83, 84, 82, 65, 73, 78, 84, 83, 80, 65, 82, 65, 77, 66, 83, 80, 76, 73, 78, 69 ]) 146
+    (cond (same w [ 73, 70, 67, 67, 79, 78, 83, 69, 67, 85, 84, 73, 86, 69, 83, 69, 71, 77, 69, 78, 84, 83 ]) 148
+    (cond (same w [ 73, 70, 67, 76, 79, 79, 80, 72, 69, 65, 68, 84, 79, 84, 65, 73, 76 ]
+        || same w [ 73, 70, 67, 80, 65, 84, 72, 72, 69, 65, 68, 84, 79, 84, 65, 73, 76 ]) 149
+    (cond (same w [ 73, 70, 67, 67, 79, 82, 82, 69, 67, 84, 68, 73, 77, 69, 78, 83, 73, 79, 78, 83 ]) 153
+    (cond (same w [ 73, 70, 67, 67, 79, 82, 82, 69, 67, 84, 85, 78, 73, 84, 65, 83, 83, 73, 71, 78, 77, 69, 78, 84 ]) 154
+    (cond (same w [ 73, 70, 67, 67, 79, 82, 82, 69, 67, 84, 70, 73, 76, 76, 65, 82, 69, 65, 83, 84, 89, 76, 69 ]) 101
+    (cond (same w [ 73, 70, 67, 67, 85, 82, 86, 69, 87, 69, 73, 71, 72, 84, 83, 80, 79, 83, 73, 84, 73, 86, 69 ]
+        || same w [ 73, 70, 67, 83, 85, 82, 70, 65, 67, 69, 87, 69, 73, 71, 72, 84, 83, 80, 79, 83, 73, 84, 73, 86, 69 ]) 103
+    (cond (same w [ 73, 70, 67, 67, 79, 82, 82, 69, 67, 84, 76, 79, 67, 65, 76, 80, 76, 65, 67, 69, 77, 69, 78, 84 ]
+        || same w [ 73, 70, 67, 67, 79, 82, 82, 69, 67, 84, 79, 66, 74, 69, 67, 84, 65, 83, 83, 73, 71, 78, 77, 69, 78, 84 ]
+        || same w [ 73, 70, 67, 83, 72, 65, 80, 69, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78, 84, 89, 80, 69, 83 ]
+        || same w [ 73, 70, 67, 84, 65, 80, 69, 82, 69, 68, 83, 87, 69, 80, 84, 65, 82, 69, 65, 80, 82, 79, 70, 73, 76, 69, 83 ]
+        || same w [ 73, 70, 67, 84, 79, 80, 79, 76, 79, 71, 89, 82, 69, 80, 82, 69, 83, 69, 78, 84, 65, 84, 73, 79, 78, 84, 89, 80, 69, 83 ]) 157 0)))))))))
+
+abbrev pub call_tag : Expr → ℕ
+call_tag n = cond (eqb n.0 10) (function_tag n.3) 0
+
+-- The root is no constant and, unless `t` is 0, has tag `t`.
+abbrev pub Rooted : List AstNode → ℕ → ℕ → Type 0
+Rooted ast r t = (nd : AstNode) × (get_elem? ast r ≡ Some nd) × (nd.0 ≢ 100) × ((t ≡ 0) ⊎ (nd.0 ≡ t))
+
+-- A BOOLEAN slot `s` on one side of `=` or, if `neg`, `<>`, and a condition `y` on the other.
+abbrev pub FlagEquation : List Attr → List Expr → ℕ → Bool → ℕ → ℕ → Type 0
+FlagEquation ss es i neg s y = (n : Expr) × (x : ℕ) × (get_elem? es i ≡ Some n) × (n.0 ≡ 6)
+    × ((n.3 ≡ [ 61 ]) × (neg ≡ false) ⊎ (n.3 ≡ [ 60, 62 ]) × (neg ≡ true))
+    × ((n.1 ≡ x) × (n.2 ≡ y) ⊎ (n.2 ≡ x) × (n.1 ≡ y)) × (attr ss es x ≡ Some s)
+
+-- `s XOR y`, or its negation unless `neg`
+abbrev pub IsFlag : List AstNode → ℕ → Bool → ℕ → ℕ → Type 0
+IsFlag ast r neg s y = (f x : ℕ) × (get_elem? ast f ≡ Some (106, s, 0, 0, 0, [ 46, 84, 46 ]))
+    × (get_elem? ast x ≡ Some (104, f, y, 0, 0, [])) × ((neg ≡ true) × (r ≡ x) ⊎ (neg ≡ false) × IsNot ast r x)
+
+-- The tree at `r` of `ast` says what the expression at `i` of `es` says.
+pub data Means (ss : List Attr) (t : Table) (prefix : Word) (es : List Expr) (ast : List AstNode) : ℕ → ℕ → Type 0 where
+  m_core : (i r : ℕ) (c : Core) → core ss t prefix es i ≡ Some c → IsCore ast r c → Means ss t prefix es ast i r
+  m_wrapped : (i r : ℕ) (c : Core) → core ss t prefix es i ≡ Some c → (c.1.0 ≡ 108) ⊎ (c.1.0 ≡ 109) → IsCore ast r (wrapped c)
+      → Means ss t prefix es ast i r
+  m_not : (i r x : ℕ) (n : Expr) → get_elem? es i ≡ Some n → connective n ≡ 101
+      → Means ss t prefix es ast n.1 x → IsNot ast r x → Means ss t prefix es ast i r
+  m_binary : (i r x y : ℕ) (n : Expr) → get_elem? es i ≡ Some n → 102 ≤ connective n
+      → Means ss t prefix es ast n.1 x → Means ss t prefix es ast n.2 y
+      → get_elem? ast r ≡ Some (connective n, x, y, 0, 0, []) → Means ss t prefix es ast i r
+  m_flag : (i r y z : ℕ) (neg : Bool) (s : ℕ) → FlagEquation ss es i neg s y
+      → Means ss t prefix es ast y z → IsFlag ast r neg s z → Means ss t prefix es ast i r
+  -- A recognizer's work. This says only that it is no core predicate, no
+  -- connective and no constant, and which predicate or combinator a schema
+  -- function becomes. The rest of its meaning is tested and not proved.
+  m_recognized : (i r : ℕ) (n : Expr) → get_elem? es i ≡ Some n → core ss t prefix es i ≡ None → connective n ≡ 0
+      → Rooted ast r (call_tag n) → Means ss t prefix es ast i r
+
+-- ---- An attribute that a subtype derives
+
+-- The class with the slots `ts` derives a slot that the class with the slots `ss` reads.
+abbrev pub Rederives : List Attr → List Attr → Type 0
+Rederives ss ts = (i : ℕ) × (s u : Attr) × (get_elem? ss i ≡ Some s) × (get_elem? ts i ≡ Some u) × (s.2 ≡ false) × (u.2 ≡ true)
+
+-- At `r` is an IF whose guard `g` is the test for class `c` and whose THEN branch `th` is no constant.
+abbrev pub Chosen : List AstNode → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Chosen ast r c g th el = (get_elem? ast r ≡ Some (157, g, th, el, 0, [])) × (get_elem? ast g ≡ Some (116, c, 0, 0, 0, []))
+    × Inconstant ast th
+
+-- The tree at `r` says what the expression says for every instance that isn't of a class
+-- `c` which derives such a slot. What it says for the instances of `c` is tested and not proved.
+abbrev pub Elsewhere : List D.Entity → List ℕ → List Attr → Table → Word → List Expr → List AstNode → ℕ → ℕ → Type 0
+Elsewhere ents ps ss t prefix es ast i r =
+    (c g th el : ℕ) × Rederives ss (attrs ents ps 128 c)
+    × Chosen ast r c g th el × Means ss t prefix es ast i el
+
+-- The children of a combinator move with their list.
+abbrev pub shifted : AstNode → ℕ → AstNode
+shifted n k = let wrap = λ (x : ℕ). cond (ltb x 4294967296) x (x - 4294967296) in
+    let two = (leb 102 n.0 && leb n.0 104) || eqb n.0 157 in
+    (n.0, cond (eqb n.0 101 || two) (wrap (n.1 + k)) n.1, cond two (wrap (n.2 + k)) n.2,
+     cond (eqb n.0 156 || eqb n.0 157) (wrap (n.3 + k)) n.3, n.4, n.5)

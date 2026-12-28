@@ -1,0 +1,220 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, length
+from Rattle.scanner.specs.Grammar use At, Away, Ended, NotClass, space, digit, letter, key_rest, Trivia, Record, ComplexRecord, AnyRecord, Refusal, RefusalAny, BeforeEq, BeforeKey, BeforeGroup
+from Rattle.scanner.specs.Grammar.Refusal use missing_hash, bad_id, missing_eq, missing_key, bad_group, missing_semi
+from Rattle.scanner.specs.Grammar.RefusalAny use any_missing_hash, any_bad_id, any_missing_eq, any_missing_head, any_bad_group, any_missing_semi, any_bad_complex_group, any_missing_complex_semi
+from Rattle.scanner.specs.Groups use group_after, group_opens, group_unique, group_clash
+from Rattle.scanner.specs.Spacing use trivia_forward, trivia_unique, TriviaStep, TriviaWalk, trivia_before, trivia_done, trivia_cons
+from Rattle.scanner.specs.Numbers use no_number_clash, digits_unique, key_first, key_unique, class_clash
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+-- If the byte after trivia is punctuation, neither IDs nor keywords can
+-- extend through the gap. This includes an empty gap.
+abbrev pub Break : List ℕ → ℕ → Type 0
+Break bs i = NotClass digit bs i × NotClass key_rest bs i
+
+pub break_at : {bs : List ℕ} {i b : ℕ} → At bs i b → digit b ≡ false → key_rest b ≡ false → Break bs i
+break_at {b = b} a d k = (inr (b, a, d), inr (b, a, k))
+
+pub walk_break : {bs : List ℕ} {j i : ℕ} → TriviaWalk bs j i → Break bs j → Break bs i
+walk_break trivia_done br = br
+walk_break (trivia_cons _ _ (inl a) _) br = break_at a.2 (grind) (grind)
+walk_break (trivia_cons _ _ (inr a) _) br = break_at a.0.0 (grind) (grind)
+
+pub ended_at : {bs : List ℕ} {i b : ℕ} → At bs i b → space b ≡ false → (b ≡ 47 → ⊥) → Ended bs i
+ended_at {b = b} a ns other = inr (b, a, ns, λ pair. absurd (other (grind)))
+
+pub clash : {bs : List ℕ} {i b : ℕ} → Away bs i b → At bs i b → ⊥
+clash {bs} {i} away a = grind (at_bound bs i a)
+
+-- Recover the maximality witnesses from the positive grammar alone.
+canonical : {bs : List ℕ} {s id k h end : ℕ} (r : Record bs s id k h end)
+    → BeforeGroup bs s r.2
+canonical {bs} {s} {id} {k} {h} r =
+    let left = walk_break (trivia_before r.8 trivia_done) (break_at r.9 (grind) (grind)) in
+    let start = key_first r.11 in
+    let paren = group_opens r.13 in
+    let right = walk_break (trivia_before r.12 trivia_done) (break_at paren (grind) (grind)) in
+    let eq : BeforeEq bs s r.1 =
+        (r.0, id, r.5, r.6, r.7, r.4, left.0, r.8, ended_at r.9 (grind) (λ p. grind)) in
+    let key : BeforeKey bs s k =
+        (r.1, eq, r.9, r.10, ended_at start.1 (grind) (λ p. grind)) in
+    (k, h, key, r.11, right.1, r.12, ended_at paren (grind) (λ p. grind))
+
+eq_unique : {bs : List ℕ} {s i j : ℕ} → BeforeEq bs s i → BeforeEq bs s j → i ≡ j
+eq_unique a b =
+    let same = digits_unique a.4 b.4 a.6 b.6 in
+    trivia_unique a.7 a.8 (grind same) b.8
+
+word_unique : {bs : List ℕ} {s i j : ℕ} → BeforeKey bs s i → BeforeKey bs s j → i ≡ j
+word_unique a b =
+    let same = eq_unique a.1 b.1 in
+    trivia_unique a.3 a.4 (grind same) b.4
+
+opening_unique : {bs : List ℕ} {s i j : ℕ} → BeforeGroup bs s i → BeforeGroup bs s j → i ≡ j
+opening_unique a b =
+    let k = word_unique a.2 b.2 in
+    let h = key_unique {j = b.1} a.3 (grind k) a.4 b.4 in
+    trivia_unique a.5 a.6 (grind h) b.6
+
+pub excludes_record : {bs : List ℕ} {s id k h end : ℕ}
+    → Refusal bs s → Record bs s id k h end → ⊥
+unfolding canonical
+excludes_record (missing_hash bad) r = clash bad r.5
+excludes_record (bad_id hash bad) r =
+    let stop = walk_break (trivia_before r.8 trivia_done) (break_at r.9 (grind) (grind)) in
+    no_number_clash bad r.7 r.6 r.4 stop.0
+excludes_record (missing_eq e a bad) r =
+    let same = eq_unique a (canonical r).2.1 in
+    clash bad (grind same)
+excludes_record (missing_key k a bad) r =
+    let same = word_unique a (canonical r).2 in
+    let head = key_first r.11 in
+    class_clash {b = head.0} bad (grind same) head.2
+excludes_record (bad_group i a bad) r =
+    let same = opening_unique a (canonical r) in
+    group_clash {i = r.3} bad (grind same)
+excludes_record (missing_semi i z t a g sp stop bad) r =
+    let opening = opening_unique a (canonical r) in
+    let close = group_unique {j = r.3} g (grind opening) in
+    let semi = trivia_unique sp stop (grind close) (ended_at r.15 (grind) (λ p. grind)) in
+    clash bad (grind semi)
+
+pub record_unique : {bs : List ℕ} {s v k h e w l m f : ℕ}
+    → Record bs s v k h e → Record bs s w l m f
+    → (v ≡ w) × (k ≡ l) × (h ≡ m) × (e ≡ f)
+unfolding canonical
+record_unique {m = m} a b =
+    let x = canonical a in
+    let y = canonical b in
+    let id = digits_unique a.7 b.7 x.2.1.6 y.2.1.6 in
+    let start = word_unique x.2 y.2 in
+    let word = key_unique {j = m} a.11 (grind start) x.4 y.4 in
+    let opening = opening_unique x y in
+    let close = group_unique {j = b.3} a.13 (grind opening) in
+    let semi = trivia_unique a.14 (ended_at a.15 (grind) (λ p. grind))
+      (grind close) (ended_at b.15 (grind) (λ p. grind)) in
+    (id.1, grind start, word, omega (trivia_forward a.14, trivia_forward b.14, group_after a.13, group_after b.13))
+
+pub record_start : {bs : List ℕ} {s v k h e : ℕ} → Record bs s v k h e → Ended bs s
+record_start r = ended_at r.5 (grind) (λ p. grind)
+
+pub record_not_eof : {bs : List ℕ} {s v k h e : ℕ} → Record bs s v k h e → s < length bs
+record_not_eof {bs} {s} r = at_bound bs s r.5
+
+-- Recover the BeforeKey witness from a complex entity instance #id = (...);.
+canonical_complex : {bs : List ℕ} {s id opening end : ℕ} (r : ComplexRecord bs s id opening end)
+    → BeforeKey bs s opening
+canonical_complex {bs} {s} {id} {opening} r =
+    let left = walk_break (trivia_before r.7 trivia_done) (break_at r.8 (grind) (grind)) in
+    let paren = group_opens r.10 in
+    let eq : BeforeEq bs s r.1 =
+        (r.0, id, r.4, r.5, r.6, r.3, left.0, r.7, ended_at r.8 (grind) (λ p. grind)) in
+    (r.1, eq, r.8, r.9, ended_at paren (grind) (λ p. grind))
+
+-- Simple records start with a letter at k; complex instances start with '(' (40) at k.
+simple_not_complex : {bs : List ℕ} {s v k h e w o f : ℕ}
+    → Record bs s v k h e → ComplexRecord bs s w o f → ⊥
+unfolding canonical canonical_complex
+simple_not_complex a b =
+    let same = word_unique (canonical a).2 (canonical_complex b) in
+    let head = key_first a.11 in
+    let paren = group_opens b.10 in
+    grind (same, head, paren)
+
+pub complex_unique : {bs : List ℕ} {s v o e w p f : ℕ}
+    → ComplexRecord bs s v o e → ComplexRecord bs s w p f
+    → (v ≡ w) × (o ≡ p) × (e ≡ f)
+unfolding canonical_complex
+complex_unique a b =
+    let x = canonical_complex a in
+    let y = canonical_complex b in
+    let id = digits_unique a.6 b.6 x.1.6 y.1.6 in
+    let opening = word_unique x y in
+    let close = group_unique {j = b.2} a.10 (grind opening) in
+    let semi = trivia_unique a.11 (ended_at a.12 (grind) (λ p. grind))
+      (grind close) (ended_at b.12 (grind) (λ p. grind)) in
+    (id.1, opening, omega (trivia_forward a.11, trivia_forward b.11, group_after a.10, group_after b.10))
+
+pub any_record_unique : {bs : List ℕ} {s v k h e w l m f : ℕ}
+    → AnyRecord bs s v k h e → AnyRecord bs s w l m f
+    → (v ≡ w) × (k ≡ l) × (h ≡ m) × (e ≡ f)
+any_record_unique (inl a) (inl b) = record_unique a b
+any_record_unique (inl a) (inr b) = absurd (simple_not_complex a b.1)
+any_record_unique (inr a) (inl b) = absurd (simple_not_complex b a.1)
+any_record_unique (inr a) (inr b) =
+    let u = complex_unique a.1 b.1 in
+    (u.0, u.1, grind (a.0, b.0, u.1), u.2)
+
+pub simple_agrees : {bs : List ℕ} {s v k h e w l m f : ℕ}
+    → Record bs s v k h e → AnyRecord bs s w l m f
+    → (v ≡ w) × (k ≡ l) × (h ≡ m) × (e ≡ f)
+simple_agrees a b = any_record_unique (inl a) b
+
+pub excludes_any_record : {bs : List ℕ} {s id k h end : ℕ}
+    → RefusalAny bs s → AnyRecord bs s id k h end → ⊥
+unfolding canonical canonical_complex
+excludes_any_record (any_missing_hash bad) (inl r) = clash bad r.5
+excludes_any_record (any_missing_hash bad) (inr r) = clash bad r.1.4
+excludes_any_record (any_bad_id hash bad) (inl r) =
+    let stop = walk_break (trivia_before r.8 trivia_done) (break_at r.9 (grind) (grind)) in
+    no_number_clash bad r.7 r.6 r.4 stop.0
+excludes_any_record (any_bad_id hash bad) (inr r) =
+    let stop = walk_break (trivia_before r.1.7 trivia_done) (break_at r.1.8 (grind) (grind)) in
+    no_number_clash bad r.1.6 r.1.5 r.1.3 stop.0
+excludes_any_record (any_missing_eq e a bad) (inl r) =
+    let same = eq_unique a (canonical r).2.1 in
+    clash bad (grind same)
+excludes_any_record (any_missing_eq e a bad) (inr r) =
+    let same = eq_unique a (canonical_complex r.1).1 in
+    clash bad (grind same)
+excludes_any_record (any_missing_head k a bad_let bad_paren) (inl r) =
+    let same = word_unique a (canonical r).2 in
+    let head = key_first r.11 in
+    class_clash {b = head.0} bad_let (grind same) head.2
+excludes_any_record (any_missing_head k a bad_let bad_paren) (inr r) =
+    let same = word_unique a (canonical_complex r.1) in
+    let paren = group_opens r.1.10 in
+    clash bad_paren (grind same)
+excludes_any_record (any_bad_group i a bad) (inl r) =
+    let same = opening_unique a (canonical r) in
+    group_clash {i = r.3} bad (grind same)
+excludes_any_record (any_bad_group i a bad) (inr r) =
+    let same = word_unique a.2 (canonical_complex r.1) in
+    let head = key_first a.3 in
+    let paren = group_opens r.1.10 in
+    grind (same, head, paren)
+excludes_any_record (any_missing_semi i z t a g sp stop bad) (inl r) =
+    let opening = opening_unique a (canonical r) in
+    let close = group_unique {j = r.3} g (grind opening) in
+    let semi = trivia_unique sp stop (grind close) (ended_at r.15 (grind) (λ p. grind)) in
+    clash bad (grind semi)
+excludes_any_record (any_missing_semi i z t a g sp stop bad) (inr r) =
+    let same = word_unique a.2 (canonical_complex r.1) in
+    let head = key_first a.3 in
+    let paren = group_opens r.1.10 in
+    grind (same, head, paren)
+excludes_any_record (any_bad_complex_group k a paren bad) (inl r) =
+    let same = word_unique a (canonical r).2 in
+    let head = key_first r.11 in
+    grind (same, head, paren)
+excludes_any_record (any_bad_complex_group k a paren bad) (inr r) =
+    let same = word_unique a (canonical_complex r.1) in
+    group_clash {i = r.1.2} bad (grind same)
+excludes_any_record (any_missing_complex_semi k z t a g sp stop bad) (inl r) =
+    let same = word_unique a (canonical r).2 in
+    let head = key_first r.11 in
+    let paren = group_opens g in
+    grind (same, head, paren)
+excludes_any_record (any_missing_complex_semi k z t a g sp stop bad) (inr r) =
+    let same = word_unique a (canonical_complex r.1) in
+    let close = group_unique {j = r.1.2} g (grind same) in
+    let semi = trivia_unique sp stop (grind close) (ended_at r.1.12 (grind) (λ p. grind)) in
+    clash bad (grind semi)
+
+pub any_record_start : {bs : List ℕ} {s v k h e : ℕ} → AnyRecord bs s v k h e → Ended bs s
+any_record_start (inl r) = record_start r
+any_record_start (inr r) = ended_at r.1.4 (grind) (λ p. grind)
+
+pub any_record_not_eof : {bs : List ℕ} {s v k h e : ℕ} → AnyRecord bs s v k h e → s < length bs
+any_record_not_eof (inl r) = record_not_eof r
+any_record_not_eof {bs} {s} (inr r) = at_bound bs s r.1.4

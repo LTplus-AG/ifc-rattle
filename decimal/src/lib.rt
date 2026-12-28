@@ -1,0 +1,50 @@
+//! Exact squared distance over variable-length, aligned decimal coefficients.
+#![total]
+#![targets("x86_64-linux")]
+
+fn distance(different: bool, a: &[u8], b: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures {
+        specs.Digits result ×
+        (specs.value result ≡ specs.distance different (specs.value a.now) (specs.value b.now))
+    }
+{
+    if different {
+        return bignat::add(a, b);
+    }
+    if let Some(d) = bignat::sub(a, b) {
+        return d;
+    }
+    match bignat::sub(b, a) {
+        Some(d) => d,
+        None => Vec::new(),
+    }
+}
+
+fn component(different: bool, a: &[u8], b: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures { specs.Digits result × (specs.value result ≡ specs.component different a.now b.now) }
+{
+    let d = distance(different, a, b);
+    bignat::mul(&d, &d)
+}
+
+/// Each bit states whether the corresponding endpoint signs differ.
+pub fn squared(signs: (bool, bool, bool),
+    ax: &[u8], bx: &[u8], ay: &[u8], by: &[u8], az: &[u8], bz: &[u8]) -> Vec<u8>
+    requires {
+        specs.Digits ax.now × specs.Digits bx.now × specs.Digits ay.now ×
+        specs.Digits by.now × specs.Digits az.now × specs.Digits bz.now
+    }
+    ensures {
+        specs.Digits result ×
+        (specs.value result ≡ specs.component signs.0 ax.now bx.now +
+         specs.component signs.1 ay.now by.now + specs.component signs.2 az.now bz.now)
+    }
+{
+    let x = component(signs.0, ax, bx);
+    let y = component(signs.1, ay, by);
+    let z = component(signs.2, az, bz);
+    let xy = bignat::add(&x, &y);
+    bignat::add(&xy, &z)
+}

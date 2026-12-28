@@ -1,0 +1,124 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.refs.crate.needs as needs
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.scanner.specs.Spacing use comment_unique, clear_excludes
+from Rattle.scanner.specs.Strings use literal-unique, literal-unclosed
+from Rattle.scanner.specs.Numbers use digits_unique, no_number_clash
+from Rattle.refs.specs use Path, Step, Bad, Refs, NoRefs
+from Rattle.refs.specs.Grammar.Path use begin, advance
+from RattleGenerated.Prelude use
+    ℕ, List, Some, None, [], ◌∷◌, ◌≡◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, length, inl, inr, ◌⊎◌, refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub walk-loop-i-init {𝓁} : needs.walk-loop-i-init-goal {𝓁}
+walk-loop-i-init p =
+    let init : Path p.args.bytes.now 0 [] = begin in
+    (omega, grind init)
+
+pub walk-loop-i-preserved {𝓁} : needs.walk-loop-i-preserved-goal {𝓁}
+walk-loop-i-preserved p =
+    let a = p.loop-i in
+    let end = p.in_ok-i.field-0 in
+    let ok = p.literal-i.ensures.value end p.in_ok-i.is in
+    let text = p.literal-i.ensures.sound end p.in_ok-i.is in
+    (ok.1, advance a.i end a.ids a.ids a.invariant.1 (grind, inl (grind, text, refl)))
+
+pub walk-loop-i-preserved-2 {𝓁} : needs.walk-loop-i-preserved-2-goal {𝓁}
+walk-loop-i-preserved-2 p =
+    let a = p.loop-i in
+    let end = p.in_ok-i-2.field-0 in
+    let ok = p.comment-i.ensures.value end p.in_ok-i-2.is in
+    let note = p.comment-i.ensures.sound end p.in_ok-i-2.is in
+    (ok.1, advance a.i end a.ids a.ids a.invariant.1 (grind, inr (inl ((grind, grind), note, refl))))
+
+pub walk-loop-i-preserved-3 {𝓁} : needs.walk-loop-i-preserved-3-goal {𝓁}
+walk-loop-i-preserved-3 p =
+    let a = p.loop-i in
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    let stop = p.number-id.ensures.maximal n.0 n.1 p.in_ok-id.is in
+    (ok.1, advance a.i n.1 a.ids p.borrow-push.new a.invariant.1
+      (grind, inr (inr (inl (n.0, grind, (ok.0, grind, ok.2, stop), p.push.ensures.value)))))
+
+pub walk-loop-i-preserved-4 {𝓁} : needs.walk-loop-i-preserved-4-goal {𝓁}
+walk-loop-i-preserved-4 p =
+    let a = p.loop-i in
+    let b = p.element-bytes in
+    (grind, advance a.i p.i.result a.ids a.ids a.invariant.1
+      (grind, inr (inr (inr (b.value, b.is, grind, grind,
+        λ pair. grind (at_bound p.args.bytes.now (a.i + 1) pair.1), grind, refl)))))
+
+-- From the same position only one rule can fire, and it has a unique endpoint.
+step_unique : {bs : List ℕ} {i j k : ℕ} {xs ys zs : List ℕ}
+    → Step bs i xs j ys → Step bs i xs k zs → (j ≡ k) × (ys ≡ zs)
+step_unique (_, inl a) (_, inl b) = (literal-unique a.1 b.1, grind)
+step_unique (_, inl a) (_, inr b) = absurd grind
+step_unique (_, inr a) (_, inl b) = absurd grind
+step_unique (_, inr (inl a)) (_, inr (inl b)) = (comment_unique a.1 b.1, grind)
+step_unique (_, inr (inl a)) (_, inr (inr b)) = absurd grind
+step_unique (_, inr (inr a)) (_, inr (inl b)) = absurd grind
+step_unique (_, inr (inr (inl a))) (_, inr (inr (inl b))) =
+    let same = digits_unique a.2.2 b.2.2 a.2.3 b.2.3 in
+    (same.0, grind same)
+step_unique (_, inr (inr (inl a))) (_, inr (inr (inr b))) = absurd grind
+step_unique (_, inr (inr (inr a))) (_, inr (inr (inl b))) = absurd grind
+step_unique (_, inr (inr (inr a))) (_, inr (inr (inr b))) = grind
+
+abbrev Final : List ℕ → ℕ → Type 0
+Final bs i = (i ≡ length bs) ⊎ Bad bs i
+
+step_clash : {bs : List ℕ} {i j : ℕ} {xs ys : List ℕ}
+    → Step bs i xs j ys → Final bs i → ⊥
+step_clash step (inl eof) = omega
+step_clash (_, inl a) (inr (inl b)) = literal-unclosed a.1 b.1
+step_clash (_, inl a) (inr (inr b)) = grind
+step_clash (_, inr a) (inr (inl b)) = grind
+step_clash (_, inr (inl a)) (inr (inr (inl b))) = clear_excludes b.1 a.1
+step_clash (_, inr (inl a)) (inr (inr (inr b))) = grind
+step_clash (_, inr (inr a)) (inr (inr (inl b))) = grind
+step_clash (_, inr (inr (inl a))) (inr (inr (inr b))) =
+    no_number_clash b.1 a.2.2 a.2.0 a.2.1 a.2.3
+step_clash (_, inr (inr (inr a))) (inr (inr (inr b))) = grind
+
+-- Turn the prefix grammar around so two derivations can be compared from byte zero.
+data Forward (bs : List ℕ) (end : ℕ) (out : List ℕ) : ℕ → List ℕ → Type 0 where
+  finish : Forward bs end out end out
+  next : (i j : ℕ) (xs ys : List ℕ) → Step bs i xs j ys
+      → Forward bs end out j ys → Forward bs end out i xs
+
+forward : {bs : List ℕ} {i end : ℕ} {xs out : List ℕ}
+    → Path bs i xs → Forward bs end out i xs → Forward bs end out 0 []
+forward begin tail = tail
+forward (advance i j xs ys prev step) tail = forward prev (next i j xs ys step tail)
+
+unique : {bs : List ℕ} {j k : ℕ} {ys zs : List ℕ} {i : ℕ} {xs : List ℕ}
+    → Forward bs j ys i xs → Forward bs k zs i xs → Final bs j → Final bs k
+    → (j ≡ k) × (ys ≡ zs)
+unique finish finish a b = (refl, refl)
+unique finish (next _ _ _ _ step _) a b = absurd (step_clash step a)
+unique (next _ _ _ _ step _) finish a b = absurd (step_clash step b)
+unique (next _ _ _ _ x p) (next _ _ _ _ y q) a b =
+    unique p (grind (step_unique x y)) a b
+
+pub refs_unique : {bs xs ys : List ℕ} → Refs bs xs → Refs bs ys → xs ≡ ys
+refs_unique a b = (unique (forward a finish) (forward b finish) (inl refl) (inl refl)).1
+
+bad_before_end : {bs : List ℕ} {i : ℕ} → Bad bs i → i < length bs
+bad_before_end {bs} {i} (inl a) = at_bound bs i a.0
+bad_before_end {bs} {i} (inr (inl a)) = at_bound bs i a.0.0
+bad_before_end {bs} {i} (inr (inr a)) = at_bound bs i a.0
+
+pub refs_clash : {bs xs : List ℕ} → Refs bs xs → NoRefs bs → ⊥
+refs_clash a b =
+    let eq = unique (forward a finish) (forward b.2 finish) (inl refl) (inr b.3) in
+    omega (bad_before_end b.3)
+
+pub collect-returns-clause-complete {𝓁} : needs.collect-returns-clause-complete-goal {𝓁}
+collect-returns-clause-complete p ids candidate =
+    let cases : (p.walk.result ≡ None) ⊎ ((ys : List ℕ) × (p.walk.result ≡ Some ys)) = grind in
+    elim cases [
+      | inl failed ↦ absurd (refs_clash candidate (p.walk.ensures.refused failed))
+      | inr ok ↦ grind (refs_unique candidate (p.walk.ensures.sound ok.0 ok.1))
+    ]

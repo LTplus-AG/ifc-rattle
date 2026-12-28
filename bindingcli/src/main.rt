@@ -1,0 +1,25 @@
+//! Select one of two compiled schema revisions. No caller-defined layouts.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+mod ifc4;
+mod ifc4x3;
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let shapes = input.len() > 0 && input[0] == b'W';
+    let i = if shapes { 1 } else { 0 };
+    if input.len() < i + 2 || input[i + 1] != b'\n' { return 2; }
+    let mode = input[i];
+    if mode != b'4' && mode != b'3' { return 2; }
+    let bytes = &input[i+2..];
+    let report = if shapes {
+        wr11::select(bytes, mode, &ifc4::table(), &ifc4x3::table())
+    } else {
+        ledger::select(bytes, mode, &ifc4::table(), &ifc4x3::table())
+    };
+    let Some(report) = report else { return 1; };
+    let mut out = io::stdout().lock();
+    if out.write_all(&report).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

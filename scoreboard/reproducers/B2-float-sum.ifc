@@ -1,0 +1,10 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('exact-comparison-true.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCASYMMETRICISHAPEPROFILEDEF(.AREA.,$,$,1.,0.30000000000000001,0.01,0.1,$,1.,0.2,$,$,$,$,$);
+ENDSEC;
+END-ISO-10303-21;

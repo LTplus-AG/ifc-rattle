@@ -1,0 +1,118 @@
+//! Decode a schema-only prefix, then pass the untouched IFC bytes to reftypes.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use binding::Entry;
+use reftypes::{NamedDomain, SlotDomain};
+use std::io::{self, Read, Write};
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if n > self.bytes.len() { return None; }
+        let (head, tail) = self.bytes.split_at(n);
+        self.bytes = tail;
+        Some(head)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+
+    fn count(&mut self) -> Option<u32> {
+        let b = self.take(4)?;
+        Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn flag(&mut self) -> Option<bool> {
+        match self.byte()? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+
+    fn text(&mut self) -> Option<Vec<u8>> {
+        let n = self.count()? as usize;
+        Some(self.take(n)?.to_vec())
+    }
+
+    fn numbers(&mut self, n: usize) -> Option<Vec<u32>> {
+        let mut output = Vec::new();
+        for _ in 0..n { output.push(self.count()?); }
+        Some(output)
+    }
+
+    fn names(&mut self) -> Option<Vec<NamedDomain>> {
+        let count = self.count()?;
+        let mut output = Vec::new();
+        for _ in 0..count {
+            output.push((self.text()?, self.count()?));
+        }
+        Some(output)
+    }
+
+    fn program(&mut self) -> Option<Vec<SlotDomain>> {
+        let n = self.count()?;
+        let mut domains = Vec::new();
+        for _ in 0..n {
+            let kind = self.byte()?;
+            let m = self.count()? as usize;
+            let choices = self.numbers(m)?;
+            let names = self.names()?;
+            let range = (self.count()?, self.count()?, self.flag()?);
+            if kind > 11 { return None; }
+            domains.push((kind, choices, names, range));
+        }
+        Some(domains)
+    }
+}
+
+type Schema = (bool, Vec<Entry>, Vec<u32>, Vec<SlotDomain>, Vec<Vec<u32>>);
+
+fn schema(input: &[u8]) -> Option<Schema> {
+    let mut r = Reader { bytes: input };
+    let x3 = r.flag()?;
+    let classes = r.count()? as usize;
+    let mut table = Vec::new();
+    let mut parents = vec![0];
+    let mut layouts = Vec::new();
+    for _ in 0..classes {
+        let name = r.text()?;
+        let slots = r.text()?;
+        let abstract_class = r.flag()?;
+        let parent = r.count()?;
+        if parent as usize > classes { return None; }
+        layouts.push(r.numbers(slots.len())?);
+        table.push((name, slots, abstract_class));
+        parents.push(parent);
+    }
+    let domains = r.program()?;
+    if r.bytes.len() != 0 { return None; }
+    Some((x3, table, parents, domains, layouts))
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let mut r = Reader { bytes: &input };
+    let Some(size) = r.count() else { return 2; };
+    let Some(raw_schema) = r.take(size as usize) else { return 2; };
+    let Some((x3, table, parents, domains, layouts)) = schema(raw_schema) else { return 2; };
+    // A broken table is the caller's fault whatever the model says, so it is reported before the header.
+    if !reftypes::valid(&table, &parents, &domains, &layouts) { return 2; }
+    if !profile::matches(r.bytes, x3) { return 1; }
+    let Some(report) = reftypes::check(r.bytes, &table, &parents, &domains, &layouts) else { return 1; };
+    let mut out = io::stdout().lock();
+    for (id, class_index, status, fields) in report {
+        if write!(out, "R {} {} {}", id, class_index, status).is_err() { return 4; }
+        for (start, end, layout, accepted) in fields {
+            if write!(out, " {} {} {} {}", start, end, layout, u8::from(accepted)).is_err() { return 4; }
+        }
+        if out.write_all(b"\n").is_err() { return 4; }
+    }
+    if out.flush().is_err() { 4 } else { 0 }
+}

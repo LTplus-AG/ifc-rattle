@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "uniqueness",
+    visibility = ["//visibility:public"],
+    deps = ["//inverses", "//conformance", "//sources", "//envelope", "//binding", "//dispatch", "//profile", "//stepstr", "//wire", "@rattle//library/std"],
+)

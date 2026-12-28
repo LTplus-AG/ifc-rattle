@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌≡◌, ◌+◌, ◌-◌, ◌*◌
+
+abbrev pub XYZ : Type 0
+XYZ = ℕ × ℕ × ℕ
+
+abbrev pub Bounded : XYZ → Type 0
+Bounded p = (p.0 ≤ 2000000000) × (p.1 ≤ 2000000000) × (p.2 ≤ 2000000000)
+
+-- Natural subtraction saturates at zero. A common translation cancels.
+abbrev pub delta : ℕ → ℕ → ℕ
+delta a b = (a - b) + (b - a)
+
+abbrev pub distance_component : ℕ → ℕ → ℕ
+distance_component a b = delta a b * delta a b
+
+abbrev pub Squared : XYZ → XYZ → ℕ → Type 0
+Squared a b v = Bounded a × Bounded b ×
+    (v ≡ distance_component a.0 b.0 + distance_component a.1 b.1 + distance_component a.2 b.2)

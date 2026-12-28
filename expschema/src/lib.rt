@@ -1,0 +1,48 @@
+//! Compile EXPRESS bytes and bind IFC records with the resulting policies.
+#![targets("x86_64-linux")]
+#![total]
+use binding::Entry;
+
+fn read(exp_bytes: &[u8]) -> Option<expdecl::Schema>
+    ensures { result ≡ specs.read exp_bytes.now }
+{
+    let lines = explex::lex(exp_bytes)?;
+    expdecl::parse(&lines)
+}
+
+fn build(exp_bytes: &[u8]) -> Option<(Vec<Entry>, Vec<u32>)>
+    ensures aligned { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → length ps ≡ length t + 1 }
+    ensures sorted { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.StrictlySorted t }
+    ensures unique_names { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.UniqueNames t }
+    ensures policies { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.ValidPolicies t }
+    ensures sound { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.Compiled exp_bytes.now t ps }
+    ensures complete { (t : specs.Table) (ps : List ℕ) → specs.Compiled exp_bytes.now t ps → result ≡ Some (t, ps) }
+{
+    let schema = read(exp_bytes)?;
+    expflat::compile(&schema)
+}
+
+/// Sorted table and one-based parent IDs. Zero is the root sentinel.
+pub fn compile(exp_bytes: &[u8]) -> Option<(Vec<Entry>, Vec<u32>)>
+    ensures aligned { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → length ps ≡ length t + 1 }
+    ensures sorted { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.StrictlySorted t }
+    ensures unique_names { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.UniqueNames t }
+    ensures policies { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.ValidPolicies t }
+    ensures sound { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.Compiled exp_bytes.now t ps }
+    ensures complete { (t : specs.Table) (ps : List ℕ) → specs.Compiled exp_bytes.now t ps → result ≡ Some (t, ps) }
+    ensures refused { result ≡ None → (t : specs.Table) (ps : List ℕ) → ¬ specs.Compiled exp_bytes.now t ps }
+{
+    build(exp_bytes)
+}
+
+/// Compile the supplied EXPRESS schema, verify SCHEMA matches FILE_SCHEMA, and render.
+pub fn compile_and_render(exp_bytes: &[u8], ifc_bytes: &[u8]) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Rendered exp_bytes.now ifc_bytes.now out }
+    ensures complete { (out : List ℕ) → specs.Rendered exp_bytes.now ifc_bytes.now out → result ≡ Some out }
+    ensures refused { result ≡ None → (out : List ℕ) → ¬ specs.Rendered exp_bytes.now ifc_bytes.now out }
+{
+    let schema = read(exp_bytes)?;
+    if !expheader::matches(&schema.2, ifc_bytes) { return None; }
+    let (table, _) = expflat::compile(&schema)?;
+    ledger::render(ifc_bytes, &table)
+}

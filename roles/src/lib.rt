@@ -1,0 +1,65 @@
+//! Inverse role cardinalities and IfcShapeModel.WR11 over source-ordered events.
+#![total]
+#![targets("x86_64-linux")]
+
+fn member(ids: &[u32], target: u32) -> bool
+    ensures sound { result ≡ true → specs.Member ids.now target }
+    ensures absent { result ≡ false → ¬ specs.Member ids.now target }
+{
+    let mut i = 0;
+    while i < ids.len() {
+        if ids[i] == target {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn hit(events: &[(u32, u8, Vec<u32>)], target: u32, tag: u8, i: usize) -> bool
+    requires { i < length events.now }
+    ensures sound { result ≡ true → specs.Hit events.now target tag i }
+    ensures absent { result ≡ false → ¬ specs.Hit events.now target tag i }
+{
+    events[i].1 == tag && member(&events[i].2, target)
+}
+
+fn count(events: &[(u32, u8, Vec<u32>)], target: u32, tag: u8) -> usize
+    ensures { specs.Count events.now target tag (length events.now) result }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < events.len() {
+        if hit(events, target, tag, i) {
+            n += 1;
+            i += 1;
+            continue;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn xor(a: bool, b: bool) -> bool
+    ensures { result ≡ specs.xor a b }
+{
+    a != b
+}
+
+fn decide(events: &[(u32, u8, Vec<u32>)], target: u32) -> (usize, usize, usize, bool)
+    ensures { specs.Evaluated events.now target result }
+{
+    let p = count(events, target, 1);
+    let m = count(events, target, 2);
+    let a = count(events, target, 3);
+    (p, m, a, xor(xor(p == 1, m == 1), a == 1))
+}
+
+/// Each count uses one inverse SET of owner rows. Three singleton
+/// sets satisfy the two left-associated XORs, as does a single one.
+pub fn evaluate(events: &[(u32, u8, Vec<u32>)], target: u32) -> (usize, usize, usize, bool)
+    ensures { specs.Evaluated events.now target result }
+    ensures complete { (v : specs.Verdict) → specs.Evaluated events.now target v → result ≡ v }
+{
+    decide(events, target)
+}

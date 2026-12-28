@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.project.specs use Clear
+from Rattle.project.crate.given use first-given
+
+abbrev pub first {𝓁} : first-given {𝓁, _}
+first = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ length p.rows.now) × Clear p.bytes.now p.rows.now p.start p.i;
+  loop-i-measure = λ p. length p.rows - p.i;
+}

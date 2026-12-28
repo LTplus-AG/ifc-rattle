@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.chain.specs use Fold, Acts
+from Rattle.chain.crate.given use compose_all-given
+
+abbrev pub compose_all {𝓁} : compose_all-given {𝓁, _}
+compose_all = record {
+  loop-i = λ p. (p.i ≤ length p.steps.now) × Fold p.steps.now p.i p.acc × Acts p.steps.now p.i p.acc;
+  loop-i-measure = λ p. length p.steps - p.i;
+}

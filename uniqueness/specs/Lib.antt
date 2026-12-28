@@ -1,0 +1,364 @@
+from RattleGenerated.Prelude use
+    List, Option, None, Bool, true, false, cond, eqb, not, ℕ, Some, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌≡◌, ◌<◌, ◌≤◌,
+    ◌&&◌, ◌||◌, ◌⊎◌, ◌/◌, ◌%◌, ⊤, inl, inr, refl
+from native.List use get_elem?
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Traits.Cmp use IsSorted, Ordering, Less, and_then, list_cmp, nat_cmp
+from Rattle.wire.specs use Field
+from std.Path use subst
+from Rattle.dispatch.specs use Table
+from Rattle.profile.specs use Matches
+from Rattle.sources.specs use Slice
+from Rattle.stepstr.specs use
+    Decoded, decoded_unique, ex_muller_x, ex_muller_x2, ex_muller_s, decoded_muller_x, decoded_muller_x2, decoded_muller_s
+pub from Rattle.envelope.specs use upper
+pub from Rattle.inverses.specs use Kind, Mask, Decides, Lineage, Declares, bit
+pub from Rattle.binding.specs use Row, Node, Cell, Model
+
+abbrev pub Rule : Type 0
+Rule = ℕ × List ℕ
+
+abbrev pub Schema : Type 0
+Schema = Table × List ℕ × List Rule
+
+abbrev pub Key : Type 0
+Key = List (List ℕ)
+
+-- ---- Keys
+
+abbrev pub folded : List ℕ → List ℕ
+folded [] = []
+folded (b ∷ bs) = upper b ∷ folded bs
+
+abbrev pub stripped : List ℕ → List ℕ
+stripped [] = []
+stripped (d ∷ ds) = cond (eqb d 48) (stripped ds) (d ∷ ds)
+
+abbrev pub dotted : List ℕ → Bool
+dotted [] = false
+dotted (b ∷ []) = eqb b 46
+dotted (b ∷ c ∷ bs) = dotted (c ∷ bs)
+
+-- A dot, and another one at the end. The real .5e2 is not an enumeration.
+abbrev pub enumeration : List ℕ → Bool
+enumeration [] = false
+enumeration (b ∷ bs) = eqb b 46 && dotted bs
+
+-- An apostrophe starts a string.
+abbrev pub quoted : List ℕ → Bool
+quoted [] = false
+quoted (b ∷ bs) = eqb b 39
+
+-- A code point as four bytes, the most significant one first.
+abbrev pub quad : ℕ → List ℕ
+quad c = c / 16777216 ∷ c / 65536 % 256 ∷ c / 256 % 256 ∷ c % 256 ∷ []
+
+abbrev pub wide : List ℕ → List ℕ
+wide [] = []
+wide (c ∷ cs) = quad c ++ wide cs
+
+-- The text of a string, or its exact bytes under another tag when ISO 10303-21
+-- gives it no text. The grammar is the relation that `stepstr` proves decode by.
+abbrev pub Quoted : List ℕ → List ℕ → Type 0
+Quoted bs out =
+    ((cps : List ℕ) × Decoded bs cps × (out ≡ 39 ∷ wide cps))
+    ⊎ (((cps : List ℕ) → ¬ Decoded bs cps) × (out ≡ 0 ∷ bs))
+
+-- Any other value. '#' starts an instance name and '"' a binary.
+abbrev pub plain : List ℕ → List ℕ
+plain [] = []
+plain (b ∷ bs) =
+    cond (eqb b 35) (35 ∷ stripped bs) (cond (eqb b 34 || enumeration (b ∷ bs)) (folded (b ∷ bs)) (b ∷ bs))
+
+-- The whole field is $ or *. Neither supplies a value.
+abbrev pub marker : List ℕ → Bool
+marker [] = false
+marker (b ∷ []) = eqb b 36 || eqb b 42
+marker (b ∷ c ∷ bs) = false
+
+abbrev pub Canon : List ℕ → List ℕ → Type 0
+Canon bs out = ((quoted bs ≡ true) × Quoted bs out) ⊎ ((quoted bs ≡ false) × (out ≡ plain bs))
+
+abbrev pub value : List ℕ → Option (List ℕ)
+value bs = cond (marker bs) None (Some bs)
+
+abbrev pub read : List ℕ → Option Cell → Option (List ℕ)
+read bs None = None
+read bs (Some c) = value (Slice bs c.0 c.1)
+
+abbrev pub field : List ℕ → Node → ℕ → Option (List ℕ)
+field bs n slot = read bs (get_elem? n.3 slot)
+
+abbrev pub both : Option (List ℕ) → Option Key → Option Key
+both None _ = None
+both (Some v) None = None
+both (Some v) (Some vs) = Some (v ∷ vs)
+
+-- The fields as written.
+abbrev pub key : List ℕ → Node → List ℕ → Option Key
+key bs n [] = Some []
+key bs n (s ∷ ss) = both (field bs n s) (key bs n ss)
+
+abbrev pub after : Key → Option Key → Option Key
+after done None = None
+after done (Some vs) = Some (done ++ vs)
+
+-- The canonical form of each field.
+abbrev pub Canons : Key → Key → Type 0
+Canons [] [] = ⊤
+Canons [] (v ∷ vs) = ⊥
+Canons (t ∷ ts) [] = ⊥
+Canons (t ∷ ts) (v ∷ vs) = Canon t v × Canons ts vs
+
+abbrev pub Keyed : List ℕ → Node → List ℕ → Key → Type 0
+Keyed bs n slots v = (texts : Key) × (key bs n slots ≡ Some texts) × Canons texts v
+
+-- ---- Instances
+
+-- Instance i belongs to the owner class and all fields of its key are set.
+abbrev pub Held : List ℕ → List ℕ → Rule → List Node → ℕ → Key → Type 0
+Held bs ps r ns i v =
+    (n : Node) × (get_elem? ns i ≡ Some n) × Kind ps n.1 r.0 × Keyed bs n r.1 v
+
+abbrev pub First : List ℕ → List ℕ → Rule → List Node → Key → ℕ → Type 0
+First bs ps r ns v i = Held bs ps r ns i v × ((j : ℕ) → j < i → ¬ Held bs ps r ns j v)
+
+abbrev pub Entry : Type 0
+Entry = Key × ℕ
+
+abbrev pub entry_cmp : Entry → Entry → Ordering
+entry_cmp x y = and_then (list_cmp (list_cmp nat_cmp) x.0 y.0) (nat_cmp x.1 y.1)
+
+abbrev pub Sorted : List Entry → Type 0
+Sorted all = IsSorted entry_cmp all
+
+-- The entries are exactly the keyed instances among the first count nodes.
+abbrev pub Index : List ℕ → List ℕ → Rule → List Node → ℕ → List Entry → Type 0
+Index bs ps r ns count all =
+    ((p : ℕ) (e : Entry) → get_elem? all p ≡ Some e → (e.1 < count) × Held bs ps r ns e.1 e.0)
+    × ((i : ℕ) (v : Key) → i < count → Held bs ps r ns i v → (p : ℕ) × (get_elem? all p ≡ Some (v, i)))
+
+abbrev pub Lower : List Entry → Entry → ℕ → Type 0
+Lower all probe at = (at ≤ length all)
+    × ((j : ℕ) (e : Entry) → j < at → get_elem? all j ≡ Some e → entry_cmp e probe ≡ Less)
+    × ((j : ℕ) (e : Entry) → at ≤ j → get_elem? all j ≡ Some e → ¬ (entry_cmp e probe ≡ Less))
+
+-- ---- Report
+
+abbrev pub Skip : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Skip before k id out =
+    (x y : List ℕ) × Field (before ++ [ 78 ]) k x × Field x id y × (out ≡ y ++ [ 10 ])
+
+abbrev pub Line : List ℕ → ℕ → ℕ → ℕ → Bool → List ℕ → Type 0
+Line before k id origin pass out =
+    (x y z t : List ℕ) × Field (before ++ [ 85 ]) k x × Field x id y
+    × Field y origin z × Field z (bit pass) t × (out ≡ t ++ [ 10 ])
+
+-- An instance passes when it is the first holder of its key.
+abbrev pub Judged : List ℕ → List ℕ → Rule → List Node → ℕ → Key → ℕ → ℕ → Bool → Type 0
+Judged bs ps r ns i v j origin pass = Held bs ps r ns i v × First bs ps r ns v j
+    × ((m : Node) × (get_elem? ns j ≡ Some m) × (m.0 ≡ origin)) × Decides pass (j ≡ i)
+
+abbrev pub Step : List ℕ → List ℕ → Rule → ℕ → List Node → ℕ → List ℕ → List ℕ → Type 0
+Step bs ps r k ns i before out = (n : Node) × (get_elem? ns i ≡ Some n) × (
+    ((¬ Kind ps n.1 r.0) × (out ≡ before))
+    ⊎ (Kind ps n.1 r.0 × (key bs n r.1 ≡ None) × Skip before k n.0 out)
+    ⊎ ((v : Key) × (j origin : ℕ) × (pass : Bool) × Judged bs ps r ns i v j origin pass
+        × Line before k n.0 origin pass out))
+
+pub data Lines (bs ps : List ℕ) (r : Rule) (k : ℕ) (ns : List Node) (before : List ℕ)
+    : ℕ → List ℕ → Type 0 where
+  begin : Lines bs ps r k ns before 0 before
+  add : (i : ℕ) (a b : List ℕ) → Lines bs ps r k ns before i a
+      → Step bs ps r k ns i a b → Lines bs ps r k ns before (i + 1) b
+
+pub data Blocks (bs ps : List ℕ) (rules : List Rule) (ns : List Node) : ℕ → List ℕ → Type 0 where
+  start : Blocks bs ps rules ns 0 []
+  next : (k : ℕ) (r : Rule) (a b : List ℕ) → Blocks bs ps rules ns k a
+      → get_elem? rules k ≡ Some r → Lines bs ps r k ns a (length ns) b → Blocks bs ps rules ns (k + 1) b
+
+abbrev pub Declared : Table → ℕ → List ℕ → ℕ → Type 0
+Declared table class slots n = (j slot : ℕ) → j < n → get_elem? slots j ≡ Some slot → Declares table class slot
+
+-- With at least one declared slot, the owner class exists as well.
+abbrev pub Named : List Rule → Table → ℕ → Type 0
+Named rules table n = (i : ℕ) (r : Rule) → i < n → get_elem? rules i ≡ Some r →
+    (0 < length r.1) × Declared table r.0 r.1 (length r.1)
+
+abbrev pub Report : List ℕ → Schema → List ℕ → Type 0
+Report bs s text = Lineage s.1 (length s.0) × Named s.2 s.0 (length s.2)
+    × (rs : List Row) × (ns : List Node) × Model bs s.0 rs ns
+    × Blocks bs s.1 s.2 ns (length s.2) text
+
+abbrev pub Checked : List ℕ → Bool → Schema → List ℕ → Type 0
+Checked bs x3 s text = Matches bs x3 × Report bs s text
+
+abbrev pub Selected : List ℕ → ℕ → Schema → Schema → List ℕ → Type 0
+Selected bs mode four three text =
+    ((mode ≡ 52) × Checked bs false four text)
+    ⊎ ((mode ≡ 51) × Checked bs true three text)
+
+-- ---- What equal keys mean
+
+quad_same : (c d : ℕ) → quad c ≡ quad d → c ≡ d
+quad_same c d same =
+    let a : c / 16777216 ≡ d / 16777216 = grind only same in
+    let b : c / 65536 % 256 ≡ d / 65536 % 256 = grind only same in
+    let e : c / 256 % 256 ≡ d / 256 % 256 = grind only same in
+    let f : c % 256 ≡ d % 256 = grind only same in
+    omega (a, b, e, f)
+
+pub wide_same : (cs ds : List ℕ) → wide cs ≡ wide ds → cs ≡ ds
+wide_same [] [] same = refl
+wide_same [] (d ∷ ds) same = absurd (grind only same)
+wide_same (c ∷ cs) [] same = absurd (grind only same)
+wide_same (c ∷ cs) (d ∷ ds) same =
+    let head : quad c ≡ quad d = grind only same in
+    let tail : wide cs ≡ wide ds = grind only same in
+    grind only (quad_same c d head, wide_same cs ds tail)
+
+-- Only a string has a key that starts with an apostrophe.
+plain_apart : (bs out : List ℕ) → quoted bs ≡ false → ¬ (plain bs ≡ 39 ∷ out)
+plain_apart [] out other same = grind only same
+plain_apart (b ∷ bs) out other same = grind
+
+decoded_quoted : {bs cps : List ℕ} → Decoded bs cps → quoted bs ≡ true
+decoded_quoted {bs = []} d = absurd (omega d.0)
+decoded_quoted {bs = b ∷ bs} d = grind only d.1
+
+canon_text : {bs cps out : List ℕ} → Decoded bs cps → Canon bs out → out ≡ 39 ∷ wide cps
+canon_text {cps = cps} d canon = elim canon [
+  | inl string ↦ elim string.1 [
+      | inl text ↦ grind only (text.2, decoded_unique text.1 d)
+      | inr bad ↦ absurd (bad.0 cps d)
+    ]
+  | inr other ↦ absurd (grind only (decoded_quoted d, other.0))
+]
+
+pub canon_unique : {bs x y : List ℕ} → Canon bs x → Canon bs y → x ≡ y
+canon_unique p q = elim p [
+  | inl string ↦ elim string.1 [
+      | inl text ↦ grind only (text.2, canon_text text.1 q)
+      | inr bad ↦ elim q [
+          | inl also ↦ elim also.1 [
+              | inl text ↦ absurd (bad.0 text.0 text.1)
+              | inr same ↦ grind only (bad.1, same.1)
+            ]
+          | inr other ↦ absurd (grind only (string.0, other.0))
+        ]
+    ]
+  | inr other ↦ elim q [
+      | inl string ↦ absurd (grind only (string.0, other.0))
+      | inr same ↦ grind only (other.1, same.1)
+    ]
+]
+
+pub canons_unique : (ts : Key) {v w : Key} → Canons ts v → Canons ts w → v ≡ w
+canons_unique [] {v = []} {w = []} p q = refl
+canons_unique [] {v = []} {w = w ∷ ws} p q = absurd q
+canons_unique [] {v = v ∷ vs} p q = absurd p
+canons_unique (t ∷ ts) {v = []} p q = absurd p
+canons_unique (t ∷ ts) {v = v ∷ vs} {w = []} p q = absurd q
+canons_unique (t ∷ ts) {v = v ∷ vs} {w = w ∷ ws} p q =
+    grind only (canon_unique p.0 q.0, canons_unique ts p.1 q.1)
+
+-- Two strings that spell the same text have the same key, whatever escapes they use.
+pub same_text : {a b cps x y : List ℕ} → Decoded a cps → Decoded b cps → Canon a x → Canon b y → x ≡ y
+same_text d e p q = grind only (canon_text d p, canon_text e q)
+
+-- 'M\X\FCller', 'M\X2\00FC\X0\ller' and 'M\S\|ller' have one key.
+pub muller : {x y z : List ℕ} → Canon ex_muller_x x → Canon ex_muller_x2 y → Canon ex_muller_s z → (x ≡ y) × (y ≡ z)
+muller p q r = (same_text decoded_muller_x decoded_muller_x2 p q, same_text decoded_muller_x2 decoded_muller_s q r)
+
+-- Any value that shares the key of a well-formed string is a string with the same text.
+pub only_text : {a b cps x : List ℕ} → Decoded a cps → Canon a x → Canon b x → Decoded b cps
+only_text {b = b} {cps = cps} {x = x} d p q =
+    let mine = canon_text d p in
+    elim q [
+      | inl string ↦ elim string.1 [
+          | inl text ↦
+            let same : wide text.0 ≡ wide cps = grind only (mine, text.2) in
+            subst (λ u. Decoded b u) (wide_same text.0 cps same) text.1
+          | inr bad ↦ absurd (grind only (mine, bad.1))
+        ]
+      | inr other ↦ absurd (plain_apart b (wide cps) other.0 (grind only (mine, other.1)))
+    ]
+
+-- Field by field, both keys are well-formed strings with the same text.
+abbrev pub Spell : Key → Key → Type 0
+Spell [] [] = ⊤
+Spell [] (u ∷ us) = ⊥
+Spell (t ∷ ts) [] = ⊥
+Spell (t ∷ ts) (u ∷ us) = ((cps : List ℕ) × Decoded t cps × Decoded u cps) × Spell ts us
+
+spell_key : (ts us : Key) → Spell ts us → (v : Key) × Canons ts v × Canons us v
+spell_key [] [] same = ([], same, same)
+spell_key [] (u ∷ us) same = absurd same
+spell_key (t ∷ ts) [] same = absurd same
+spell_key (t ∷ ts) (u ∷ us) same =
+    let rest = spell_key ts us same.1 in
+    let cps = same.0.0 in
+    ((39 ∷ wide cps) ∷ rest.0,
+      (inl (decoded_quoted same.0.1, inl (cps, same.0.1, refl)), rest.1),
+      (inl (decoded_quoted same.0.2, inl (cps, same.0.2, refl)), rest.2))
+
+-- Every well-formed string of ts stands against a string of us with the same text.
+abbrev pub Echo : Key → Key → Type 0
+Echo ts us = (p : ℕ) (a cps : List ℕ) → get_elem? ts p ≡ Some a → Decoded a cps
+    → (b : List ℕ) × (get_elem? us p ≡ Some b) × Decoded b cps
+
+key_echo : (ts us : Key) {v : Key} → Canons ts v → Canons us v → Echo ts us
+key_echo [] us p q i a cps at d = absurd (grind only at)
+key_echo (t ∷ ts) us {v = []} p q i a cps at d = absurd p
+key_echo (t ∷ ts) [] {v = v ∷ vs} p q i a cps at d = absurd q
+key_echo (t ∷ ts) (u ∷ us) {v = v ∷ vs} p q zero a cps at d =
+    let same : a ≡ t = grind only at in
+    (u, refl, only_text (subst (λ w. Decoded w cps) same d) p.0 q.0)
+key_echo (t ∷ ts) (u ∷ us) {v = v ∷ vs} p q (suc i) a cps at d = key_echo ts us p.1 q.1 i a cps at d
+
+-- ---- What the verdicts mean
+
+-- A failed verdict exhibits an earlier instance of the class with an equal key.
+pub duplicate : {bs ps : List ℕ} {r : Rule} {ns : List Node} {i j origin : ℕ} {v : Key}
+    → Judged bs ps r ns i v j origin false
+    → (j < i) × Held bs ps r ns j v × Held bs ps r ns i v
+duplicate {i = i} {j = j} p =
+    let cases : (j < i) ⊎ (j ≡ i) ⊎ (i < j) = omega in
+    elim cases [
+      | inl lt ↦ (lt, p.1.0, p.0)
+      | inr other ↦ elim other [
+          | inl same ↦ absurd (p.3.1 refl same)
+          | inr gt ↦ absurd (p.1.1 i gt p.0)
+        ]
+    ]
+
+-- If every keyed instance is the first holder of its key, all pairs differ.
+pub distinct : {bs ps : List ℕ} {r : Rule} {ns : List Node}
+    → ((i : ℕ) (v : Key) → Held bs ps r ns i v → First bs ps r ns v i)
+    → (i j : ℕ) (v w : Key) → i < j → Held bs ps r ns i v → Held bs ps r ns j w → ¬ (v ≡ w)
+distinct {bs} {ps} {r} {ns} pass i j v w lt a b same =
+    (pass j w b).1 i lt (subst (λ u. Held bs ps r ns i u) same a)
+
+-- The fields of instance i of the owner class, as the file writes them.
+abbrev pub Written : List ℕ → List ℕ → Rule → List Node → ℕ → Key → Type 0
+Written bs ps r ns i ts = (n : Node) × (get_elem? ns i ≡ Some n) × Kind ps n.1 r.0 × (key bs n r.1 ≡ Some ts)
+
+-- A failed verdict exhibits an earlier instance whose strings spell the same text.
+pub duplicate_text : {bs ps : List ℕ} {r : Rule} {ns : List Node} {i j origin : ℕ} {v : Key}
+    → Judged bs ps r ns i v j origin false
+    → (j < i) × ((ts us : Key) × Written bs ps r ns j ts × Written bs ps r ns i us × Echo ts us × Echo us ts)
+duplicate_text p =
+    let found = duplicate p in
+    let a = found.1 in
+    let b = found.2 in
+    (found.0, (a.3.0, b.3.0, (a.0, a.1, a.2, a.3.1), (b.0, b.1, b.2, b.3.1),
+      key_echo a.3.0 b.3.0 a.3.2 b.3.2, key_echo b.3.0 a.3.0 b.3.2 a.3.2))
+
+-- If every keyed instance passes, no two of them spell the same text in all fields.
+pub distinct_text : {bs ps : List ℕ} {r : Rule} {ns : List Node}
+    → ((i : ℕ) (v : Key) → Held bs ps r ns i v → First bs ps r ns v i)
+    → (i j : ℕ) (ts us : Key) → i < j → Written bs ps r ns i ts → Written bs ps r ns j us → ¬ Spell ts us
+distinct_text {bs} {ps} {r} {ns} pass i j ts us lt a b same =
+    let k = spell_key ts us same in
+    distinct {bs = bs} {ps = ps} {r = r} {ns = ns} pass i j k.0 k.0 lt
+      (a.0, a.1, a.2, (ts, a.3, k.1)) (b.0, b.1, b.2, (us, b.3, k.2)) refl

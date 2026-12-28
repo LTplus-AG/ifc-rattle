@@ -1,0 +1,11 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('unique-no-normalization.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCPROPERTYENUMERATION('\X2\00FC\X0\',(IFCLABEL('a')),$);
+#2=IFCPROPERTYENUMERATION('u\X2\0308\X0\',(IFCLABEL('a')),$);
+ENDSEC;
+END-ISO-10303-21;

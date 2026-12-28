@@ -1,0 +1,122 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.dimensions.crate.needs as needs
+from std.List use append-nil, append_assoc, Perm
+use std.List.Perm
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, ◌⊎◌, inl, inr, refl
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Lists use moves_to
+from Rattle.ids.specs use Member, Resolved, Missing
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.dimensions.specs use Node, Points, All
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- A permutation is truncated. Search the destination to recover an
+-- occurrence, ruling out failure by transporting a source occurrence.
+skip : {x y : ℕ} {ys : List ℕ} → ¬ (x ≡ y) → Member (y ∷ ys) x → Member ys x
+skip different (zero, found) = absurd grind
+skip different (suc i, found) = (i, found)
+
+
+membership : (ys : List ℕ) (x : ℕ) → Member ys x ⊎ (¬ Member ys x)
+membership [] x = inr (λ found. grind)
+membership (y ∷ ys) x =
+    let cases : (x ≡ y) ⊎ (¬ (x ≡ y)) = grind in
+    elim cases [
+      | inl same ↦ inl (0, grind)
+      | inr different ↦ elim (membership ys x) [
+          | inl later ↦ inl (suc later.0, later.1)
+          | inr absent ↦ inr (λ at. absent (skip different at))
+        ]
+    ]
+
+move : {xs ys : List ℕ} {x : ℕ} → Perm xs ys → Member xs x → Member ys x
+move {xs} {ys} {x} perm found =
+    elim (membership ys x) [
+      | inl at ↦ at
+      | inr absent ↦ absurd (∥∥₁_rec hlevel (λ moves. absent (moves_to moves found.0 x found.1)) perm)
+    ]
+
+resolve : {xs ys : List ℕ} → Perm xs ys → (refs : List ℕ) → Resolved xs refs → Resolved ys refs
+resolve perm [] ok = ok
+resolve perm (x ∷ refs) ok = (move perm ok.0, resolve perm refs ok.1)
+
+reorder : {a b c d : List ℕ} → Perm a b → Perm c d → (ns : List Node) → All a c ns → All b d ns
+reorder plane space [] ok = ok
+reorder plane space (n ∷ ns) ok =
+    (λ line. elim (ok.0 line) [
+        | inl flat ↦ inl (resolve plane n.3 flat)
+        | inr deep ↦ inr (resolve space n.3 deep)
+    ], reorder plane space ns ok.1)
+
+pub valid-returns-clause-sound {𝓁} : needs.valid-returns-clause-sound-goal {𝓁}
+valid-returns-clause-sound p ok =
+    let plane = p.points-plane.ensures.value.0 in
+    let space = p.points-space.ensures.value.0 in
+    reorder (Perm.symm plane) (Perm.symm space) p.args.nodes.now (grind (p.fits.ensures.sound ok))
+
+pub valid-returns-clause-refused {𝓁} : needs.valid-returns-clause-refused-goal {𝓁}
+valid-returns-clause-refused p failed good =
+    let plane = p.points-plane.ensures.value.0 in
+    let space = p.points-space.ensures.value.0 in
+    let sorted = reorder plane space p.args.nodes.now good in
+    p.fits.ensures.refused failed (grind sorted)
+
+pub valid-returns-clause-complete {𝓁} : needs.valid-returns-clause-complete-goal {𝓁}
+valid-returns-clause-complete p good =
+    let plane = p.points-plane.ensures.value.0 in
+    let space = p.points-space.ensures.value.0 in
+    let sorted = reorder plane space p.args.nodes.now good in
+    grind (sorted, p.fits.ensures.refused)
+
+-- Constructive alternatives for the independent, source-order predicate.
+targets : (ids refs : List ℕ) → Resolved ids refs ⊎ Missing ids refs
+targets ids [] = inl grind
+targets ids (x ∷ refs) =
+    elim (membership ids x) [
+      | inr absent ↦ inr (x, (0, refl), absent)
+      | inl ok ↦ elim (targets ids refs) [
+          | inl rest ↦ inl (ok, rest)
+          | inr bad ↦ inr (bad.0, (suc bad.1.0, bad.1.1), bad.2)
+        ]
+    ]
+
+abbrev Fits : List ℕ → List ℕ → Node → Type 0
+Fits a b n = n.1 ≡ 2 → Resolved a n.3 ⊎ Resolved b n.3
+
+abbrev Bad : List ℕ → List ℕ → Node → Type 0
+Bad a b n = (n.1 ≡ 2) × Missing a n.3 × Missing b n.3
+
+line : (a b : List ℕ) (n : Node) → Fits a b n ⊎ Bad a b n
+line a b n =
+    let kinds : (n.1 ≡ 2) ⊎ (¬ (n.1 ≡ 2)) = grind in
+    elim kinds [
+      | inr other ↦ inl (λ is. absurd (other is))
+      | inl poly ↦ elim (targets a n.3) [
+          | inl ok ↦ inl (λ _. inl ok)
+          | inr first ↦ elim (targets b n.3) [
+              | inl ok ↦ inl (λ _. inr ok)
+              | inr second ↦ inr (poly, first, second)
+            ]
+        ]
+    ]
+
+failure : (a b : List ℕ) (ns : List Node) → ¬ All a b ns →
+    (i : ℕ) × (n : Node) × HasAt ns i n × Bad a b n
+failure a b [] rejected = absurd (rejected grind)
+failure a b (n ∷ ns) rejected =
+    elim (line a b n) [
+      | inr bad ↦ (0, n, refl, bad)
+      | inl good ↦
+        let later = failure a b ns (λ rest. rejected (good, rest)) in
+        (suc later.0, later.1, later.2, later.3)
+    ]
+
+pub valid-returns-clause-conflict {𝓁} : needs.valid-returns-clause-conflict-goal {𝓁}
+valid-returns-clause-conflict p failed =
+    let ns = p.args.nodes.now in
+    let bad = failure (Points 2 ns) (Points 3 ns) ns (valid-returns-clause-refused p failed) in
+    (bad.0, bad.1, bad.2, bad.3.0, bad.3.1, bad.3.2)

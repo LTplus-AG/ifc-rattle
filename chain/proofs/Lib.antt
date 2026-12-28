@@ -1,0 +1,89 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Translation
+use Rattle.chain.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, ℤ, pos, length, ◌≡◌, ◌<◌, refl
+from Rattle.chain.specs use Matrix, Vector, identity, FitsMatrix, Fold, Action, Acts, apply, image, carry, multiply
+from Rattle.chain.specs.Fold use empty, add
+from Rattle.chain.specs.Action use start, move
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero
+from std.Path use ap, sym, ◌∙◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleGenerated.Prelude use ◌⊎◌, inl, inr, Some, ◌+◌
+from native.List use get_elem?
+
+-- Reconstructing the same prefix cannot change any coefficient.
+unique : {steps : List Matrix} {i j : ℕ} {x y : Matrix}
+    → Fold steps i x → Fold steps j y → i ≡ j → x ≡ y
+unique empty empty eq = refl
+unique empty (add j n g next hit bound) eq = absurd omega
+unique (add i m f prev at room) empty eq = absurd omega
+unique (add i m f prev at room) (add j n g next hit bound) eq =
+    let same : f ≡ g = grind in
+    let fixed = unique prev next omega in
+    λ t. multiply (same t) (fixed t)
+
+-- Every longer valid chain has enough room at the current index.
+needed : {steps : List Matrix} {i j : ℕ} {x y : Matrix}
+    → Fold steps i x → Fold steps j y → i < j → FitsMatrix x
+needed first empty lt = absurd omega
+needed {i = i} first (add j n g next hit bound) lt =
+    let cases : (i ≡ j) ⊎ (i < j) = omega in
+    elim cases [
+      | inl same ↦ rw (unique first next same) bound
+      | inr earlier ↦ needed first next earlier
+    ]
+
+unit_action : (p : Vector) → apply identity p ≡ (p.0, p.1, p.2)
+unit_action p =
+    grind (one-*ℤ, zero-*ℤ, zero-+ℤ, +ℤ-zero)
+
+advance_action : {steps : List Matrix} {i : ℕ} {f m out : Matrix}
+    → Acts steps i m → get_elem? steps i ≡ Some f
+    → ((p : Vector) → apply out p ≡ apply f (image m.0 m.1 m.2 (pos 1) p))
+    → Acts steps (i + 1) out
+advance_action {i = i} {f = f} {m = m} {out = out} old at action p =
+    let q = apply m p in
+    let step = move i q f (old p) at in
+    let eq = action p ∙ ap (λ w. apply f (carry q w)) (one-*ℤ p.3) in
+    rw eq step
+
+pub compose_all-loop-i-init {𝓁} : needs.compose_all-loop-i-init-goal {𝓁}
+compose_all-loop-i-init p =
+    (omega, empty, λ v. rw (unit_action v) start)
+
+pub compose_all-loop-i-preserved {𝓁} : needs.compose_all-loop-i-preserved-goal {𝓁}
+compose_all-loop-i-preserved p =
+    let m = p.in_ok-updated.field-0 in
+    let ok = p.advance-updated.ensures.sound m p.in_ok-updated.is in
+    let fold = add p.loop-i.i p.loop-i.acc p.element-steps.value
+        p.loop-i.invariant.1 p.element-steps.is ok.0 in
+    let act = advance_action {out = m} p.loop-i.invariant.2 p.element-steps.is
+        (p.advance-updated.ensures.action m p.in_ok-updated.is) in
+    let count : p.i.result ≡ p.loop-i.i + 1 = grind in
+    (grind, rw count (rw ok.1 fold), rw count act)
+
+pub compose_all-returns-in_err-updated-clause-complete {𝓁} :
+    needs.compose_all-returns-in_err-updated-clause-complete-goal {𝓁}
+compose_all-returns-in_err-updated-clause-complete p m full =
+    absurd (p.advance-updated.ensures.refused p.in_err-updated.is
+        (needed p.loop-i.invariant.1 full grind))
+
+pub compose_all-returns-clause-complete {𝓁} : needs.compose_all-returns-clause-complete-goal {𝓁}
+compose_all-returns-clause-complete p m full =
+    grind (unique p.loop-i.invariant.1 full grind)
+
+pub compose_all-returns-in_err-updated-clause-refused {𝓁} :
+    needs.compose_all-returns-in_err-updated-clause-refused-goal {𝓁}
+compose_all-returns-in_err-updated-clause-refused p _ =
+    (p.loop-i.i, p.loop-i.acc, grind, p.loop-i.invariant.1,
+        p.advance-updated.ensures.refused p.in_err-updated.is)
+
+pub advance-returns-clause-sound {𝓁} : needs.advance-returns-clause-sound-goal {𝓁}
+advance-returns-clause-sound p out eq =
+    let a = p.row-a.ensures.sound p.in_ok-a.field-0 p.in_ok-a.is in
+    let b = p.row-b.ensures.sound p.in_ok-b.field-0 p.in_ok-b.is in
+    let c = p.row-c.ensures.sound p.in_ok-c.field-0 p.in_ok-c.is in
+    ((a.1, b.1, c.1), grind (a.0, b.0, c.0, p.chain.ensures.entries))

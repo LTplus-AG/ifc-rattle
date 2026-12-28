@@ -1,0 +1,98 @@
+from Rattle.scanner.specs.Strings use literal-unique, literal-progress, literal-unclosed
+from Rattle.scanner.specs.Spacing use comment_unique, clear_excludes
+from RattleGenerated.Prelude use List, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, length
+from Rattle.scanner.specs.Grammar use At, Pair, Away, Plain, Comment, Literal, Text, Clear, Blocked, Inside, Group, NoGroup
+from Rattle.scanner.specs.Grammar.Inside use open_group, deeper, shallower, quoted, annotated, plain
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+-- A transition consumes one indivisible lexical unit. Saturated subtraction
+-- never creates a second transition out of a depth-one closing parenthesis.
+abbrev Move : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Move bs i d j e =
+    (i < length bs) × (
+        (At bs i 40 × (j ≡ i + 1) × (e ≡ d + 1))
+      ⊎ (At bs i 41 × (1 < d) × (j ≡ i + 1) × (e ≡ d - 1))
+      ⊎ (At bs i 39 × Literal bs (i + 1) j × (e ≡ d))
+      ⊎ (Pair bs i 47 42 × Comment bs (i + 2) j × (e ≡ d))
+      ⊎ ((b : ℕ) × Plain bs i b × (Pair bs i 47 42 → ⊥) × (j ≡ i + 1) × (e ≡ d)))
+
+abbrev Lexical : List ℕ → Type 0
+Lexical bs =
+    ((s i j : ℕ) → Literal bs s i → Literal bs s j → i ≡ j)
+    × ((s i j : ℕ) → Comment bs s i → Comment bs s j → i ≡ j)
+    × ((s i : ℕ) → Literal bs s i → Text bs s (length bs) → ⊥)
+    × ((s i : ℕ) → Clear bs s (length bs) → Comment bs s i → ⊥)
+
+move_unique : {bs : List ℕ} {i d j e k f : ℕ} → Lexical bs
+    → Move bs i d j e → Move bs i d k f → (j ≡ k) × (e ≡ f)
+move_unique {i = i} {j = j} {k = k} lex x y =
+    grind (lex.0 (i + 1) j k, lex.1 (i + 2) j k)
+
+abbrev Final : List ℕ → ℕ → ℕ → Type 0
+Final bs i d = ((d ≡ 1) × At bs i 41) ⊎ Blocked bs i
+
+move_stuck : {bs : List ℕ} {i d j e : ℕ} → Lexical bs
+    → Move bs i d j e → Final bs i d → ⊥
+move_stuck {i = i} {j = j} lex x y =
+    grind (lex.2 (i + 1) j, lex.3 (i + 2) j)
+
+-- Read the snoc grammar forwards to compare two derivations at their first step.
+data Sweep (bs : List ℕ) (z t : ℕ) : ℕ → ℕ → Type 0 where
+  here : Sweep bs z t z t
+  ahead : (i d j e : ℕ) → Move bs i d j e → Sweep bs z t j e → Sweep bs z t i d
+
+sweep : {bs : List ℕ} {s i d z t : ℕ} → Inside bs s i d
+    → Sweep bs z t i d → Sweep bs z t (s + 1) 1
+sweep (open_group a) tail = tail
+sweep {bs} (deeper i d p a) tail =
+    sweep p (ahead i d (i + 1) (d + 1) (at_bound bs i a, inl (a, grind, grind)) tail)
+sweep {bs} (shallower i d p gt a) tail =
+    sweep p (ahead i d (i + 1) (d - 1) (at_bound bs i a, inr (inl (a, gt, grind, grind))) tail)
+sweep {bs} (quoted i d j p a lit) tail =
+    sweep p (ahead i d j d (at_bound bs i a, inr (inr (inl (a, lit, grind)))) tail)
+sweep {bs} (annotated i d j p a note) tail =
+    sweep p (ahead i d j d (at_bound bs i a.0, inr (inr (inr (inl (a, note, grind))))) tail)
+sweep {bs} (plain i d b p a) tail =
+    sweep p (ahead i d (i + 1) d (at_bound bs i a.0,
+      inr (inr (inr (inr (b, a, λ pair. grind (at_bound bs (i + 1) pair.1), grind, grind))))) tail)
+
+sweep_unique : {bs : List ℕ} {z t w u i d : ℕ} → Lexical bs
+    → Sweep bs z t i d → Sweep bs w u i d → Final bs z t → Final bs w u → z ≡ w
+sweep_unique lex here here x y = grind
+sweep_unique lex here (ahead i d k f b q) x y = absurd (move_stuck lex b x)
+sweep_unique lex (ahead i d j e a p) here x y = absurd (move_stuck lex a y)
+sweep_unique lex (ahead i d j e a p) (ahead _ _ k f b q) x y =
+    let same = move_unique lex a b in
+    sweep_unique lex p (grind same) x y
+
+lexical : {bs : List ℕ} → Lexical bs
+lexical = (λ s i j a b. literal-unique a b, λ s i j a b. comment_unique a b,
+    λ s i a b. literal-unclosed a b, λ s i a b. clear_excludes a b)
+
+inside_start : {bs : List ℕ} {s i d : ℕ} → Inside bs s i d → At bs s 40 × (s < i)
+inside_start (open_group a) = (a, omega)
+inside_start (deeper i d p a) = ( (inside_start p).0, omega (inside_start p) )
+inside_start (shallower i d p gt a) = ( (inside_start p).0, omega (inside_start p) )
+inside_start (quoted i d j p a lit) = ( (inside_start p).0, omega (inside_start p, literal-progress lit) )
+inside_start (annotated i d j p a c) = ( (inside_start p).0, omega (inside_start p) )
+inside_start (plain i d b p a) = ( (inside_start p).0, omega (inside_start p) )
+
+pub group_after : {bs : List ℕ} {s i : ℕ} → Group bs s i → s < i
+group_after a = omega (inside_start a.0)
+
+pub group_opens : {bs : List ℕ} {s i : ℕ} → Group bs s i → At bs s 40
+group_opens a = (inside_start a.0).0
+
+pub group_unique : {bs : List ℕ} {s i j : ℕ} → Group bs s i → Group bs s j → i ≡ j
+group_unique a b =
+    let eq = sweep_unique lexical (sweep a.0 here) (sweep b.0 here)
+      (inl (grind, a.1)) (inl (grind, b.1)) in
+    omega (inside_start a.0, inside_start b.0)
+
+pub group_clash : {bs : List ℕ} {s i : ℕ} → NoGroup bs s → Group bs s i → ⊥
+group_clash {bs} {s} (inl away) g =
+    let a = group_opens g in grind (at_bound bs s a)
+group_clash {bs} {s} {i} (inr bad) g =
+    let eq = sweep_unique lexical (sweep bad.2 here) (sweep g.0 here)
+      (inr bad.3) (inl (grind, g.1)) in
+    grind (at_bound bs (i - 1) g.1)

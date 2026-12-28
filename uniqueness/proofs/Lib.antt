@@ -1,0 +1,546 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.uniqueness.crate.needs as needs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    ℕ, List, Option, Bool, true, false, cond, eqb, Some, None, length, take, drop, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌,
+    ◌<◌, ◌≤◌, ◌⊎◌, ◌&&◌, inl, inr, refl
+from native.List use get_elem?, length-append
+from std.List use append-nil, append_assoc, Permᴰ
+use std.List.Permᴰ
+from std.Path use subst, sym, ap, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_back, at_end, has_some
+from Rattle.core.specs.Lemmas.Lists use moves_to
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use
+    Ordering, Less, Equal, Greater, IsTotalOrder, IsAtMost, and_then, list_cmp, nat_cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use
+    then_total, total_on, list_total, nat_total, at_most_itself, less_of_at_most, by_ordering
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_cmp_itself, same_if_list_cmp
+from Rattle.wire.specs use Number, Field
+from Rattle.wire.specs.Number use one, more
+from Rattle.uniqueness.specs use
+    Rule, Node, Key, Kind, Decides, both, after, key, Held, First, Entry, entry_cmp, Sorted, Index, Lower, Skip, Line,
+    Judged, Step, Lines, Blocks, dotted, enumeration, Canon, Canons, Keyed, canons_unique, field
+from Rattle.uniqueness.specs.Lines use begin, add
+from Rattle.uniqueness.specs.Blocks use start, next
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Keys
+
+after-nil : (o : Option Key) → after [] o ≡ o
+after-nil None = refl
+after-nil (Some vs) = refl
+
+after-push : (done : Key) (v : List ℕ) (o : Option Key) → after (done ++ [ v ]) o ≡ after done (both (Some v) o)
+after-push done v None = refl
+after-push done v (Some vs) = ap (λ u. Some u) (append_assoc done [ v ] vs)
+
+dotted-last : (b : ℕ) (bs : List ℕ) (x : ℕ) → get_elem? (b ∷ bs) (length bs) ≡ Some x → dotted (b ∷ bs) ≡ eqb x 46
+dotted-last b [] x at = grind
+dotted-last b (c ∷ bs) x at = dotted-last c bs x at
+
+short : (bs : List ℕ) → length bs < 2 → enumeration bs ≡ false
+short [] lt = refl
+short (b ∷ []) lt = grind
+short (b ∷ c ∷ bs) lt = absurd omega
+
+both-ends : (bs : List ℕ) (x y : ℕ) → 2 ≤ length bs → get_elem? bs 0 ≡ Some x
+    → get_elem? bs (length bs - 1) ≡ Some y → enumeration bs ≡ eqb x 46 && eqb y 46
+both-ends [] x y le a z = absurd omega
+both-ends (b ∷ []) x y le a z = absurd omega
+both-ends (b ∷ c ∷ bs) x y le a z =
+    let place : length (b ∷ c ∷ bs) - 1 ≡ suc (length bs) = omega in
+    let last : get_elem? (b ∷ c ∷ bs) (suc (length bs)) ≡ Some y =
+          subst (λ u. get_elem? (b ∷ c ∷ bs) u ≡ Some y) place z in
+    grind (a, dotted-last c bs y last)
+
+first-only : (bs : List ℕ) (x : ℕ) → get_elem? bs 0 ≡ Some x → ¬ (x ≡ 46) → enumeration bs ≡ false
+first-only [] x a other = refl
+first-only (b ∷ bs) x a other = grind (a, other)
+
+pub enumeration-returns-then-len-lt2 {𝓁} : needs.enumeration-returns-then-len-lt2-goal {𝓁}
+enumeration-returns-then-len-lt2 p =
+    sym (short p.args.value.now (omega (p.len.ensures.value, p.if-len-lt2.is)))
+
+pub enumeration-returns-then-value-ne46 {𝓁} : needs.enumeration-returns-then-value-ne46-goal {𝓁}
+enumeration-returns-then-value-ne46 p =
+    sym (first-only p.args.value.now p.element-value.value p.element-value.is p.if-value-ne46.is)
+
+pub enumeration-returns {𝓁} : needs.enumeration-returns-goal {𝓁}
+enumeration-returns p =
+    let last : get_elem? p.args.value.now (length p.args.value.now - 1) ≡ Some p.element-value-2.value =
+          subst (λ u. get_elem? p.args.value.now (u - 1) ≡ Some p.element-value-2.value) p.len-2.ensures.value p.element-value-2.is in
+    let ends = both-ends p.args.value.now p.element-value.value p.element-value-2.value
+          (omega (p.len.ensures.value, p.if-len-lt2.is)) p.element-value.is last in
+    grind (ends, p.if-value-ne46.is)
+
+-- ---- The order of entries
+
+key_total : IsTotalOrder (list_cmp (list_cmp nat_cmp))
+key_total = list_total (list_total nat_total)
+
+entry_total : IsTotalOrder entry_cmp
+entry_total = then_total (total_on (λ (e : Entry). e.0) key_total) (total_on (λ (e : Entry). e.1) nat_total)
+
+nat_same : (x y : ℕ) → nat_cmp x y ≡ Equal → x ≡ y
+nat_same x y e = grind
+
+key_same : (v w : Key) → list_cmp (list_cmp nat_cmp) v w ≡ Equal → v ≡ w
+key_same v w e = same_if_list_cmp (list_cmp nat_cmp) v w e (λ x y f. same_if_list_cmp nat_cmp x y f nat_same)
+
+key_itself : (v : Key) → list_cmp (list_cmp nat_cmp) v v ≡ Equal
+key_itself v = list_cmp_itself (list_cmp nat_cmp) v (λ x. list_cmp_itself nat_cmp x (λ n. grind))
+
+zero_least : (v : Key) (i : ℕ) → ¬ (entry_cmp (v, i) (v, 0) ≡ Less)
+zero_least v i e =
+    let same = key_itself v in
+    let rest : nat_cmp i 0 ≡ Less = ap (λ c. and_then c (nat_cmp i 0)) (sym same) ∙ e in
+    absurd (grind only rest)
+
+-- Between (v, 0) and (v, i) only entries with key v and position at most i occur.
+between : (e : Entry) (v : Key) (i : ℕ) → ¬ (entry_cmp e (v, 0) ≡ Less) → IsAtMost entry_cmp e (v, i)
+    → (e.0 ≡ v) × (e.1 ≤ i)
+between e v i low high =
+    by_ordering (list_cmp (list_cmp nat_cmp) e.0 v)
+      (λ c. absurd (low (ap (λ u. and_then u (nat_cmp e.1 0)) c)))
+      (λ c.
+        let some_le : (e.1 ≤ i) ⊎ (i < e.1) = omega in
+        (key_same e.0 v c, elim some_le [
+          | inl le ↦ le
+          | inr gt ↦
+            let big : nat_cmp e.1 i ≡ Greater = grind only gt in
+            absurd (high (ap (λ u. and_then u (nat_cmp e.1 i)) c ∙ big))
+        ]))
+      (λ c. absurd (high (ap (λ u. and_then u (nat_cmp e.1 i)) c)))
+
+-- ---- The index
+
+at_most_from : {all : List Entry} → Sorted all → (i j : ℕ) (x y : Entry) → i ≤ j
+    → get_elem? all i ≡ Some x → get_elem? all j ≡ Some y → IsAtMost entry_cmp x y
+at_most_from sorted i j x y le a b =
+    let cases : (i < j) ⊎ (i ≡ j) = omega in
+    elim cases [
+      | inl lt ↦ sorted i j x y lt a b
+      | inr same ↦
+        let eq : x ≡ y = grind only (same, a, b) in
+        subst (λ u. IsAtMost entry_cmp x u) eq (at_most_itself entry_total x)
+    ]
+
+reaches : {bs ps : List ℕ} {r : Rule} {ns : List Node} {count at i : ℕ} {all : List Entry} {v : Key}
+    → Index bs ps r ns count all → Lower all (v, 0) at → i < count → Held bs ps r ns i v
+    → (q : ℕ) × (at ≤ q) × (get_elem? all q ≡ Some (v, i))
+reaches {at = at} {i = i} {v = v} index low lt held =
+    let place = index.1 i v lt held in
+    let cases : (place.0 < at) ⊎ (at ≤ place.0) = omega in
+    elim cases [
+      | inl before ↦ absurd (zero_least v i (low.1 place.0 (v, i) before place.1))
+      | inr after ↦ (place.0, after, place.1)
+    ]
+
+least : {bs ps : List ℕ} {r : Rule} {ns : List Node} {count at i : ℕ} {all : List Entry} {v : Key} {e : Entry}
+    → Index bs ps r ns count all → Sorted all → Lower all (v, 0) at → get_elem? all at ≡ Some e
+    → i < count → Held bs ps r ns i v → (e.0 ≡ v) × (e.1 ≤ i)
+least {at = at} {i = i} {v = v} {e = e} index sorted low here lt held =
+    let q = reaches index low lt held in
+    between e v i (low.2 at e omega here) (at_most_from sorted at q.0 e (v, i) q.1 here q.2)
+
+earliest : {bs ps : List ℕ} {r : Rule} {ns : List Node} {at i : ℕ} {all : List Entry} {v : Key} {e : Entry}
+    → Index bs ps r ns (length ns) all → Sorted all → Lower all (v, 0) at → get_elem? all at ≡ Some e
+    → Held bs ps r ns i v → First bs ps r ns v e.1
+earliest {bs} {ps} {r} {ns} {at = at} {i = i} {v = v} {e = e} index sorted low here held =
+    let same = (least index sorted low here (at_bound ns i held.1) held).0 in
+    let own = (index.0 at e here).1 in
+    (subst (λ u. Held bs ps r ns e.1 u) same own,
+     λ j lt other.
+       let le = (least index sorted low here (at_bound ns j other.1) other).1 in
+       absurd omega)
+
+canons_push : (ts vs : Key) (t v : List ℕ) → Canons ts vs → Canon t v → Canons (ts ++ [ t ]) (vs ++ [ v ])
+canons_push [] [] t v done last = (last, done)
+canons_push [] (w ∷ vs) t v done last = absurd done
+canons_push (u ∷ ts) [] t v done last = absurd done
+canons_push (u ∷ ts) (w ∷ vs) t v done last = (done.0, canons_push ts vs t v done.1 last)
+
+keyed_unique : {bs : List ℕ} {n : Node} {slots : List ℕ} {v w : Key} → Keyed bs n slots v → Keyed bs n slots w → v ≡ w
+keyed_unique {w = w} a b =
+    let same : b.0 ≡ a.0 = grind only (a.1, b.1) in
+    canons_unique a.0 a.2 (subst (λ u. Canons u w) same b.2)
+
+held_unique : {bs ps : List ℕ} {r : Rule} {ns : List Node} {i : ℕ} {v w : Key}
+    → Held bs ps r ns i v → Held bs ps r ns i w → v ≡ w
+held_unique {bs} {r = r} {v = v} {w = w} a b =
+    let node : b.0 ≡ a.0 = grind only (a.1, b.1) in
+    keyed_unique {n = a.0} a.3 (subst (λ n. Keyed bs n r.1 w) node b.3)
+
+index_nil : {bs ps : List ℕ} {r : Rule} {ns : List Node} → Index bs ps r ns 0 []
+index_nil = (λ p e at. absurd (grind only at), λ i v lt held. absurd omega)
+
+index_skip : {bs ps : List ℕ} {r : Rule} {ns : List Node} {count : ℕ} {all : List Entry}
+    → Index bs ps r ns count all → ((v : Key) → ¬ Held bs ps r ns count v) → Index bs ps r ns (count + 1) all
+index_skip {bs} {ps} {r} {ns} {count = count} index none =
+    (λ p e at. let old = index.0 p e at in (omega old.0, old.1),
+     λ i v lt held.
+       let cases : (i < count) ⊎ (i ≡ count) = omega in
+       elim cases [
+         | inl before ↦ index.1 i v before held
+         | inr same ↦ absurd (none v (subst (λ u. Held bs ps r ns u v) same held))
+       ])
+
+index_push : {bs ps : List ℕ} {r : Rule} {ns : List Node} {count : ℕ} {all : List Entry} {v : Key}
+    → Index bs ps r ns count all → Held bs ps r ns count v → Index bs ps r ns (count + 1) (all ++ [ (v, count) ])
+index_push {bs} {ps} {r} {ns} {count = count} {all = all} {v = v} index held =
+    (λ p e at.
+       let cases : (p < length all) ⊎ (length all ≤ p) = omega in
+       elim cases [
+         | inl front ↦ let old = index.0 p e (sym (at_front all [ (v, count) ] p front) ∙ at) in (omega old.0, old.1)
+         | inr back ↦
+           let bound = at_bound (all ++ [ (v, count) ]) p at in
+           let last : p ≡ length all = grind only (bound, back, length-append all [ (v, count) ]) in
+           let eq : e ≡ (v, count) = grind only (last, at, at_end all (v, count)) in
+           subst (λ u. (u.1 < count + 1) × Held bs ps r ns u.1 u.0) (sym eq) (omega, held)
+       ],
+     λ i w lt other.
+       let cases : (i < count) ⊎ (i ≡ count) = omega in
+       elim cases [
+         | inl before ↦
+           let old = index.1 i w before other in
+           (old.0, at_front all [ (v, count) ] old.0 (at_bound all old.0 old.1) ∙ old.1)
+         | inr same ↦
+           let key_eq : w ≡ v = held_unique {bs = bs} {ps = ps} {r = r} {ns = ns} {i = count} (subst (λ u. Held bs ps r ns u w) same other) held in
+           (length all, grind only (same, key_eq, at_end all (v, count)))
+       ])
+
+index_moves : {bs ps : List ℕ} {r : Rule} {ns : List Node} {count : ℕ} {a b : List Entry}
+    → Permᴰ a b → Index bs ps r ns count a → Index bs ps r ns count b
+index_moves moves index =
+    (λ p e at. let old = moves_to (Permᴰ.symm moves) p e at in index.0 old.0 e old.1,
+     λ i v lt held. let old = index.1 i v lt held in moves_to moves old.0 (v, i) old.1)
+
+-- ---- Canonical text
+
+number_unique : {before : List ℕ} {n m : ℕ} {a b : List ℕ}
+    → Number before n a → Number before m b → n ≡ m → a ≡ b
+number_unique (one d lo) (one e hi) eq = grind
+number_unique (one d lo) (more p e text pos hi prev) eq = absurd omega
+number_unique (more p d text pos lo prev) (one e hi) eq = absurd omega
+number_unique (more p d x pos lo prev) (more q e y nz hi other) eq =
+    grind (number_unique prev other omega)
+
+field_unique : {a b x y : List ℕ} {n : ℕ} → Field a n x → Field b n y → a ≡ b → x ≡ y
+field_unique p q eq = number_unique p (rw eq q) refl
+
+skip_unique : {a b x y : List ℕ} {k id : ℕ} → Skip a k id x → Skip b k id y → a ≡ b → x ≡ y
+skip_unique p q eq =
+    let rule = field_unique p.2 q.2 (grind) in
+    let name = field_unique p.3 q.3 rule in
+    grind
+
+line_unique : {a b x y : List ℕ} {k id origin : ℕ} {pass : Bool}
+    → Line a k id origin pass x → Line b k id origin pass y → a ≡ b → x ≡ y
+line_unique p q eq =
+    let rule = field_unique p.4 q.4 (grind) in
+    let name = field_unique p.5 q.5 rule in
+    let total = field_unique p.6 q.6 name in
+    let last = field_unique p.7 q.7 total in
+    grind
+
+decided : {P : Type 0} {a b : Bool} → Decides a P → Decides b P → a ≡ b
+decided {a = true} {b = true} p q = refl
+decided {a = false} {b = false} p q = refl
+decided {a = true} {b = false} p q = absurd (q.1 refl (p.0 refl))
+decided {a = false} {b = true} p q = absurd (p.1 refl (q.0 refl))
+
+first_unique : {bs ps : List ℕ} {r : Rule} {ns : List Node} {v : Key} {i j : ℕ}
+    → First bs ps r ns v i → First bs ps r ns v j → i ≡ j
+first_unique {i = i} {j = j} a b =
+    let cases : (i < j) ⊎ (i ≡ j) ⊎ (j < i) = omega in
+    elim cases [
+      | inl lt ↦ absurd (b.1 i lt a.0)
+      | inr other ↦ elim other [ inl same ↦ same | inr gt ↦ absurd (a.1 j gt b.0) ]
+    ]
+
+-- The verdict and the first holder are functions of the instance.
+judged_unique : {bs ps : List ℕ} {r : Rule} {ns : List Node} {i j l o u : ℕ} {v w : Key} {a b : Bool}
+    → Judged bs ps r ns i v j o a → Judged bs ps r ns i w l u b → (o ≡ u) × (a ≡ b)
+judged_unique {bs} {ps} {r} {ns} {i = i} {l = l} {v = v} {w = w} {b = b} p q =
+    let keys : v ≡ w = held_unique {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} p.0 q.0 in
+    let place = first_unique p.1 (subst (λ k. First bs ps r ns k l) (sym keys) q.1) in
+    let node : p.2.0 ≡ q.2.0 = grind only (place, p.2.1, q.2.1) in
+    (sym p.2.2 ∙ ap (λ (n : Node). n.0) node ∙ q.2.2,
+     decided p.3 (subst (λ k. Decides b (k ≡ i)) (sym place) q.3))
+
+held_kind : {bs ps : List ℕ} {r : Rule} {ns : List Node} {i : ℕ} {v : Key} {n : Node}
+    → Held bs ps r ns i v → get_elem? ns i ≡ Some n → Kind ps n.1 r.0 × Keyed bs n r.1 v
+held_kind {bs} {ps} {r} {v = v} {n = n} held at =
+    let same : held.0 ≡ n = grind only (held.1, at) in
+    subst (λ (m : Node). Kind ps m.1 r.0 × Keyed bs m r.1 v) same (held.2, held.3)
+
+step_unique : {bs ps : List ℕ} {r : Rule} {k i : ℕ} {ns : List Node} {a b x y : List ℕ}
+    → Step bs ps r k ns i a x → Step bs ps r k ns i b y → a ≡ b → x ≡ y
+step_unique {bs} {ps} {r} {k} {i} {ns} {a} {b} {x} {y} (n, at, p) (m, hit, q) eq =
+    let same : m ≡ n = grind only (at, hit) in
+    let other = subst (λ (u : Node). ((¬ Kind ps u.1 r.0) × (y ≡ b))
+            ⊎ (Kind ps u.1 r.0 × (key bs u r.1 ≡ None) × Skip b k u.0 y)
+            ⊎ ((v : Key) × (j origin : ℕ) × (pass : Bool) × Judged bs ps r ns i v j origin pass
+                × Line b k u.0 origin pass y)) same q in
+    elim p [
+      | inl out ↦ elim other [
+          | inl also ↦ out.1 ∙ eq ∙ sym also.1
+          | inr rest ↦ elim rest [
+              | inl skip ↦ absurd (out.0 skip.0)
+              | inr line ↦ absurd (out.0 (held_kind {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} line.4.0 at).0)
+            ]
+        ]
+      | inr rest ↦ elim rest [
+          | inl skip ↦ elim other [
+              | inl out ↦ absurd (out.0 skip.0)
+              | inr extra ↦ elim extra [
+                  | inl also ↦ skip_unique skip.2 also.2 eq
+                  | inr line ↦
+                    let set = (held_kind {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} line.4.0 at).1 in
+                    absurd (grind only (set.1, skip.1))
+                ]
+            ]
+          | inr line ↦ elim other [
+              | inl out ↦ absurd (out.0 (held_kind {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} line.4.0 at).0)
+              | inr extra ↦ elim extra [
+                  | inl skip ↦
+                    let set = (held_kind {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} line.4.0 at).1 in
+                    absurd (grind only (set.1, skip.1))
+                  | inr also ↦
+                    let agree = judged_unique {bs = bs} {ps = ps} {r = r} {ns = ns} {i = i} line.4 also.4 in
+                    line_unique line.5 (subst (λ u. Line b k n.0 line.2 u y) (sym agree.1)
+                        (subst (λ u. Line b k n.0 u also.3 y) (sym agree.0) also.5)) eq
+                ]
+            ]
+        ]
+    ]
+
+lines_unique : {bs ps : List ℕ} {r : Rule} {k : ℕ} {ns : List Node} {before x y : List ℕ} {i j : ℕ}
+    → Lines bs ps r k ns before i x → Lines bs ps r k ns before j y → i ≡ j → x ≡ y
+lines_unique begin begin eq = refl
+lines_unique begin (add j a b prev line) eq = absurd omega
+lines_unique (add i a b prev line) begin eq = absurd omega
+lines_unique {bs} {ps} {r} {k} {ns} (add i a b prev line) (add j c d other final) eq =
+    let same : j ≡ i = omega in
+    step_unique {r = r} line (subst (λ u. Step bs ps r k ns u c d) same final) (lines_unique prev other omega)
+
+blocks_unique : {bs ps : List ℕ} {rules : List Rule} {ns : List Node} {x y : List ℕ} {i j : ℕ}
+    → Blocks bs ps rules ns i x → Blocks bs ps rules ns j y → i ≡ j → x ≡ y
+blocks_unique start start eq = refl
+blocks_unique start (next j r a b prev at lines) eq = absurd omega
+blocks_unique (next i r a b prev at lines) start eq = absurd omega
+blocks_unique {bs} {ps} {rules} {ns} (next i r a b prev at lines) (next j t c d other hit final) eq =
+    let same : j ≡ i = omega in
+    let rule : t ≡ r = grind only (same, at, hit) in
+    let text : a ≡ c = blocks_unique prev other omega in
+    let one : Lines bs ps r j ns c (length ns) d = subst (λ u. Lines bs ps u j ns c (length ns) d) rule final in
+    let two : Lines bs ps r i ns c (length ns) d = subst (λ u. Lines bs ps r u ns c (length ns) d) same one in
+    lines_unique lines (subst (λ u. Lines bs ps r i ns u (length ns) d) (sym text) two) refl
+
+-- ---- Answers
+
+pub index-loop-i-preserved {𝓁} : needs.index-loop-i-preserved-goal {𝓁}
+index-loop-i-preserved p =
+    let none = p.covers.ensures.absent p.args.parents.now p.args.rule.now.0 p.requires p.if-not-covers.is in
+    (grind, rw p.i.is (index_skip p.loop-i.invariant.1 (λ v held. none (held_kind {bs = p.args.bytes.now} {ps = p.args.parents.now}
+        {r = p.args.rule.now} {ns = p.args.nodes.now} {i = p.loop-i.i} held p.element-nodes.is).0)))
+
+pub index-loop-i-preserved-3 {𝓁} : needs.index-loop-i-preserved-3-goal {𝓁}
+index-loop-i-preserved-3 p =
+    let kind = p.covers.ensures.sound p.args.parents.now p.args.rule.now.0 p.requires p.if-not-covers.is in
+    let held : Held p.args.bytes.now p.args.parents.now p.args.rule.now p.args.nodes.now p.loop-i.i p.in-Some.field-0 =
+          (p.element-nodes.value, p.element-nodes.is, kind, grind default_tactic) in
+    (grind, rw p.i.is (rw p.push.ensures.value (index_push p.loop-i.invariant.1 held)))
+
+pub index-returns {𝓁} : needs.index-returns-goal {𝓁}
+index-returns p =
+    let whole : Index p.args.bytes.now p.args.parents.now p.args.rule.now p.args.nodes.now (length p.args.nodes.now) p.loop-i.out =
+          subst (λ u. Index p.args.bytes.now p.args.parents.now p.args.rule.now p.args.nodes.now u p.loop-i.out)
+            (grind) p.loop-i.invariant.1 in
+    index_moves (grind (default_tactic, p.sort_unstable.ensures.moves)) whole
+
+take_all : {A : Type 0} (i : ℕ) (xs : List A) → length xs ≤ i → take i xs ≡ xs
+take_all zero [] le = refl
+take_all zero (x ∷ xs) le = absurd omega
+take_all (suc i) [] le = refl
+take_all (suc i) (x ∷ xs) le = grind (take_all i xs omega)
+
+take_short : {A : Type 0} (i : ℕ) (xs : List A) → length (take i xs) ≤ i
+take_short zero xs = grind
+take_short (suc i) [] = grind
+take_short (suc i) (x ∷ xs) = grind (take_short i xs)
+
+drop_all : {A : Type 0} (i : ℕ) (xs : List A) → length xs ≤ i → drop i xs ≡ []
+drop_all zero [] le = refl
+drop_all zero (x ∷ xs) le = absurd omega
+drop_all (suc i) [] le = refl
+drop_all (suc i) (x ∷ xs) le = drop_all i xs omega
+
+-- Clamping both ends to the file does not change the slice.
+clamp : (bs : List ℕ) (a b s e : ℕ)
+    → ((e ≡ b) × (b ≤ length bs)) ⊎ ((e ≡ length bs) × (length bs < b))
+    → ((s ≡ a) × (a ≤ e)) ⊎ ((s ≡ e) × (e < a))
+    → drop s (take e bs) ≡ drop a (take b bs)
+clamp bs a b s e tail lead =
+    let text : take e bs ≡ take b bs = elim tail [
+          | inl near ↦ grind only near.0
+          | inr far ↦ take_all e bs omega ∙ sym (take_all b bs omega)
+        ] in
+    let front : drop s (take e bs) ≡ drop a (take e bs) = elim lead [
+          | inl near ↦ grind only near.0
+          | inr far ↦
+            let size = take_short e bs in
+            drop_all s (take e bs) (omega (size, far.0)) ∙ sym (drop_all a (take e bs) (omega (size, far.1)))
+        ] in
+    front ∙ ap (drop a) text
+
+at_none : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → get_elem? xs i ≡ None
+at_none [] i le = refl
+at_none (x ∷ xs) zero le = absurd omega
+at_none (x ∷ xs) (suc i) le = at_none xs i omega
+
+pub field-returns-then-slot-len-clause-unset {𝓁} : needs.field-returns-then-slot-len-clause-unset-goal {𝓁}
+field-returns-then-slot-len-clause-unset p _ = grind (p.len.ensures.value, p.if-slot-len.is, at_none p.args.node.now.3 p.args.slot)
+
+pub field-returns-then-marker-clause-unset {𝓁} : needs.field-returns-then-marker-clause-unset-goal {𝓁}
+field-returns-then-marker-clause-unset p _ =
+    let same = clamp p.args.bytes.now p.element-value.value.0 p.element-value.value.1 p.if-a-end.start p.if-b-len.end
+          (elim p.if-b-len.branch [
+            | inl way ↦ inl (way.end-is, grind)
+            | inr way ↦ inr (grind, grind)
+          ])
+          (elim p.if-a-end.branch [
+            | inl way ↦ inl (way.start-is, way.if-a-end.is)
+            | inr way ↦ inr (way.start-is, way.if-a-end.is)
+          ]) in
+    let text : p.split_at-value.result.1.now ≡ drop p.element-value.value.0 (take p.element-value.value.1 p.args.bytes.now) =
+          grind (same, p.split_at.ensures.front, p.split_at-value.ensures.rest) in
+    let cell : get_elem? p.args.node.now.3 p.args.slot ≡ Some p.element-value.value = grind default_tactic in
+    grind (cell, text, p.marker.ensures.value, p.if-marker.is)
+
+pub field-returns-clause-set {𝓁} : needs.field-returns-clause-set-goal {𝓁}
+field-returns-clause-set p out eq =
+    let same = clamp p.args.bytes.now p.element-value.value.0 p.element-value.value.1 p.if-a-end.start p.if-b-len.end
+          (elim p.if-b-len.branch [
+            | inl way ↦ inl (way.end-is, grind)
+            | inr way ↦ inr (grind, grind)
+          ])
+          (elim p.if-a-end.branch [
+            | inl way ↦ inl (way.start-is, way.if-a-end.is)
+            | inr way ↦ inr (way.start-is, way.if-a-end.is)
+          ]) in
+    let text : p.split_at-value.result.1.now ≡ drop p.element-value.value.0 (take p.element-value.value.1 p.args.bytes.now) =
+          grind (same, p.split_at.ensures.front, p.split_at-value.ensures.rest) in
+    let cell : get_elem? p.args.node.now.3 p.args.slot ≡ Some p.element-value.value = grind default_tactic in
+    let made : p.canon.result ≡ out = grind only eq in
+    (p.split_at-value.result.1.now, grind (cell, text, p.marker.ensures.value, p.if-marker.is),
+      subst (λ u. Canon p.split_at-value.result.1.now u) made p.canon.ensures.value)
+
+pub key-loop-slot-preserved {𝓁} : needs.key-loop-slot-preserved-goal {𝓁}
+key-loop-slot-preserved p =
+    let old = p.loop-slot.invariant in
+    let last = p.field-value.ensures.set p.in-Some-field.field-0 p.in-Some-field.is in
+    (old.0 ++ [ last.0 ],
+      rw p.push.ensures.value (canons_push old.0 p.loop-slot.out last.0 p.in-Some-field.field-0 old.1 last.2),
+      grind (default_tactic, old.2, last.1, after-push old.0 last.0 (key p.args.bytes.now p.args.node.now p.borrow-next.new)))
+
+pub lower-loop-lo-init {𝓁} : needs.lower-loop-lo-init-goal {𝓁}
+lower-loop-lo-init p =
+    (omega, grind, λ j e lt at. absurd omega, λ j e le at. absurd (grind (at_bound p.args.all.now j at, le, p.len-hi.ensures.value)))
+
+below : {all : List Entry} → Sorted all → (probe : Entry) (i j : ℕ) (x y : Entry) → i ≤ j
+    → get_elem? all i ≡ Some x → get_elem? all j ≡ Some y → entry_cmp y probe ≡ Less → entry_cmp x probe ≡ Less
+below sorted probe i j x y le a b less =
+    less_of_at_most entry_total x y probe (at_most_from sorted i j x y le a b) less
+
+pub lower-loop-lo-preserved {𝓁} : needs.lower-loop-lo-preserved-goal {𝓁}
+lower-loop-lo-preserved p =
+    let all = p.args.all.now in
+    let probe = p.args.probe.now in
+    elim p.if-eq.branch [
+      | inl way ↦
+        let less : entry_cmp p.element-all.value probe ≡ Less = grind default_tactic in
+        (omega (way.hi-is, way.lo-is, way.lo.is, p.mid.is, p.loop-lo-test.is), grind (way.hi-is, p.loop-lo.invariant.1),
+         (λ j e lt at. below p.requires probe j p.mid.result e p.element-all.value (omega (way.lo-is, way.lo.is, lt)) at p.element-all.is less),
+         λ j e le at. p.loop-lo.invariant.3 j e (omega (way.hi-is, le)) at)
+      | inr way ↦
+        let more : ¬ (entry_cmp p.element-all.value probe ≡ Less) = grind default_tactic in
+        (omega (way.hi-is, way.lo-is, p.mid.is, p.loop-lo-test.is),
+         omega (way.hi-is, p.mid.is, p.loop-lo-test.is, p.loop-lo.invariant.1),
+         (λ j e lt at. p.loop-lo.invariant.2 j e (omega (way.lo-is, lt)) at),
+         λ j e le at less. more (below p.requires probe p.mid.result j p.element-all.value e (omega (way.hi-is, le)) p.element-all.is at less))
+    ]
+
+pub first-prove {𝓁} : needs.first-prove-goal {𝓁}
+first-prove p =
+    let q = reaches p.requires.unnamed-1 p.lower-at.ensures.value (at_bound p.args.nodes.now p.args.i p.requires.here.1) p.requires.here in
+    omega (q.1, at_bound p.args.all.now q.0 q.2)
+
+pub first-returns {𝓁} : needs.first-returns-goal {𝓁}
+first-returns p = earliest p.requires.unnamed-1 p.requires.order p.lower-at.ensures.value p.element-all.is p.requires.here
+
+pub step-returns-then-not-covers {𝓁} : needs.step-returns-then-not-covers-goal {𝓁}
+step-returns-then-not-covers p =
+    (p.element-nodes.value, p.element-nodes.is,
+      inl (p.covers.ensures.absent p.args.parents.now p.args.rule.now.0 p.requires.unnamed-1 p.if-not-covers.is, refl))
+
+pub step-returns-else-key {𝓁} : needs.step-returns-else-key-goal {𝓁}
+step-returns-else-key p =
+    (p.element-nodes.value, p.element-nodes.is,
+      inr (inl (p.covers.ensures.sound p.args.parents.now p.args.rule.now.0 p.requires.unnamed-1 p.if-not-covers.is,
+        grind default_tactic, p.skip.ensures.value)))
+
+pub step-first-j-requires-clause-here {𝓁} : needs.step-first-j-requires-clause-here-goal {𝓁}
+step-first-j-requires-clause-here p =
+    (p.element-nodes.value, p.element-nodes.is,
+      p.covers.ensures.sound p.args.parents.now p.args.rule.now.0 p.requires.unnamed-1 p.if-not-covers.is, grind default_tactic)
+
+pub step-prove {𝓁} : needs.step-prove-goal {𝓁}
+step-prove p = at_bound p.args.nodes.now p.first-j.result p.first-j.ensures.value.0.1
+
+pub block-loop-i-init {𝓁} : needs.block-loop-i-init-goal {𝓁}
+block-loop-i-init p = (omega, begin)
+
+pub block-loop-i-preserved {𝓁} : needs.block-loop-i-preserved-goal {𝓁}
+block-loop-i-preserved p =
+    (grind, rw p.i.is (add p.loop-i.i p.loop-i.out p.step-out.result p.loop-i.invariant.1 p.step-out.ensures.value))
+
+pub blocks-loop-k-init {𝓁} : needs.blocks-loop-k-init-goal {𝓁}
+blocks-loop-k-init p = (omega, rw p.new-out.ensures.value start)
+
+pub blocks-loop-k-preserved {𝓁} : needs.blocks-loop-k-preserved-goal {𝓁}
+blocks-loop-k-preserved p =
+    (grind, rw p.k.is (next p.loop-k.k p.element-rules.value p.loop-k.out p.block-out.result p.loop-k.invariant.1
+        p.element-rules.is p.block-out.ensures.value))
+
+pub report-returns-clause-sound {𝓁} : needs.report-returns-clause-sound-goal {𝓁}
+report-returns-clause-sound p text eq =
+    let payload = p.in_ok-_rows.field-0 in
+    (grind (p.lineage.ensures.sound), grind (p.named.ensures.sound), payload.0, payload.1,
+      grind (p.load-_rows.ensures.sound payload.0 payload.1 p.in_ok-_rows.is), grind (p.blocks.ensures.value))
+
+pub report-returns-clause-complete {𝓁} : needs.report-returns-clause-complete-goal {𝓁}
+report-returns-clause-complete p text report =
+    let loaded = p.load-_rows.ensures.complete report.2 report.3 (grind (report.4)) in
+    let ours : Blocks p.args.bytes.now p.args.schema.now.1 p.args.schema.now.2 report.3 (length p.args.schema.now.2) p.blocks.result =
+          grind (loaded, p.blocks.ensures.value) in
+    let same = blocks_unique ours report.5 refl in
+    grind same
+
+same_decides : (j i : ℕ) → Decides (eqb j i) (j ≡ i)
+same_decides j i = ((λ eq. grind only eq), λ eq same. grind only (eq, same))
+
+pub step-returns {𝓁} : needs.step-returns-goal {𝓁}
+step-returns p =
+    let v = p.in-Some.field-0 in
+    let held : Held p.args.bytes.now p.args.parents.now p.args.rule.now p.args.nodes.now p.args.i v =
+          (p.element-nodes.value, p.element-nodes.is,
+            p.covers.ensures.sound p.args.parents.now p.args.rule.now.0 p.requires.unnamed-1 p.if-not-covers.is,
+            grind default_tactic) in
+    (p.element-nodes.value, p.element-nodes.is,
+      inr (inr (v, p.first-j.result, p.element-nodes-2.value.0, eqb p.first-j.result p.args.i,
+        (held, p.first-j.ensures.value, (p.element-nodes-2.value, p.element-nodes-2.is, refl), same_decides p.first-j.result p.args.i),
+        p.line.ensures.value)))

@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "model",
+    visibility = ["//visibility:public"],
+    deps = ["//parser", "//ids", "//graph", "//kinds", "//shape", "//dimensions", "//magnitude", "//refs", "@rattle//library/std"],
+)

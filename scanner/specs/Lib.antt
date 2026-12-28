@@ -1,0 +1,14 @@
+-- Shared framing grammar and its uniqueness and exclusion lemmas.
+pub mod Grammar
+pub mod Numbers
+pub mod Strings
+pub mod Spacing
+pub mod Groups
+pub mod Records
+
+pub from Rattle.scanner.specs.Grammar use
+    digit, letter, space, printable, extend, Digits, At,
+    Pair, Away, Clear, Comment, PageDir, NotPageDir, Text, Literal,
+    Trivia, Key, Plain, Inside, Group, Record, ComplexRecord, AnyRecord,
+    Stopped, Prefix, Ended, NotClass, key_rest, NoNumber,
+    Blocked, NoGroup, BeforeEq, BeforeKey, BeforeGroup, Refusal, RefusalAny

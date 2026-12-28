@@ -1,0 +1,85 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, take, drop, Some, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, [], ◌∷◌, refl
+from native.List use get_elem?
+from Rattle.kinds.specs use Exact
+from Rattle.scanner.specs use At, Ended, Trivia, Key, NotClass, key_rest, Group
+from Rattle.fields.specs use Fields, Spans
+pub from Rattle.envelope.specs use Beginning, magic, heading, endsec, data_marker
+
+abbrev pub Slice : List ℕ → ℕ → ℕ → List ℕ
+Slice bs a b = drop a (take b bs)
+
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+abbrev pub Lead : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Lead bs start tag end =
+    (i : ℕ) × Trivia bs start i × Ended bs i × (i + length tag ≤ length bs)
+    × Exact (Slice bs i (i + length tag)) tag × Mark bs (i + length tag) 59 end
+
+abbrev pub Keyword : List ℕ → ℕ → ℕ → ℕ → Type 0
+Keyword bs start i j = Trivia bs start i × Ended bs i × Key bs i j × NotClass key_rest bs j
+
+abbrev pub Body : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Body bs start i j end = Trivia bs start i × Ended bs i × Group bs i j × Mark bs j 59 end
+
+abbrev pub One : List ℕ → ℕ → ℕ → Type 0
+One bs a b = (spans : Spans) × Fields bs spans × (length spans ≡ 1)
+    × (get_elem? spans 0 ≡ Some (a, b)) × (a < b) × (b ≤ length bs)
+
+abbrev pub schema : List ℕ
+schema = [ 70, 73, 76, 69, 95, 83, 67, 72, 69, 77, 65 ]
+
+abbrev pub ifc4 : List ℕ
+ifc4 = [ 39, 73, 70, 67, 52, 39 ]
+
+abbrev pub tc1 : List ℕ
+tc1 = [ 39, 73, 70, 67, 52, 95, 65, 68, 68, 50, 95, 84, 67, 49, 39 ]
+
+abbrev pub ifcx : List ℕ
+ifcx = [ 39, 73, 70, 67, 52, 88, 51, 39 ]
+
+abbrev pub add2 : List ℕ
+add2 = [ 39, 73, 70, 67, 52, 88, 51, 95, 65, 68, 68, 50, 39 ]
+
+abbrev pub dev : List ℕ
+dev = [ 39, 73, 70, 67, 52, 88, 51, 95, 68, 69, 86, 95, 57, 50, 51, 66, 48, 53, 49, 52, 39 ]
+
+abbrev pub Label : List ℕ → Bool → Type 0
+Label bs x3 =
+    ((x3 ≡ false) × (Exact bs ifc4 ⊎ Exact bs tc1))
+    ⊎ ((x3 ≡ true) × (Exact bs ifcx ⊎ Exact bs add2 ⊎ Exact bs dev))
+
+abbrev pub Inner : List ℕ → Bool → Type 0
+Inner bs x3 = (a b : ℕ) × One bs a b × Label (Slice bs a b) x3
+
+abbrev pub Selected : List ℕ → Bool → Type 0
+Selected bs x3 = (a b : ℕ) × One bs a b × Inner (Slice bs a b) x3
+
+abbrev pub Accept : List ℕ → List ℕ → Bool → Bool → Bool → Type 0
+Accept key args x3 seen now =
+    (Exact key schema × (seen ≡ false) × Selected args x3 × (now ≡ true))
+    ⊎ ((¬ Exact key schema) × (¬ Exact key heading) × (¬ Exact key data_marker) × (now ≡ seen))
+
+abbrev pub Follow : List ℕ → ℕ → List ℕ → Bool → Bool → ℕ → Bool → Bool → Type 0
+Follow bs h key x3 seen end now done =
+    (Exact key endsec × (seen ≡ true) × Mark bs h 59 end × (now ≡ true) × (done ≡ true))
+    ⊎ ((¬ Exact key endsec) × (i j : ℕ) × Body bs h i j end
+        × Accept key (Slice bs i j) x3 seen now × (done ≡ false))
+
+abbrev pub Step : List ℕ → Bool → ℕ → Bool → ℕ → Bool → Bool → Type 0
+Step bs x3 start seen end now done = (i j : ℕ) × Keyword bs start i j
+    × Follow bs j (Slice bs i j) x3 seen end now done
+
+pub data Header (bs : List ℕ) (x3 : Bool) : ℕ → Bool → Type 0 where
+  finish : (i j : ℕ) (seen now : Bool) → Step bs x3 i seen j now true → Header bs x3 i seen
+  more : (i j : ℕ) (seen now : Bool) → Step bs x3 i seen j now false
+      → Header bs x3 j now → Header bs x3 i seen
+
+abbrev pub Cursor : List ℕ → Bool → ℕ → ℕ → Bool → Type 0
+Cursor bs x3 start i seen =
+    (Header bs x3 start false → Header bs x3 i seen)
+    × (Header bs x3 i seen → Header bs x3 start false)
+
+abbrev pub Matches : List ℕ → Bool → Type 0
+Matches bs x3 = (first iso head : ℕ) × Beginning bs first × Lead bs first magic iso
+    × Lead bs iso heading head × Header bs x3 head false

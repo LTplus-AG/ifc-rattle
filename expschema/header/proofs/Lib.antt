@@ -1,0 +1,216 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.expheader.crate.needs as needs
+from RattleGenerated.Prelude use None, inl, inr
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, refl
+from Rattle.scanner.specs.Numbers use key_unique, key_first, class_clash
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleGenerated.Prelude use Bool, true, false, Some, Option
+from Rattle.expheader.specs use Beginning, Header, Step, Cursor
+from Rattle.expheader.specs.Header use more, finish
+from Rattle.scanner.specs.Groups use group_unique, group_clash
+from Rattle.scanner.specs.Records use clash
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub mark-returns-then-bytes-b-clause-complete {𝓁} : needs.mark-returns-then-bytes-b-clause-complete-goal {𝓁}
+mark-returns-then-bytes-b-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub mark-returns-clause-complete {𝓁} : needs.mark-returns-clause-complete-goal {𝓁}
+mark-returns-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    grind (trivia_unique t.sound t.ended m.1 m.2)
+
+beginning_unique : {bs : List ℕ} {i j : ℕ}
+    → Beginning bs i → Beginning bs j → i ≡ j
+beginning_unique (inl a) (inl b) = omega
+beginning_unique (inr a) (inr b) = omega
+beginning_unique (inl a) (inr b) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+beginning_unique (inr b) (inl a) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+
+head : {bs exp : List ℕ} {seen : Bool} {i : ℕ} → Header bs exp i seen
+    → (j : ℕ) × (now done : Bool) × Step bs exp i seen j now done
+head (finish i j seen now s) = (j, now, true, s)
+head (more i j seen now s tail) = (j, now, false, s)
+
+advance : {bs exp : List ℕ} {seen now : Bool} {i j : ℕ} →
+    ((k : ℕ) (a d : Bool) → Step bs exp i seen k a d → (j ≡ k) × (now ≡ a) × (false ≡ d)) →
+    Header bs exp i seen → Header bs exp j now
+advance unique (finish i k seen a s) = absurd (grind (unique k a true s))
+advance unique (more i k seen a s tail) = grind (unique k a false s)
+
+pub lead-returns-then-len-len-clause-complete {𝓁} : needs.lead-returns-then-len-len-clause-complete-goal {𝓁}
+lead-returns-then-len-len-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind eq
+
+pub lead-returns-then-not-same-clause-complete {𝓁} : needs.lead-returns-then-not-same-clause-complete-goal {𝓁}
+lead-returns-then-not-same-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind eq
+
+pub lead-returns-clause-complete {𝓁} : needs.lead-returns-clause-complete-goal {𝓁}
+lead-returns-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind (p.mark.ensures.complete end (grind eq))
+
+pub keyword-returns-in_err-j-clause-complete {𝓁} : needs.keyword-returns-in_err-j-clause-complete-goal {𝓁}
+keyword-returns-in_err-j-clause-complete p i j m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let fst = key_first m.2 in
+    absurd (class_clash {b = fst.0} (p.keyword-j.ensures.refused p.in_err-j.is) (grind eq) fst.2)
+
+pub keyword-returns-clause-complete {𝓁} : needs.keyword-returns-clause-complete-goal {𝓁}
+keyword-returns-clause-complete p i j m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let key = p.keyword-j.ensures.sound _ p.in_ok-j.is in
+    let stop = p.keyword-j.ensures.maximal _ p.in_ok-j.is in
+    grind (eq, key_unique {j = j} key (grind eq) stop m.3)
+
+pub body-returns-in_err-j-clause-complete {𝓁} : needs.body-returns-in_err-j-clause-complete-goal {𝓁}
+body-returns-in_err-j-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    absurd (group_clash {i = j} (p.group-j.ensures.refused p.in_err-j.is) (grind eq))
+
+pub body-returns-in_err-end-clause-complete {𝓁} : needs.body-returns-in_err-end-clause-complete-goal {𝓁}
+body-returns-in_err-end-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let same = group_unique {j = j} (p.group-j.ensures.sound _ p.in_ok-j.is) (grind eq) in
+    grind (eq, same, p.mark-end.ensures.complete end (grind same))
+
+pub body-returns-clause-complete {𝓁} : needs.body-returns-clause-complete-goal {𝓁}
+body-returns-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let same = group_unique {j = j} (p.group-j.ensures.sound _ p.in_ok-j.is) (grind eq) in
+    grind (eq, same, p.mark-end.ensures.complete end (grind same))
+
+pub one-returns-in_err-spans-clause-complete {𝓁} : needs.one-returns-in_err-spans-clause-complete-goal {𝓁}
+one-returns-in_err-spans-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub one-returns-then-len-ne1-clause-complete {𝓁} : needs.one-returns-then-len-ne1-clause-complete-goal {𝓁}
+one-returns-then-len-ne1-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub one-returns-then-b-len-clause-complete {𝓁} : needs.one-returns-then-b-len-clause-complete-goal {𝓁}
+one-returns-then-b-len-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub one-returns-clause-complete {𝓁} : needs.one-returns-clause-complete-goal {𝓁}
+one-returns-clause-complete p a b m =
+    grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub inner-returns-else-one-clause-complete {𝓁} : needs.inner-returns-else-one-clause-complete-goal {𝓁}
+inner-returns-else-one-clause-complete p m =
+    let eq = p.one-a.ensures.complete m.0 m.1 m.2 in
+    grind eq
+
+pub inner-returns-clause-complete {𝓁} : needs.inner-returns-clause-complete-goal {𝓁}
+inner-returns-clause-complete p m =
+    let eq = p.one-a.ensures.complete m.0 m.1 m.2 in
+    grind (p.label.ensures.complete (grind eq))
+
+pub selected-returns-else-one-clause-complete {𝓁} : needs.selected-returns-else-one-clause-complete-goal {𝓁}
+selected-returns-else-one-clause-complete p m =
+    let eq = p.one-a.ensures.complete m.0 m.1 m.2 in
+    grind eq
+
+pub selected-returns-clause-complete {𝓁} : needs.selected-returns-clause-complete-goal {𝓁}
+selected-returns-clause-complete p m =
+    let eq = p.one-a.ensures.complete m.0 m.1 m.2 in
+    grind (p.inner.ensures.complete (grind eq))
+
+pub follow-returns-in_err-i-clause-complete {𝓁} : needs.follow-returns-in_err-i-clause-complete-goal {𝓁}
+follow-returns-in_err-i-clause-complete p end now done m =
+    elim m [
+      | inl t ↦ absurd (p.same.ensures.refused p.if-same.is t.0)
+      | inr t ↦
+        let eq = p.body-i.ensures.complete t.1 t.2 end t.3 in
+        grind eq
+    ]
+
+pub follow-returns-in_err-now-clause-complete {𝓁} : needs.follow-returns-in_err-now-clause-complete-goal {𝓁}
+follow-returns-in_err-now-clause-complete p end now done m =
+    elim m [
+      | inl t ↦ absurd (p.same.ensures.refused p.if-same.is t.0)
+      | inr t ↦
+        let eq = p.body-i.ensures.complete t.1 t.2 end t.3 in
+        grind (eq, p.accept-now.ensures.complete now (grind eq))
+    ]
+
+pub follow-returns-clause-complete {𝓁} : needs.follow-returns-clause-complete-goal {𝓁}
+follow-returns-clause-complete p end now done m =
+    elim m [
+      | inl t ↦ absurd (p.same.ensures.refused p.if-same.is t.0)
+      | inr t ↦
+        let eq = p.body-i.ensures.complete t.1 t.2 end t.3 in
+        grind (eq, p.accept-now.ensures.complete now (grind eq))
+    ]
+
+pub step-returns-clause-sound {𝓁} : needs.step-returns-clause-sound-goal {𝓁}
+step-returns-clause-sound p end now done eq =
+    let hit = p.in_ok-k.field-0 in
+    (hit.0, hit.1, p.keyword-k.ensures.sound _ _ p.in_ok-k.is,
+        grind (p.follow.ensures.sound end now done eq))
+
+pub step-returns-clause-complete {𝓁} : needs.step-returns-clause-complete-goal {𝓁}
+step-returns-clause-complete p end now done m =
+    let eq = p.keyword-k.ensures.complete m.0 m.1 m.2 in
+    p.follow.ensures.complete end now done (grind eq)
+
+pub header-returns-else-step-clause-complete {𝓁} : needs.header-returns-else-step-clause-complete-goal {𝓁}
+header-returns-else-step-clause-complete p m =
+    let h = head (p.scan.invariant.1.0 m) in
+    grind (p.step-end.ensures.complete h.0 h.1 h.2 h.3)
+
+pub header-returns-then-done-clause-sound {𝓁} : needs.header-returns-then-done-clause-sound-goal {𝓁}
+header-returns-then-done-clause-sound p eq =
+    let x = p.in-Some.field-0 in
+    let ok = p.step-end.ensures.sound x.0 x.1 x.2 p.in-Some.is in
+    p.scan.invariant.1.1 (finish p.scan.i x.0 p.scan.seen x.1 (grind ok))
+
+pub header-scan-preserved {𝓁} : needs.header-scan-preserved-goal {𝓁}
+header-scan-preserved p =
+    let x = p.in-Some.field-0 in
+    let ok = p.step-end.ensures.sound x.0 x.1 x.2 p.in-Some.is in
+    ((p.step-end.ensures.value x.0 x.1 x.2 p.in-Some.is).1,
+     (λ h. advance (λ k a d s. grind (p.step-end.ensures.complete k a d s)) (p.scan.invariant.1.0 h),
+     λ h. p.scan.invariant.1.1 (more p.scan.i x.0 p.scan.seen x.1 (grind ok) h)))
+
+pub chosen-returns-else-lead-clause-complete {𝓁} : needs.chosen-returns-else-lead-clause-complete-goal {𝓁}
+chosen-returns-else-lead-clause-complete p m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    let iso = p.lead-iso.ensures.complete m.1 (grind beg) in
+    grind iso
+
+pub chosen-returns-else-lead-2-clause-complete {𝓁} : needs.chosen-returns-else-lead-2-clause-complete-goal {𝓁}
+chosen-returns-else-lead-2-clause-complete p m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    let iso = p.lead-iso.ensures.complete m.1 (grind beg) in
+    let h = p.lead-head.ensures.complete m.2 (grind iso) in
+    grind h
+
+pub chosen-returns-clause-complete {𝓁} : needs.chosen-returns-clause-complete-goal {𝓁}
+chosen-returns-clause-complete p m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    let iso = p.lead-iso.ensures.complete m.1 (grind beg) in
+    let h = p.lead-head.ensures.complete m.2 (grind iso) in
+    p.header.ensures.complete (grind h)

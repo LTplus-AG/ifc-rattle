@@ -1,0 +1,547 @@
+from Prim.Native.Nat use suc, ◌^◌
+from RattleIntegers.Integer use neg_ℤ
+from RattleGenerated.Prelude use
+    List, ℕ, ℤ, Bool, true, false, Option, Result, Some, None, Ok, Err, pos,
+    length, drop, take, cond, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌+ℤ◌, ◌-ℤ◌, ◌*ℤ◌,
+    ◌≡◌, ◌≤◌, ◌<◌, ◌≤ℤ◌, ◌<ℤ◌, ◌⊎◌, ⊤
+from native.List use get_elem?
+pub from Rattle.parser.specs use Row, ValidRows, File
+pub from Rattle.ids.specs use Index, Unique
+pub from Rattle.graph.specs use Checked, Linked
+pub from Rattle.fields.specs use Fields, Spans
+pub from Rattle.kinds.specs use Exact, point, direction
+pub from Rattle.compose.specs use Vector, Matrix, apply, product, image, dot
+pub from Rattle.wide.specs use Decimal, Run, Mantissa, Sign, At, Away, NotClass, digit
+pub from Rattle.scanner.specs use Digits
+
+-- ---- ASCII keyword spellings for IFC placement entities ----
+
+abbrev pub local_placement_kw : List ℕ
+local_placement_kw =
+    [ 73, 70, 67, 76, 79, 67, 65, 76, 80, 76, 65, 67, 69, 77, 69, 78, 84 ]
+
+abbrev pub axis3d_kw : List ℕ
+axis3d_kw =
+    [ 73, 70, 67, 65, 88, 73, 83, 50, 80, 76, 65, 67, 69, 77, 69, 78, 84, 51, 68 ]
+
+abbrev pub axis2d_kw : List ℕ
+axis2d_kw =
+    [ 73, 70, 67, 65, 88, 73, 83, 50, 80, 76, 65, 67, 69, 77, 69, 78, 84, 50, 68 ]
+
+-- ---- Core geometric & outcome types ----
+
+abbrev pub Vec3 : Type 0
+Vec3 = ℤ × ℤ × ℤ
+
+abbrev pub ScaledFrame : Type 0
+ScaledFrame = Matrix × ℤ
+
+abbrev pub RationalFrame : Type 0
+RationalFrame = ℕ × ℤ × Matrix
+
+-- (step_lp_id, axis_row_id, depth, axis_tag, norm_sq, root, xv, yv, zv, origin, origin_scale)
+-- axis_tag: 0 = z, 1 = y, 2 = x
+abbrev pub IrrationalBasis : Type 0
+IrrationalBasis = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × Vec3 × Vec3 × Vec3 × Vec3 × ℤ
+
+abbrev pub IrrationalLocal : Type 0
+IrrationalLocal = ℕ × ℕ × ℕ × Vec3 × Vec3 × Vec3 × Vec3 × ℤ
+
+abbrev pub LocalEval : Type 0
+LocalEval = ℕ × Result ScaledFrame IrrationalLocal
+
+abbrev pub Outcome : Type 0
+Outcome = Result (Result RationalFrame IrrationalBasis) ℕ
+
+-- ---- Bounds helpers ----
+
+abbrev pub Fits128 : ℤ → Type 0
+Fits128 x =
+    (pos 0 -ℤ pos 170141183460469231731687303715884105727 ≤ℤ x) ×
+    (x ≤ℤ pos 170141183460469231731687303715884105727)
+
+abbrev pub SmallInt : ℤ → Type 0
+SmallInt x = (pos 0 -ℤ pos 1000000000 ≤ℤ x) × (x ≤ℤ pos 1000000000)
+
+abbrev pub ExpBounds : ℤ → Type 0
+ExpBounds e = (pos 0 -ℤ pos 1024 ≤ℤ e) × (e ≤ℤ pos 1024)
+
+-- ---- Vector algebra over Z ----
+
+abbrev pub dot3 : Vec3 → Vec3 → ℤ
+dot3 a b = (a.0 *ℤ b.0 +ℤ a.1 *ℤ b.1) +ℤ a.2 *ℤ b.2
+
+abbrev pub cross3 : Vec3 → Vec3 → Vec3
+cross3 a b =
+    (a.1 *ℤ b.2 -ℤ a.2 *ℤ b.1,
+     a.2 *ℤ b.0 -ℤ a.0 *ℤ b.2,
+     a.0 *ℤ b.1 -ℤ a.1 *ℤ b.0)
+
+abbrev pub scale3 : ℤ → Vec3 → Vec3
+scale3 k v = (k *ℤ v.0, k *ℤ v.1, k *ℤ v.2)
+
+abbrev pub scale_row : ℤ → Vector → Vector
+scale_row k v = (k *ℤ v.0, k *ℤ v.1, k *ℤ v.2, k *ℤ v.3)
+
+abbrev pub scale_mat : ℤ → Matrix → Matrix
+scale_mat k m = (scale_row k m.0, scale_row k m.1, scale_row k m.2)
+
+abbrev pub col0 : Matrix → Vec3
+col0 m = (m.0.0, m.1.0, m.2.0)
+
+abbrev pub col1 : Matrix → Vec3
+col1 m = (m.0.1, m.1.1, m.2.1)
+
+abbrev pub col2 : Matrix → Vec3
+col2 m = (m.0.2, m.1.2, m.2.2)
+
+abbrev pub col_t : Matrix → Vec3
+col_t m = (m.0.3, m.1.3, m.2.3)
+
+abbrev pub det3 : Matrix → ℤ
+det3 m = dot3 (cross3 (col0 m) (col1 m)) (col2 m)
+
+abbrev pub from_cols : Vec3 → Vec3 → Vec3 → Vec3 → Matrix
+from_cols x y z t =
+    ((x.0, y.0, z.0, t.0),
+     (x.1, y.1, z.1, t.1),
+     (x.2, y.2, z.2, t.2))
+
+abbrev pub identity : Matrix
+identity =
+    ((pos 1, pos 0, pos 0, pos 0),
+     (pos 0, pos 1, pos 0, pos 0),
+     (pos 0, pos 0, pos 1, pos 0))
+
+-- ---- Orthogonality, right-handedness, and irrationality ----
+
+abbrev pub Orthogonal : Matrix → ℤ → Type 0
+Orthogonal m d =
+    (dot3 (col0 m) (col0 m) ≡ d *ℤ d) ×
+    (dot3 (col1 m) (col1 m) ≡ d *ℤ d) ×
+    (dot3 (col2 m) (col2 m) ≡ d *ℤ d) ×
+    (dot3 (col0 m) (col1 m) ≡ pos 0) ×
+    (dot3 (col0 m) (col2 m) ≡ pos 0) ×
+    (dot3 (col1 m) (col2 m) ≡ pos 0)
+
+abbrev pub RightHandedCross : Matrix → ℤ → Type 0
+RightHandedCross m d =
+    (cross3 (col0 m) (col1 m) ≡ scale3 d (col2 m)) ×
+    (cross3 (col1 m) (col2 m) ≡ scale3 d (col0 m)) ×
+    (cross3 (col2 m) (col0 m) ≡ scale3 d (col1 m))
+
+abbrev pub RightHanded : Matrix → ℤ → Type 0
+RightHanded m d = (pos 0 <ℤ d) × (det3 m ≡ (d *ℤ d) *ℤ d)
+
+abbrev pub ValidFrame : Matrix → ℤ → Type 0
+ValidFrame m d = Orthogonal m d × RightHandedCross m d × RightHanded m d
+
+abbrev pub AlignedTranslation : Matrix → ℤ → Vec3 → ℤ → Type 0
+AlignedTranslation m d t s =
+    (pos 0 <ℤ s) ×
+    (m.0.3 *ℤ s ≡ t.0 *ℤ d) ×
+    (m.1.3 *ℤ s ≡ t.1 *ℤ d) ×
+    (m.2.3 *ℤ s ≡ t.2 *ℤ d)
+
+abbrev pub OrthogonalBasis : Vec3 → Vec3 → Vec3 → Type 0
+OrthogonalBasis x y z =
+    (dot3 x y ≡ pos 0) ×
+    (dot3 x z ≡ pos 0) ×
+    (dot3 y z ≡ pos 0) ×
+    (pos 0 <ℤ dot3 x x) ×
+    (pos 0 <ℤ dot3 y y) ×
+    (pos 0 <ℤ dot3 z z)
+
+abbrev pub SqrtBounds : ℕ → ℕ → Type 0
+SqrtBounds n r = (r * r ≤ n) × (n < (r + 1) * (r + 1))
+
+abbrev pub NotSquare : ℕ → ℕ → Type 0
+NotSquare n r = (r * r < n) × (n < (r + 1) * (r + 1))
+
+-- ---- Basis binding specs (kills V5 & ties M2 axis tag) ----
+
+abbrev pub Basis3D : Vec3 → Vec3 → Matrix → ℤ → Type 0
+Basis3D z ref_vec rot dr =
+    (nz ny g : ℤ) × (pos 0 <ℤ nz) × (pos 0 <ℤ ny) × (pos 0 <ℤ g) ×
+    (dot3 z z ≡ nz *ℤ nz) ×
+    (dot3 (cross3 z ref_vec) (cross3 z ref_vec) ≡ ny *ℤ ny) ×
+    (from_cols (cross3 (cross3 z ref_vec) z) (scale3 nz (cross3 z ref_vec)) (scale3 ny z) (pos 0, pos 0, pos 0)
+       ≡ scale_mat g rot) ×
+    (ny *ℤ nz ≡ g *ℤ dr) ×
+    ValidFrame rot dr
+
+abbrev pub Irrational3D : Vec3 → Vec3 → ℕ → ℕ → ℕ → Vec3 → Vec3 → Vec3 → Type 0
+Irrational3D z ref_vec tag norm_sq root xv yv zv =
+    (zv ≡ z) ×
+    (yv ≡ cross3 z ref_vec) ×
+    (xv ≡ cross3 yv z) ×
+    NotSquare norm_sq root ×
+    OrthogonalBasis xv yv zv ×
+    (((tag ≡ 0) × (pos norm_sq ≡ dot3 zv zv))
+     ⊎ ((tag ≡ 1) × (pos norm_sq ≡ dot3 yv yv))
+     ⊎ ((tag ≡ 2) × (pos norm_sq ≡ dot3 xv xv)))
+
+abbrev pub Basis2D : ℤ → ℤ → Matrix → ℤ → Type 0
+Basis2D dx dy rot dr =
+    (r g : ℤ) × (pos 0 <ℤ r) × (pos 0 <ℤ g) ×
+    (dx *ℤ dx +ℤ dy *ℤ dy ≡ r *ℤ r) ×
+    (from_cols (dx, dy, pos 0) (pos 0 -ℤ dy, dx, pos 0) (pos 0, pos 0, r) (pos 0, pos 0, pos 0)
+       ≡ scale_mat g rot) ×
+    (r ≡ g *ℤ dr) ×
+    ValidFrame rot dr
+
+abbrev pub Irrational2D : ℤ → ℤ → ℕ → ℕ → ℕ → Vec3 → Vec3 → Vec3 → Type 0
+Irrational2D dx dy tag norm_sq root xv yv zv =
+    (xv ≡ (dx, dy, pos 0)) ×
+    (yv ≡ (pos 0 -ℤ dy, dx, pos 0)) ×
+    (zv ≡ (pos 0, pos 0, pos 1)) ×
+    (tag ≡ 2) ×
+    (pos norm_sq ≡ dot3 xv xv) ×
+    NotSquare norm_sq root ×
+    OrthogonalBasis xv yv zv
+
+abbrev pub AlignedFrame : Matrix → ℤ → Vec3 → ℤ → ScaledFrame → Type 0
+AlignedFrame rot dr orig os frame =
+    (kr kt : ℤ) × (pos 0 <ℤ kr) × (pos 0 <ℤ kt) ×
+    (dr *ℤ kr ≡ os *ℤ kt) ×
+    (frame.1 ≡ dr *ℤ kr) ×
+    (frame.0 ≡ from_cols (scale3 kr (col0 rot)) (scale3 kr (col1 rot)) (scale3 kr (col2 rot)) (scale3 kt orig)) ×
+    ValidFrame frame.0 frame.1 ×
+    AlignedTranslation frame.0 frame.1 orig os
+
+-- ---- Scaled homogeneous chain action ----
+
+abbrev pub scale_vec : ℤ → Vector → Vector
+scale_vec k v = (k *ℤ v.0, k *ℤ v.1, k *ℤ v.2, k *ℤ v.3)
+
+abbrev pub step_image : ScaledFrame → Vector → Vector
+step_image f p = image f.0.0 f.0.1 f.0.2 f.1 p
+
+pub data ScaledAction (steps : List ScaledFrame) (p : Vector) : ℕ → Vector → Type 0 where
+  start : ScaledAction steps p 0 p
+  move : (i : ℕ) (q : Vector) (f : ScaledFrame) → ScaledAction steps p i q
+      → get_elem? steps i ≡ Some f
+      → ScaledAction steps p (i + 1) (step_image f q)
+
+abbrev pub ScaledActs : List ScaledFrame → ℕ → Matrix → ℤ → Type 0
+ScaledActs steps n m d =
+    (g : ℤ) × (pos 0 <ℤ g) ×
+    ((p : Vector) → ScaledAction steps p n (scale_vec g (image m.0 m.1 m.2 d p)))
+
+abbrev pub ValidSteps : List ScaledFrame → ℕ → Type 0
+ValidSteps steps n =
+    (i : ℕ) → i < n → (f : ScaledFrame) → get_elem? steps i ≡ Some f → ValidFrame f.0 f.1
+
+-- ---- Byte-level STEP specs (kills V2, V3, V4, V5, H1, H2) ----
+
+abbrev pub CheckedWith : List ℕ → List Row → Type 0
+CheckedWith bytes rows =
+    (ids : List ℕ) × File bytes rows None × Index rows ids × Unique ids × Linked bytes rows ids (length rows)
+
+abbrev pub RowAt : List Row → ℕ → ℕ → Row → Type 0
+RowAt rows id i r = (i < length rows) × (get_elem? rows i ≡ Some r) × (r.0 ≡ id)
+
+abbrev pub SortedRows : List Row → ℕ → Type 0
+SortedRows rows n =
+    (i j : ℕ) (ri rj : Row) → i < j → j < n →
+    get_elem? rows i ≡ Some ri → get_elem? rows j ≡ Some rj → ri.0 < rj.0
+
+abbrev pub UniqueRows : List Row → Type 0
+UniqueRows rows =
+    (i j : ℕ) (ri rj : Row) → get_elem? rows i ≡ Some ri → get_elem? rows j ≡ Some rj → ri.0 ≡ rj.0 → i ≡ j
+
+abbrev pub slice : List ℕ → ℕ → ℕ → List ℕ
+slice bs a b = drop a (take b bs)
+
+abbrev pub RowSlices : List ℕ → Row → List ℕ → List ℕ → Type 0
+RowSlices bytes r kw args =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bytes) ×
+    (kw ≡ slice bytes r.1 r.2) × (args ≡ slice bytes r.2 (r.4 - 1))
+
+abbrev pub SpanSlice : List ℕ → (ℕ × ℕ) → List ℕ → Type 0
+SpanSlice bs sp tok = (sp.0 < sp.1) × (sp.1 ≤ length bs) × (tok ≡ slice bs sp.0 sp.1)
+
+abbrev pub RefTok : List ℕ → ℕ → Type 0
+RefTok tok id = (2 ≤ length tok) × At tok 0 35 × Digits tok 1 (length tok) id × (id ≤ 4294967295)
+
+abbrev pub OptRefTok : List ℕ → Option ℕ → Type 0
+OptRefTok tok opt =
+    ((opt ≡ None) × (length tok ≡ 1) × At tok 0 36)
+    ⊎ ((id : ℕ) × (opt ≡ Some id) × RefTok tok id)
+
+-- Decimal token specs (kills V2: binds sign, digits, exponent, and zero-stripping)
+
+abbrev pub SciExponent : List ℕ → ℕ → ℤ → Type 0
+SciExponent bs st e =
+    ((st ≡ length bs) × (e ≡ pos 0)) ⊎
+    ((s_off mag : ℕ) × (neg : Bool) ×
+     (st < length bs) × (At bs st 69 ⊎ At bs st 101) ×
+     Sign (drop (st + 1) bs) s_off neg ×
+     (st + 1 + s_off < length bs) ×
+     Decimal bs (st + 1 + s_off) 0 (length bs) mag ×
+     (mag ≤ 512) ×
+     (e ≡ cond neg (pos 0 -ℤ pos mag) (pos mag)))
+
+abbrev pub Stripped : ℕ → ℤ → ℕ → ℤ → Type 0
+Stripped raw exp norm_raw norm_exp =
+    ((raw ≡ 0) × (norm_raw ≡ 0) × (norm_exp ≡ pos 0)) ⊎
+    ((k : ℕ) × (0 < norm_raw) × (norm_exp ≡ exp +ℤ pos k) × (raw ≡ norm_raw * 10 ^ k))
+
+abbrev pub DecimalVal : List ℕ → ℤ → ℤ → Type 0
+DecimalVal bs m e =
+    (s end raw places norm_raw : ℕ) × (neg : Bool) × (raw_exp : ℤ) ×
+    Sign bs s neg ×
+    Mantissa bs s end raw places ×
+    (places ≤ 512) × (raw ≤ 10000000000000000000000000000000000) ×
+    SciExponent bs end raw_exp ×
+    Stripped raw (raw_exp -ℤ pos places) norm_raw e ×
+    ExpBounds e ×
+    (m ≡ cond neg (pos 0 -ℤ pos norm_raw) (pos norm_raw))
+
+-- Coordinate & direction alignment specs (kills V3: binds exact slot order 0, 1, 2)
+
+abbrev pub ScaledComp : ℤ → ℤ → ℤ → ℤ → Type 0
+ScaledComp val exp base out =
+    ((val ≡ pos 0) × (out ≡ pos 0)) ⊎
+    ((shift : ℕ) × (exp ≡ base +ℤ pos shift) × (shift ≤ 37) × (out ≡ val *ℤ pos (10 ^ shift)))
+
+abbrev pub AlignedPoint : (ℤ × ℤ) → (ℤ × ℤ) → (ℤ × ℤ) → Vec3 → ℤ → Type 0
+AlignedPoint a b c orig scale =
+    (base : ℤ) × (scale_exp : ℕ) ×
+    (base +ℤ pos scale_exp ≡ pos 0) × (scale_exp ≤ 37) ×
+    (scale ≡ pos (10 ^ scale_exp)) × (pos 0 <ℤ scale) ×
+    ScaledComp a.0 a.1 base orig.0 ×
+    ScaledComp b.0 b.1 base orig.1 ×
+    ScaledComp c.0 c.1 base orig.2
+
+abbrev pub AlignedDir : (ℤ × ℤ) → (ℤ × ℤ) → (ℤ × ℤ) → Vec3 → Type 0
+AlignedDir a b c vec =
+    (base : ℤ) × (raw : Vec3) × (g : ℤ) × (pos 0 <ℤ g) ×
+    ScaledComp a.0 a.1 base raw.0 ×
+    ScaledComp b.0 b.1 base raw.1 ×
+    ScaledComp c.0 c.1 base raw.2 ×
+    (raw ≡ scale3 g vec)
+
+abbrev pub PointAt : List ℕ → List Row → ℕ → ℕ → Vec3 → ℤ → Type 0
+PointAt bytes rows id dim orig scale =
+    (idx : ℕ) × (r : Row) × (kw args list_tok t0 t1 : List ℕ) ×
+    (outer coords : Spans) × (sp_list sp0 sp1 : ℕ × ℕ) ×
+    (d0 d1 d2 : ℤ × ℤ) ×
+    RowAt rows id idx r × RowSlices bytes r kw args × Exact kw point ×
+    Fields args outer × (length outer ≡ 1) × (get_elem? outer 0 ≡ Some sp_list) ×
+    SpanSlice args sp_list list_tok ×
+    Fields list_tok coords × (length coords ≡ dim) ×
+    (get_elem? coords 0 ≡ Some sp0) × SpanSlice list_tok sp0 t0 × DecimalVal t0 d0.0 d0.1 ×
+    (get_elem? coords 1 ≡ Some sp1) × SpanSlice list_tok sp1 t1 × DecimalVal t1 d1.0 d1.1 ×
+    (((dim ≡ 3) × (sp2 : ℕ × ℕ) × (t2 : List ℕ) × (get_elem? coords 2 ≡ Some sp2) ×
+      SpanSlice list_tok sp2 t2 × DecimalVal t2 d2.0 d2.1)
+     ⊎ ((dim ≡ 2) × (d2 ≡ (pos 0, pos 0)))) ×
+    AlignedPoint d0 d1 d2 orig scale
+
+abbrev pub DirAt : List ℕ → List Row → ℕ → ℕ → Vec3 → Type 0
+DirAt bytes rows id dim vec =
+    (idx : ℕ) × (r : Row) × (kw args list_tok t0 t1 : List ℕ) ×
+    (outer ratios : Spans) × (sp_list sp0 sp1 : ℕ × ℕ) ×
+    (d0 d1 d2 : ℤ × ℤ) ×
+    RowAt rows id idx r × RowSlices bytes r kw args × Exact kw direction ×
+    Fields args outer × (length outer ≡ 1) × (get_elem? outer 0 ≡ Some sp_list) ×
+    SpanSlice args sp_list list_tok ×
+    Fields list_tok ratios × (length ratios ≡ dim) ×
+    (get_elem? ratios 0 ≡ Some sp0) × SpanSlice list_tok sp0 t0 × DecimalVal t0 d0.0 d0.1 ×
+    (get_elem? ratios 1 ≡ Some sp1) × SpanSlice list_tok sp1 t1 × DecimalVal t1 d1.0 d1.1 ×
+    (((dim ≡ 3) × (sp2 : ℕ × ℕ) × (t2 : List ℕ) × (get_elem? ratios 2 ≡ Some sp2) ×
+      SpanSlice list_tok sp2 t2 × DecimalVal t2 d2.0 d2.1)
+     ⊎ ((dim ≡ 2) × (d2 ≡ (pos 0, pos 0)))) ×
+    AlignedDir d0 d1 d2 vec
+
+-- Axis placement specs (enforces H2 AxisAndRefDirProvision & kills V5)
+
+abbrev pub Axis3DInputs : List ℕ → List Row → ℕ → Vec3 → ℤ → Vec3 → Vec3 → Type 0
+Axis3DInputs bytes rows axis_id orig os z ref_vec =
+    (idx loc_id : ℕ) × (r : Row) × (kw args f0 f1 f2 : List ℕ) ×
+    (fs : Spans) × (sp0 sp1 sp2 : ℕ × ℕ) × (axis_opt ref_opt : Option ℕ) ×
+    RowAt rows axis_id idx r × RowSlices bytes r kw args × Exact kw axis3d_kw ×
+    Fields args fs × (length fs ≡ 3) ×
+    (get_elem? fs 0 ≡ Some sp0) × SpanSlice args sp0 f0 × RefTok f0 loc_id ×
+    (get_elem? fs 1 ≡ Some sp1) × SpanSlice args sp1 f1 × OptRefTok f1 axis_opt ×
+    (get_elem? fs 2 ≡ Some sp2) × SpanSlice args sp2 f2 × OptRefTok f2 ref_opt ×
+    PointAt bytes rows loc_id 3 orig os ×
+    (((axis_opt ≡ None) × (ref_opt ≡ None) × (z ≡ (pos 0, pos 0, pos 1)) × (ref_vec ≡ (pos 1, pos 0, pos 0)))
+     ⊎ ((aid rid : ℕ) × (axis_opt ≡ Some aid) × (ref_opt ≡ Some rid) ×
+        DirAt bytes rows aid 3 z × DirAt bytes rows rid 3 ref_vec))
+
+abbrev pub Axis2DInputs : List ℕ → List Row → ℕ → Vec3 → ℤ → ℤ → ℤ → Type 0
+Axis2DInputs bytes rows axis_id orig os dx dy =
+    (idx loc_id : ℕ) × (r : Row) × (kw args f0 f1 : List ℕ) ×
+    (fs : Spans) × (sp0 sp1 : ℕ × ℕ) × (ref_opt : Option ℕ) ×
+    RowAt rows axis_id idx r × RowSlices bytes r kw args × Exact kw axis2d_kw ×
+    Fields args fs × (length fs ≡ 2) ×
+    (get_elem? fs 0 ≡ Some sp0) × SpanSlice args sp0 f0 × RefTok f0 loc_id ×
+    (get_elem? fs 1 ≡ Some sp1) × SpanSlice args sp1 f1 × OptRefTok f1 ref_opt ×
+    PointAt bytes rows loc_id 2 orig os ×
+    (((ref_opt ≡ None) × (dx ≡ pos 1) × (dy ≡ pos 0))
+     ⊎ ((rid : ℕ) × (ref_opt ≡ Some rid) × (v : Vec3) × DirAt bytes rows rid 2 v × (dx ≡ v.0) × (dy ≡ v.1)))
+
+abbrev pub LocalRationalAt : List ℕ → List Row → ℕ → ℕ → ScaledFrame → Type 0
+LocalRationalAt bytes rows axis_id dim frame =
+    ((dim ≡ 3) × (orig z ref_vec : Vec3) × (os dr : ℤ) × (rot : Matrix) ×
+     Axis3DInputs bytes rows axis_id orig os z ref_vec ×
+     Basis3D z ref_vec rot dr × AlignedFrame rot dr orig os frame)
+    ⊎ ((dim ≡ 2) × (orig : Vec3) × (os dx dy dr : ℤ) × (rot : Matrix) ×
+       Axis2DInputs bytes rows axis_id orig os dx dy ×
+       Basis2D dx dy rot dr × AlignedFrame rot dr orig os frame)
+
+abbrev pub LocalIrrationalAt : List ℕ → List Row → ℕ → ℕ → IrrationalLocal → Type 0
+LocalIrrationalAt bytes rows axis_id dim loc =
+    ((dim ≡ 3) × (z ref_vec : Vec3) ×
+     Axis3DInputs bytes rows axis_id loc.6 loc.7 z ref_vec ×
+     Irrational3D z ref_vec loc.0 loc.1 loc.2 loc.3 loc.4 loc.5)
+    ⊎ ((dim ≡ 2) × (dx dy : ℤ) ×
+       Axis2DInputs bytes rows axis_id loc.6 loc.7 dx dy ×
+       Irrational2D dx dy loc.0 loc.1 loc.2 loc.3 loc.4 loc.5)
+
+abbrev pub LocalEvalAt : List ℕ → List Row → ℕ → LocalEval → Type 0
+LocalEvalAt bytes rows axis_id ev =
+    ((ev.0 ≡ 2) ⊎ (ev.0 ≡ 3)) ×
+    ((f : ScaledFrame) → ev.1 ≡ Ok f → LocalRationalAt bytes rows axis_id ev.0 f) ×
+    ((loc : IrrationalLocal) → ev.1 ≡ Err loc → LocalIrrationalAt bytes rows axis_id ev.0 loc)
+
+-- Local placement & chain specs (kills V4)
+
+abbrev pub LocalPlacementAt : List ℕ → List Row → ℕ → Option ℕ → ℕ → Type 0
+LocalPlacementAt bytes rows id parent_opt rel_id =
+    (idx : ℕ) × (r : Row) × (kw args f0 f1 : List ℕ) ×
+    (fs : Spans) × (sp0 sp1 : ℕ × ℕ) ×
+    RowAt rows id idx r × RowSlices bytes r kw args × Exact kw local_placement_kw ×
+    Fields args fs × (length fs ≡ 2) ×
+    (get_elem? fs 0 ≡ Some sp0) × SpanSlice args sp0 f0 × OptRefTok f0 parent_opt ×
+    (get_elem? fs 1 ≡ Some sp1) × SpanSlice args sp1 f1 × RefTok f1 rel_id
+
+pub data Chain (bytes : List ℕ) (rows : List Row) : ℕ → List (ℕ × ℕ) → Type 0 where
+  root : (id axis_id : ℕ) →
+      LocalPlacementAt bytes rows id None axis_id →
+      Chain bytes rows id [ (id, axis_id) ]
+  child : (id parent_id axis_id : ℕ) (rest : List (ℕ × ℕ)) →
+      LocalPlacementAt bytes rows id (Some parent_id) axis_id →
+      Chain bytes rows parent_id rest →
+      Chain bytes rows id ((id, axis_id) ∷ rest)
+
+pub data ChainPrefix (bytes : List ℕ) (rows : List Row) (start_id : ℕ) :
+    List (ℕ × ℕ) → Option ℕ → Type 0 where
+  empty : ChainPrefix bytes rows start_id [] (Some start_id)
+  snoc : (links : List (ℕ × ℕ)) (cur axis_id : ℕ) (next_opt : Option ℕ) →
+      ChainPrefix bytes rows start_id links (Some cur) →
+      LocalPlacementAt bytes rows cur next_opt axis_id →
+      ChainPrefix bytes rows start_id (links ++ [ (cur, axis_id) ]) next_opt
+
+abbrev pub DistinctLinks : List (ℕ × ℕ) → Type 0
+DistinctLinks links =
+    (i j : ℕ) (a b : ℕ × ℕ) → i < j → j < length links →
+    get_elem? links i ≡ Some a → get_elem? links j ≡ Some b → ¬ (a.0 ≡ b.0)
+
+abbrev pub VisitedMatches : List (ℕ × ℕ) → List ℕ → Type 0
+VisitedMatches links visited =
+    (length visited ≡ length links) ×
+    ((i : ℕ) (a : ℕ × ℕ) → get_elem? links i ≡ Some a → get_elem? visited i ≡ Some a.0)
+
+-- WR21 across a chain of dimensions (child dim at i, parent dim at i+1)
+abbrev pub WR21Chain : List ℕ → ℕ → Type 0
+WR21Chain dims n =
+    (i : ℕ) → i + 1 < n → ¬ ((get_elem? dims i ≡ Some 3) × (get_elem? dims (i + 1) ≡ Some 2))
+
+abbrev pub EvalRationalChain : List ℕ → List Row → List (ℕ × ℕ) → List ℕ → List ScaledFrame → Type 0
+EvalRationalChain bytes rows links dims steps =
+    (length dims ≡ length links) ×
+    (length steps ≡ length links) ×
+    WR21Chain dims (length links) ×
+    ((i : ℕ) (lp_id axis_id d : ℕ) (f : ScaledFrame) →
+      i < length links →
+      get_elem? links i ≡ Some (lp_id, axis_id) →
+      get_elem? dims i ≡ Some d →
+      get_elem? steps i ≡ Some f →
+      LocalRationalAt bytes rows axis_id d f)
+
+-- H1: Every step in the chain is a valid 2D/3D axis placement satisfying WR21,
+-- and witness w comes from an actual irrational step in `links`.
+abbrev pub EvalIrrationalChain : List ℕ → List Row → List (ℕ × ℕ) → List ℕ → IrrationalBasis → Type 0
+EvalIrrationalChain bytes rows links dims w =
+    (length dims ≡ length links) ×
+    WR21Chain dims (length links) ×
+    ((i : ℕ) (lp_id axis_id d : ℕ) →
+      i < length links →
+      get_elem? links i ≡ Some (lp_id, axis_id) →
+      get_elem? dims i ≡ Some d →
+      ((f : ScaledFrame) × LocalRationalAt bytes rows axis_id d f)
+      ⊎ ((loc : IrrationalLocal) × LocalIrrationalAt bytes rows axis_id d loc)) ×
+    ((k d : ℕ) × (k < length links) ×
+     (get_elem? links k ≡ Some (w.0, w.1)) ×
+     (get_elem? dims k ≡ Some d) ×
+     LocalIrrationalAt bytes rows w.1 d (w.3, w.4, w.5, w.6, w.7, w.8, w.9, w.10))
+
+-- ---- Completeness / non-triviality spec (kills V1) ----
+
+-- A canonical zero-origin 3D default placement step: IFCAXIS2PLACEMENT3D(#loc, $, $) with (0,0,0)
+abbrev pub ZeroDecimalTok : List ℕ → Type 0
+ZeroDecimalTok bs =
+    (length bs ≡ 2) × At bs 0 48 × At bs 1 46
+
+abbrev pub UnitAxis3DAt : List ℕ → List Row → ℕ → Type 0
+UnitAxis3DAt bytes rows axis_id =
+    (idx loc_id p_idx : ℕ) × (r pr : Row) × (kw args f0 f1 f2 pkw pargs plist t0 t1 t2 : List ℕ) ×
+    (fs pouter pcoords : Spans) × (sp0 sp1 sp2 psp_list psp0 psp1 psp2 : ℕ × ℕ) ×
+    RowAt rows axis_id idx r × RowSlices bytes r kw args × Exact kw axis3d_kw ×
+    Fields args fs × (length fs ≡ 3) ×
+    (get_elem? fs 0 ≡ Some sp0) × SpanSlice args sp0 f0 × RefTok f0 loc_id ×
+    (get_elem? fs 1 ≡ Some sp1) × SpanSlice args sp1 f1 × OptRefTok f1 None ×
+    (get_elem? fs 2 ≡ Some sp2) × SpanSlice args sp2 f2 × OptRefTok f2 None ×
+    RowAt rows loc_id p_idx pr × RowSlices bytes pr pkw pargs × Exact pkw point ×
+    Fields pargs pouter × (length pouter ≡ 1) × (get_elem? pouter 0 ≡ Some psp_list) ×
+    SpanSlice pargs psp_list plist ×
+    Fields plist pcoords × (length pcoords ≡ 3) ×
+    (get_elem? pcoords 0 ≡ Some psp0) × SpanSlice plist psp0 t0 × ZeroDecimalTok t0 ×
+    (get_elem? pcoords 1 ≡ Some psp1) × SpanSlice plist psp1 t1 × ZeroDecimalTok t1 ×
+    (get_elem? pcoords 2 ≡ Some psp2) × SpanSlice plist psp2 t2 × ZeroDecimalTok t2
+
+abbrev pub UnitChain : List ℕ → List Row → ℕ → List (ℕ × ℕ) → Type 0
+UnitChain bytes rows target_id links =
+    Chain bytes rows target_id links ×
+    DistinctLinks links ×
+    (1 ≤ length links) × (length links ≤ 64) ×
+    ((i : ℕ) (lp_id axis_id : ℕ) → get_elem? links i ≡ Some (lp_id, axis_id) →
+      UnitAxis3DAt bytes rows axis_id)
+
+abbrev pub IdentitySteps : List ScaledFrame → ℕ → Type 0
+IdentitySteps steps n =
+    (i : ℕ) → i < n → get_elem? steps i ≡ Some (identity, pos 1)
+
+-- ---- Top-level end-to-end placement contract ----
+
+abbrev pub RationalSpec : List ℕ → ℕ → RationalFrame → Type 0
+RationalSpec bytes target_id res =
+    (rows : List Row) × CheckedWith bytes rows ×
+    (links : List (ℕ × ℕ)) × (dims : List ℕ) × (steps : List ScaledFrame) ×
+    Chain bytes rows target_id links × DistinctLinks links ×
+    (length links ≡ res.0) × (1 ≤ res.0) × (res.0 ≤ 64) ×
+    EvalRationalChain bytes rows links dims steps ×
+    ValidFrame res.2 res.1 ×
+    ScaledActs steps res.0 res.2 res.1
+
+abbrev pub IrrationalSpec : List ℕ → ℕ → IrrationalBasis → Type 0
+IrrationalSpec bytes target_id w =
+    (rows : List Row) × CheckedWith bytes rows ×
+    (links : List (ℕ × ℕ)) × (dims : List ℕ) ×
+    Chain bytes rows target_id links × DistinctLinks links ×
+    (length links ≡ w.2) × (1 ≤ w.2) × (w.2 ≤ 64) ×
+    EvalIrrationalChain bytes rows links dims w ×
+    NotSquare w.4 w.5 ×
+    OrthogonalBasis w.6 w.7 w.8 ×
+    (pos 0 <ℤ w.10)
+
+abbrev pub OutcomeSpec : List ℕ → ℕ → Outcome → Type 0
+OutcomeSpec bytes target_id out =
+    ((res : RationalFrame) → out ≡ Ok (Ok res) → RationalSpec bytes target_id res) ×
+    ((w : IrrationalBasis) → out ≡ Ok (Err w) → IrrationalSpec bytes target_id w) ×
+    ((code : ℕ) → out ≡ Err code → (1 ≤ code) × (code ≤ 9) × (code ≡ 1 → ¬ Checked bytes)) ×
+    ((rows : List Row) (links : List (ℕ × ℕ)) →
+      CheckedWith bytes rows → UniqueRows rows → UnitChain bytes rows target_id links →
+      (res : RationalFrame) × (out ≡ Ok (Ok res)))

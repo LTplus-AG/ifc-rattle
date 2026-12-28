@@ -1,0 +1,145 @@
+//! Byte transducer for semicolon-terminated EXPRESS statements.
+#![total]
+#![targets("x86_64-linux")]
+
+pub type Word = Vec<u8>;
+pub type Statement = Vec<Word>;
+type Buffer = (Vec<Statement>, Statement);
+type State = (u8, usize, Word, Buffer);
+
+fn upper(b: u8) -> u8
+    ensures { result ≡ specs.upper b }
+{
+    if b >= 97 && b <= 122 { b - 32 } else { b }
+}
+
+fn letter(b: u8) -> bool
+    ensures { result ≡ specs.letter b }
+{
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+fn digit(b: u8) -> bool
+    ensures { result ≡ specs.digit b }
+{
+    b >= 48 && b <= 57
+}
+
+fn single(b: u8) -> Word
+    ensures { result ≡ [ b ] }
+{
+    let mut w = Vec::new();
+    w.push(b);
+    w
+}
+
+fn emit(mut out: Buffer, w: Word) -> Buffer
+    ensures { result ≡ (out.0, out.1 ++ [ w ]) }
+{
+    out.1.push(w);
+    out
+}
+
+// Delay '(' and '-' for one byte to distinguish comment starts.
+// A literal becomes an opaque token so it cannot disappear from a predicate.
+fn normal(out: Buffer, b: u8) -> State
+    ensures { result ≡ specs.normal out b }
+{
+    if b == 32 || (b >= 9 && b <= 13) { return (0, 0, Vec::new(), out); }
+    if b == 59 {
+        let (mut done, current) = out;
+        done.push(current);
+        return (0, 0, Vec::new(), (done, Vec::new()));
+    }
+    if b == 39 { return (8, 0, Vec::new(), emit(out, single(39))); }
+    if b == 40 { return (4, 0, Vec::new(), out); }
+    if b == 45 { return (3, 0, Vec::new(), out); }
+    if letter(b) { return (1, 0, single(upper(b)), out); }
+    if digit(b) { return (2, 0, single(b), out); }
+    (0, 0, Vec::new(), emit(out, single(b)))
+}
+
+fn word(mode: u8, mut w: Word, out: Buffer, b: u8) -> State
+    ensures { result ≡ specs.word mode w out b }
+{
+    if digit(b) || (mode == 1 && (letter(b) || b == 95)) || (mode == 2 && b == 46) {
+        w.push(upper(b));
+        return (mode, 0, w, out);
+    }
+    normal(emit(out, w), b)
+}
+
+// 5/6/10 nested block comment (depth >= 1), 11 overflow, 7 line comment, 8/9 literal.
+fn comment(mode: u8, depth: usize, b: u8) -> (u8, usize)
+    ensures { result ≡ specs.comment mode depth b }
+{
+    if mode == 10 {
+        if b == 42 {
+            if depth >= 4294967295 { return (11, depth); }
+            return (5, depth + 1);
+        }
+        if b == 40 { return (10, depth); }
+        return (5, depth);
+    }
+    if mode == 6 {
+        if b == 41 {
+            if depth <= 1 { return (0, 0); }
+            return (5, depth - 1);
+        }
+        if b == 42 { return (6, depth); }
+        if b == 40 { return (10, depth); }
+        return (5, depth);
+    }
+    if b == 42 { return (6, depth); }
+    if b == 40 { return (10, depth); }
+    (5, depth)
+}
+
+fn hidden(mode: u8, depth: usize, b: u8) -> (u8, usize)
+    ensures { result ≡ specs.hidden mode depth b }
+{
+    if mode == 7 { return (if b == 10 { 0 } else { 7 }, 0); }
+    if mode == 8 { return (if b == 39 { 9 } else { 8 }, 0); }
+    if mode == 11 { return (11, depth); }
+    comment(mode, depth, b)
+}
+
+fn step(s: State, b: u8) -> State
+    ensures { result ≡ specs.step s b }
+{
+    let (m, d, w, out) = s;
+    if m == 1 || m == 2 { return word(m, w, out, b); }
+    if m == 3 {
+        if b == 45 { return (7, 0, w, out); }
+        return normal(emit(out, single(45)), b);
+    }
+    if m == 4 {
+        if b == 42 { return (5, 1, w, out); }
+        return normal(emit(out, single(40)), b);
+    }
+    if m == 9 && b == 39 { return (8, 0, w, out); }
+    if (m >= 5 && m <= 8) || m == 10 || m == 11 {
+        let (nm, nd) = hidden(m, d, b);
+        return (nm, nd, w, out);
+    }
+    normal(out, b)
+}
+
+fn scan(bytes: &[u8]) -> Option<Vec<Statement>>
+    ensures { result ≡ specs.scan bytes.now }
+{
+    let mut s = (0u8, 0usize, Vec::new(), (Vec::new(), Vec::new()));
+    for &b in bytes {
+        s = step(s, b);
+    }
+    if (s.0 == 0 || s.0 == 7) && s.1 == 0 && s.3.1.len() == 0 { Some(s.3.0) } else { None }
+}
+
+pub fn lex(bytes: &[u8]) -> Option<Vec<Statement>>
+    ensures { result ≡ specs.lex bytes.now }
+{
+    if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+        return scan(bytes.split_at(3).1);
+    }
+    scan(bytes)
+}

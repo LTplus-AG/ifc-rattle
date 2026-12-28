@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cli.crate.needs use main-scan-init-goal, main-scan-preserved-goal
+from Rattle.scanner.specs.Grammar.Prefix use begin, scanned
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub main-scan-init {𝓁} : main-scan-init-goal {𝓁}
+main-scan-init p = (omega, begin)
+
+pub main-scan-preserved {𝓁} : main-scan-preserved-goal {𝓁}
+main-scan-preserved p =
+    let r = p.in-Some.field-0 in
+    let spans = p.next.ensures.progress r.0 r.1 r.2 r.3 r.4 (grind) in
+    let sound = p.next.ensures.sound r.0 r.1 r.2 r.3 r.4 (grind) in
+    (grind spans, scanned p.scan.pos r.3 r.0 r.1 r.2 r.4 p.scan.invariant.1
+      spans.0 (omega spans) (grind sound.0) (grind sound.1))

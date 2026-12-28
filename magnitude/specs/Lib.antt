@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use List, ℕ, Some, length, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌
+from native.List use get_elem?
+from Rattle.scanner.specs use At
+
+abbrev pub Span : Type 0
+Span = ℕ × ℕ
+
+-- No exponent marker between the start of this span and the witness.
+abbrev pub Mantissa : List ℕ → ℕ → ℕ → Type 0
+Mantissa bs start k =
+    (i b : ℕ) → start ≤ i → i < k → At bs i b → (b ≢ 69) × (b ≢ 101)
+
+abbrev pub PositiveDigit : List ℕ → ℕ → ℕ → Type 0
+PositiveDigit bs start end =
+    (k b : ℕ) × (start ≤ k) × (k < end) × (end ≤ length bs)
+    × At bs k b × (49 ≤ b) × (b ≤ 57) × Mantissa bs start k
+
+-- A witness identifies both a component in the coordinate list and the
+-- position of a digit in the original bytes, independently of traversal.
+abbrev pub Nonzero : List ℕ → List Span → Type 0
+Nonzero bs coords =
+    (j : ℕ) × (c : Span) × (j < length coords) × (get_elem? coords j ≡ Some c)
+    × PositiveDigit bs c.0 c.1

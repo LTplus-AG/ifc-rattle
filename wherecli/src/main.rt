@@ -1,0 +1,127 @@
+//! CLI driver for the verified Rattle EXPRESS WHERE-rule bytecode VM.
+//! Reads a compact schema + rule bytecode bundle followed by untouched IFC bytes
+//! on stdin and writes canonical `V <rule_id> <row_id> <0|1|2>\n` lines to stdout.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+use binding::Entry;
+use wherevm::{Instr, Rule};
+
+fn read_u32(bytes: &[u8], pos: usize, delim: u8) -> Option<(u32, usize)> {
+    if pos >= bytes.len() { return None; }
+    let (val, end) = scanner::number(bytes, pos)?;
+    if end >= bytes.len() || bytes[end] != delim { return None; }
+    Some((val, end + 1))
+}
+
+fn read_word(bytes: &[u8], pos: usize, delim: u8) -> Option<(Vec<u8>, usize)> {
+    let mut i = pos;
+    while i < bytes.len() && bytes[i] != delim && bytes[i] != b'\n' {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != delim { return None; }
+    let mut out = Vec::new();
+    out.extend_from_slice(&bytes[pos..i]);
+    Some((out, i + 1))
+}
+
+fn parse_bundle(input: &[u8]) -> Option<(u8, Vec<Entry>, Vec<u32>, Vec<Rule>, usize)> {
+    if input.len() < 4 || input[0] != b'W' || input[1] != b' ' || input[3] != b'\n' {
+        return None;
+    }
+    let mode = input[2];
+    if mode != b'4' && mode != b'3' && mode != b'0' {
+        return None;
+    }
+    let mut pos = 4;
+
+    // Entity table + 1-based parent chain
+    if pos + 2 > input.len() || input[pos] != b'E' || input[pos + 1] != b' ' {
+        return None;
+    }
+    let (n_ent, next) = read_u32(input, pos + 2, b'\n')?;
+    pos = next;
+    let mut table: Vec<Entry> = Vec::new();
+    let mut parents: Vec<u32> = Vec::new();
+    parents.push(0);
+    let mut ei: u32 = 0;
+    while ei < n_ent {
+        let (name, p1) = read_word(input, pos, b' ')?;
+        let (policy, p2) = read_word(input, p1, b' ')?;
+        let (abs_flag, p3) = read_u32(input, p2, b' ')?;
+        if abs_flag > 1 { return None; }
+        let (parent, p4) = read_u32(input, p3, b'\n')?;
+        table.push((name, policy, abs_flag == 1));
+        parents.push(parent);
+        pos = p4;
+        ei += 1;
+    }
+
+    // Compiled rules
+    if pos + 2 > input.len() || input[pos] != b'R' || input[pos + 1] != b' ' {
+        return None;
+    }
+    let (n_rules, next2) = read_u32(input, pos + 2, b'\n')?;
+    pos = next2;
+    let mut rules: Vec<Rule> = Vec::new();
+    let mut ri: u32 = 0;
+    while ri < n_rules {
+        let (rule_id, p1) = read_u32(input, pos, b' ')?;
+        let (owner_cls, p2) = read_u32(input, p1, b' ')?;
+        let (n_ins, p3) = read_u32(input, p2, b'\n')?;
+        pos = p3;
+        let mut prog: Vec<Instr> = Vec::new();
+        let mut ii: u32 = 0;
+        while ii < n_ins {
+            let (op, q1) = read_u32(input, pos, b' ')?;
+            if op > 255 { return None; }
+            let (a, q2) = read_u32(input, q1, b' ')?;
+            let (b, q3) = read_u32(input, q2, b' ')?;
+            let (c, q4) = read_u32(input, q3, b' ')?;
+            let (d, q5) = read_u32(input, q4, b' ')?;
+            let (lit_len, q6) = read_u32(input, q5, b':')?;
+            let len = lit_len as usize;
+            if q6 + len >= input.len() || input[q6 + len] != b'\n' {
+                return None;
+            }
+            let mut lit = Vec::new();
+            lit.extend_from_slice(&input[q6..q6 + len]);
+            prog.push((op as u8, a, b, c, d, lit));
+            pos = q6 + len + 1;
+            ii += 1;
+        }
+        rules.push((rule_id, owner_cls, prog));
+        ri += 1;
+    }
+
+    // Separator "---\n" before raw IFC bytes
+    if pos + 4 > input.len()
+        || input[pos] != b'-'
+        || input[pos + 1] != b'-'
+        || input[pos + 2] != b'-'
+        || input[pos + 3] != b'\n'
+    {
+        return None;
+    }
+    Some((mode, table, parents, rules, pos + 4))
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let Some((mode, table, parents, rules, ifc_off)) = parse_bundle(&input) else {
+        return 1;
+    };
+    let ifc = &input[ifc_off..];
+    let report = if mode == b'4' {
+        wherevm::evaluate_checked(ifc, false, &table, &parents, &rules)
+    } else if mode == b'3' {
+        wherevm::evaluate_checked(ifc, true, &table, &parents, &rules)
+    } else {
+        wherevm::evaluate_file(ifc, &table, &parents, &rules)
+    };
+    let Some(report) = report else { return 1; };
+    let mut out = io::stdout().lock();
+    if out.write_all(&report).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

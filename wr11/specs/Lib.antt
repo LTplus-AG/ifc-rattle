@@ -1,0 +1,75 @@
+from RattleGenerated.Prelude use List, Bool, true, false, cond, ◌⊎◌, ℕ, Some, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌≡◌, ⊤, refl
+from Rattle.profile.specs use Matches
+from native.List use get_elem?
+from Rattle.wire.specs use Field
+from Rattle.dispatch.specs use Table
+from Rattle.binding.specs use Node, Model
+from Rattle.roles.specs use Verdict, Evaluated
+from Rattle.ids.specs use declared, Sorted, Unique
+from std.List use Perm
+pub from Rattle.parser.specs use Row
+pub from Rattle.sources.specs use Edge, Event
+
+abbrev pub Events : List ℕ → List Row → List Edge → Type 0
+Events bs [] [] = ⊤
+Events bs [] (_ ∷ _) = ⊥
+Events bs (_ ∷ _) [] = ⊥
+Events bs (r ∷ rs) (e ∷ es) = Event bs r e × Events bs rs es
+
+abbrev pub Cursor : List ℕ → List Row → List Edge → List Row → Type 0
+Cursor bs rows acc pending =
+    ((tail : List Edge) → Events bs pending tail → Events bs rows (acc ++ tail))
+  × ((all : List Edge) → Events bs rows all →
+       (tail : List Edge) × (all ≡ acc ++ tail) × Events bs pending tail)
+
+abbrev pub bit : Bool → ℕ
+bit pass = cond pass 1 0
+
+abbrev pub Line : List ℕ → ℕ → Verdict → List ℕ → Type 0
+Line before id v after =
+    (x y z w t : List ℕ) × Field (before ++ [ 87 ]) id x × Field x v.0 y
+    × Field y v.1 z × Field z v.2 w × Field w (bit v.3) t × (after ≡ t ++ [ 10 ])
+
+abbrev pub Step : List Edge → List ℕ → Edge → List ℕ → Type 0
+Step es before e after =
+    ((¬ (e.1 ≡ 4)) × (after ≡ before))
+    ⊎ ((e.1 ≡ 4) × (v : Verdict) × Evaluated es e.0 v × Line before e.0 v after)
+
+pub data Rows (es : List Edge) : ℕ → List ℕ → Type 0 where
+  empty : Rows es 0 []
+  add : (i : ℕ) (e : Edge) (a b : List ℕ) → Rows es i a
+      → get_elem? es i ≡ Some e → Step es a e b → Rows es (i + 1) b
+
+abbrev pub Report : List ℕ → Table → List ℕ → Type 0
+Report bs table text =
+    (rs : List Row) × (ns : List Node) × (es : List Edge)
+    × Model bs table rs ns × Events bs rs es × Rows es (length es) text
+
+abbrev pub Checked : List ℕ → Bool → Table → List ℕ → Type 0
+Checked bs x3 table text = Matches bs x3 × Report bs table text
+
+abbrev pub Selected : List ℕ → ℕ → Table → Table → List ℕ → Type 0
+Selected bs mode four three text =
+    ((mode ≡ 52) × Checked bs false four text)
+    ⊎ ((mode ≡ 51) × Checked bs true three text)
+
+-- The event list cannot introduce a second owner with the same ID.
+-- Transfer the permutation and strict-order witness from the checked file.
+
+abbrev pub owners : List Edge → List ℕ
+owners [] = []
+owners (e ∷ es) = e.0 ∷ owners es
+
+same_ids : {bs : List ℕ} {rs : List Row} {es : List Edge}
+    → Events bs rs es → declared rs ≡ owners es
+same_ids {rs = []} {es = []} ok = refl
+same_ids {rs = []} {es = _ ∷ _} bad = absurd bad
+same_ids {rs = _ ∷ _} {es = []} bad = absurd bad
+same_ids {bs = bs} {rs = r ∷ rs} {es = e ∷ es} ok =
+    grind (ok.0.3, same_ids {bs = bs} {rs = rs} {es = es} ok.1)
+
+pub unique_owners : {bs text : List ℕ} {table : Table} → (p : Report bs table text)
+    → (ids : List ℕ) × Perm (owners p.2) ids × Sorted ids × Unique ids
+unique_owners {bs = bs} p =
+    let eq = same_ids {bs = bs} {rs = p.0} {es = p.2} p.4 in
+    (p.3.1.0, grind (eq, p.3.1.1.0), p.3.1.1.1, p.3.1.2)

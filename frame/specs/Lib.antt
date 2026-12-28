@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use ℤ, ◌+ℤ◌, ◌*ℤ◌
+
+abbrev pub Vector : Type 0
+Vector = ℤ × ℤ × ℤ × ℤ
+
+-- Homogeneous coordinates. A row represents [Rx Ry Rz translation].
+abbrev pub dot : Vector → Vector → ℤ
+dot r p = ((r.0 *ℤ p.0 +ℤ r.1 *ℤ p.1) +ℤ r.2 *ℤ p.2) +ℤ r.3 *ℤ p.3

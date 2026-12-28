@@ -1,0 +1,151 @@
+from native.List use get_elem?
+from RattleGenerated.Prelude use
+    ℕ, List, Bool, true, false, Option, Some, None, [], ◌∷◌, drop, take, length, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.envelope.specs use Envelope, NoEnvelope, EnvelopeMulti, NoEnvelopeMulti
+from Rattle.scanner.specs use Record, AnyRecord, Trivia, Refusal, RefusalAny, Stopped, At, Away, Key, Group, Ended, NotClass, letter, NoGroup
+from Rattle.values.specs use Arguments, Refusal as BadArgs
+
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub Args : List ℕ → ℕ → ℕ → Type 0
+Args bs h end =
+    let a = drop h (take (end - 1) bs) in Arguments a (length a)
+
+pub data Table (bs : List ℕ) (base : ℕ) : ℕ → List Row → Type 0 where
+  empty : Table bs base 0 []
+  add : (pos start id k h end : ℕ) (rows : List Row)
+      → Table bs base pos rows
+      → (pos ≤ start) → (start < k) → (k < h) → (h < end) → (end ≤ length bs)
+      → Trivia bs pos start → Record bs start id k h end → Args bs h end
+      → Table bs base end (rows ++ [ (id, base + k, base + h, base + start, base + end) ])
+
+abbrev pub Fault : List ℕ → ℕ → Type 0
+Fault bs i = (Stopped bs i × Refusal bs i) ⊎ ((id k h end : ℕ) × Record bs i id k h end
+        × BadArgs (drop h (take (end - 1) bs)))
+
+abbrev pub Stop : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+Stop bs base pos status =
+      elim status [
+        | None ↦ Trivia bs pos (length bs)
+        | Some at ↦ (i : ℕ) × Trivia bs pos i × (pos ≤ i) × (i < length bs) × (at ≡ base + i) × Fault bs i
+      ]
+
+abbrev pub Outcome : List ℕ → ℕ → List Row → Option ℕ → Type 0
+Outcome bs base rows status =
+    (pos : ℕ) × Table bs base pos rows × Stop bs base pos status
+
+abbrev pub File : List ℕ → List Row → Option ℕ → Type 0
+File bytes rows status =
+    ((rows ≡ []) × (status ≡ Some 0) × NoEnvelope bytes) ⊎
+    ((base stop : ℕ) × Envelope bytes base stop × (0 < base) × (base ≤ stop) × (stop < length bytes)
+      × Outcome (drop base (take stop bytes)) base rows status)
+
+-- Every output row can be consumed using the original file as the only buffer.
+abbrev pub ValidRow : List ℕ → Row → Type 0
+ValidRow bs r = (r.2 < r.4) × (r.4 ≤ length bs) × Args bs r.2 r.4
+
+abbrev pub ValidRows : List ℕ → List Row → Type 0
+ValidRows bs rows =
+    (i : ℕ) → i < length rows → (r : Row) × (get_elem? rows i ≡ Some r) × ValidRow bs r
+
+-- Complex entity instance arguments: '(' followed by one or more `KEYWORD (...)`
+-- simple sub-records separated by trivia, closed by ')' and trailing trivia.
+pub data SubRecords (bs : List ℕ) (start : ℕ) : ℕ → Bool → Type 0 where
+  sub_empty : SubRecords bs start start false
+  sub_add : (pos k h o z : ℕ) (seen : Bool)
+      → SubRecords bs start pos seen
+      → Trivia bs pos k
+      → Key bs k h
+      → Trivia bs h o
+      → Group bs o z
+      → Arguments (drop o (take z bs)) (length (drop o (take z bs)))
+      → SubRecords bs start z true
+
+abbrev pub ComplexArgs : List ℕ → Type 0
+ComplexArgs bs =
+    (op i : ℕ) × Trivia bs 0 op × At bs op 40
+    × SubRecords bs (op + 1) i true
+    × (j : ℕ) × Trivia bs i j × At bs j 41 × Trivia bs (j + 1) (length bs)
+
+abbrev pub BadComplexArgs : List ℕ → Type 0
+BadComplexArgs bs =
+    ((op : ℕ) × Trivia bs 0 op × Ended bs op × Away bs op 40)
+    ⊎ ((op i j : ℕ) × (seen : Bool) × Trivia bs 0 op × At bs op 40
+       × SubRecords bs (op + 1) i seen × Trivia bs i j × Ended bs j
+       × ((At bs j 41 × ((seen ≡ false) ⊎ ((at : ℕ) × Trivia bs (j + 1) at × Stopped bs at)))
+          ⊎ (Away bs j 41 ×
+             (NotClass letter bs j
+              ⊎ ((h : ℕ) × Key bs j h × NotClass Rattle.scanner.specs.key_rest bs h
+                 × (o : ℕ) × Trivia bs h o × Ended bs o
+                 × (NoGroup bs o
+                    ⊎ ((z : ℕ) × Group bs o z × BadArgs (drop o (take z bs)))))))))
+
+abbrev pub AnyArgs : List ℕ → ℕ → ℕ → ℕ → Type 0
+AnyArgs bs k h end =
+    ((k ≡ h) × ComplexArgs (drop h (take (end - 1) bs)))
+    ⊎ ((k < h) × Args bs h end)
+
+abbrev pub BadAnyArgs : List ℕ → ℕ → ℕ → ℕ → Type 0
+BadAnyArgs bs k h end =
+    ((k ≡ h) × BadComplexArgs (drop h (take (end - 1) bs)))
+    ⊎ ((k < h) × BadArgs (drop h (take (end - 1) bs)))
+
+pub data TableAny (bs : List ℕ) (base : ℕ) : ℕ → List Row → Type 0 where
+  empty_any : TableAny bs base 0 []
+  add_any : (pos start id k h end : ℕ) (rows : List Row)
+      → TableAny bs base pos rows
+      → (pos ≤ start) → (start < k) → (k ≤ h) → (h < end) → (end ≤ length bs)
+      → Trivia bs pos start → AnyRecord bs start id k h end → AnyArgs bs k h end
+      → TableAny bs base end (rows ++ [ (id, base + k, base + h, base + start, base + end) ])
+
+abbrev pub FaultAny : List ℕ → ℕ → Type 0
+FaultAny bs i =
+    (Stopped bs i × RefusalAny bs i)
+    ⊎ ((id k h end : ℕ) × AnyRecord bs i id k h end × BadAnyArgs bs k h end)
+
+abbrev pub StopAny : List ℕ → ℕ → ℕ → Option ℕ → Type 0
+StopAny bs base pos status =
+      elim status [
+        | None ↦ Trivia bs pos (length bs)
+        | Some at ↦ (i : ℕ) × Trivia bs pos i × (pos ≤ i) × (i < length bs) × (at ≡ base + i) × FaultAny bs i
+      ]
+
+abbrev pub OutcomeAny : List ℕ → ℕ → List Row → Option ℕ → Type 0
+OutcomeAny bs base rows status =
+    (pos : ℕ) × TableAny bs base pos rows × StopAny bs base pos status
+
+abbrev pub ValidSections : List ℕ → List (ℕ × ℕ) → Type 0
+ValidSections bs secs =
+    (i : ℕ) → i < length secs →
+        (s : ℕ × ℕ) × (get_elem? secs i ≡ Some s) × (0 < s.0) × (s.0 ≤ s.1) × (s.1 < length bs)
+
+pub data SectionsDone (bs : List ℕ) (secs : List (ℕ × ℕ)) : ℕ → List Row → Type 0 where
+  done_zero : SectionsDone bs secs 0 []
+  done_step : (idx base stop : ℕ) (acc added : List Row)
+      → SectionsDone bs secs idx acc
+      → get_elem? secs idx ≡ Some (base, stop)
+      → (base ≤ stop) → (stop ≤ length bs)
+      → OutcomeAny (drop base (take stop bs)) base added None
+      → SectionsDone bs secs (idx + 1) (acc ++ added)
+
+abbrev pub MultiOutcome : List ℕ → List (ℕ × ℕ) → List Row → Option ℕ → Type 0
+MultiOutcome bs secs rows status =
+    elim status [
+      | None ↦ SectionsDone bs secs (length secs) rows
+      | Some at ↦
+          (idx base stop : ℕ) × (acc added : List Row)
+          × SectionsDone bs secs idx acc
+          × (idx < length secs)
+          × (get_elem? secs idx ≡ Some (base, stop))
+          × (base ≤ stop) × (stop ≤ length bs)
+          × OutcomeAny (drop base (take stop bs)) base added (Some at)
+          × (rows ≡ acc ++ added)
+    ]
+
+abbrev pub MultiFile : List ℕ → List Row → Option ℕ → Type 0
+MultiFile bytes rows status =
+    ((rows ≡ []) × (status ≡ Some 0) × NoEnvelopeMulti bytes) ⊎
+    ((sections : List (ℕ × ℕ)) × EnvelopeMulti bytes sections
+      × ValidSections bytes sections
+      × MultiOutcome bytes sections rows status)

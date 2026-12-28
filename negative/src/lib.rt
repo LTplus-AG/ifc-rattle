@@ -1,0 +1,75 @@
+//! A plain negative decimal at a selected argument. The exponent does not affect its sign.
+#![total]
+#![targets("x86_64-linux")]
+use parser::Row;
+
+fn negative(bytes: &[u8], start: usize, end: usize) -> Option<usize>
+    requires { (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (at : ℕ) → result ≡ Some at → specs.Negative bytes.now start end at }
+    ensures complete { (at : ℕ) → specs.Negative bytes.now start end at → result ≡ Some at }
+{
+    if bytes[start] != b'-' {
+        return None;
+    }
+    let stop = values::decimal(bytes, start)?;
+    if stop != end {
+        return None;
+    }
+    let mut spans = Vec::new();
+    spans.push((start, end));
+    if !magnitude::nonzero(bytes, &spans) {
+        return None;
+    }
+    Some(start)
+}
+
+fn inspect(bytes: &[u8], row: Row, field: usize, keyword: &[u8]) -> Option<usize>
+    ensures sound {
+        (at : ℕ) → result ≡ Some at → specs.Selected bytes.now row field keyword.now at
+    }
+    ensures complete {
+        (at : ℕ) → specs.Selected bytes.now row field keyword.now at → result ≡ Some at
+    }
+{
+    let (_, k, h, _, end) = row;
+    if k >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    let key = bytes.split_at(h).0.split_at(k).1;
+    if !kinds::same(key, keyword) {
+        return None;
+    }
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let spans = fields::split(args)?;
+    if field >= spans.len() {
+        return None;
+    }
+    let (a, b) = spans[field];
+    if a >= b || b > end - 1 - h {
+        return None;
+    }
+    let at = negative(bytes, h + a, h + b)?;
+    Some(at)
+}
+
+/// Require a complete successful file parse. Both indices are zero-based.
+/// The returned byte offset and rows refer to the same immutable input.
+pub fn locate(bytes: &[u8], row_index: usize, field: usize, keyword: &[u8])
+    -> Option<(Vec<Row>, usize)>
+    ensures sound {
+        (rows : List specs.Row) (at : ℕ) → result ≡ Some (rows, at) →
+            specs.Witness bytes.now row_index field keyword.now rows at
+    }
+    ensures complete {
+        (rows : List specs.Row) (at : ℕ) →
+            specs.Witness bytes.now row_index field keyword.now rows at →
+            result ≡ Some (rows, at)
+    }
+{
+    let (rows, status) = parser::parse(bytes);
+    if status.is_some() || row_index >= rows.len() {
+        return None;
+    }
+    let at = inspect(bytes, rows[row_index], field, keyword)?;
+    Some((rows, at))
+}

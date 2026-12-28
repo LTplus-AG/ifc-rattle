@@ -1,0 +1,415 @@
+//! ISO 10303-21 §6.3.3 / §7.3.3.1 STEP-21 string escape decoder.
+//! Decodes quoted STEP strings `'...'` into Unicode scalar values (`Vec<u32>`).
+#![total]
+#![targets("x86_64-linux")]
+
+fn hex_digit(b: u8) -> Option<u8>
+    ensures { result ≡ specs.hex_val b }
+    ensures bound { (h : ℕ) → result ≡ Some h → h ≤ 15 }
+{
+    if b >= b'0' && b <= b'9' {
+        return Some(b - b'0');
+    }
+    if b >= b'A' && b <= b'F' {
+        return Some(b - b'A' + 10);
+    }
+    if b >= b'a' && b <= b'f' {
+        return Some(b - b'a' + 10);
+    }
+    None
+}
+
+fn is_scalar(cp: u32) -> bool
+    ensures { result ≡ specs.is_scalar cp }
+{
+    cp <= 1114111 && (cp < 55296 || cp > 57343)
+}
+
+fn hex2_at(bytes: &[u8], pos: usize) -> Option<u32>
+    requires { pos + 2 ≤ length bytes.now }
+    ensures { result ≡ specs.hex2_at bytes.now pos }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 255 }
+{
+    let h0 = hex_digit(bytes[pos])?;
+    let h1 = hex_digit(bytes[pos + 1])?;
+    Some((h0 as u32) * 16 + (h1 as u32))
+}
+
+fn hex4_at(bytes: &[u8], pos: usize) -> Option<u32>
+    requires { pos + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.hex4_at bytes.now pos }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 65535 }
+{
+    let hi = hex2_at(bytes, pos)?;
+    let lo = hex2_at(bytes, pos + 2)?;
+    Some(hi * 256 + lo)
+}
+
+fn hex8_at(bytes: &[u8], pos: usize) -> Option<u32>
+    requires { pos + 8 ≤ length bytes.now }
+    ensures { result ≡ specs.hex8_at bytes.now pos }
+{
+    let hi = hex4_at(bytes, pos)?;
+    let lo = hex4_at(bytes, pos + 4)?;
+    Some(hi * 65536 + lo)
+}
+
+fn lookup_hex4(tbl: &[u8], idx: usize) -> Option<u32>
+    requires { idx * 4 + 4 ≤ length tbl.now }
+    ensures { result ≡ specs.lookup_hex4 tbl.now idx }
+{
+    let cp = hex4_at(tbl, idx * 4)?;
+    if cp == 0 {
+        return None;
+    }
+    Some(cp)
+}
+
+/// Decode byte `c + 0x80` (`0xA0..=0xFE`) under ISO 8859 codepage `page` (`1..=9`).
+/// Returns `None` for unassigned code positions in ISO 8859-3, 6, 7, 8.
+fn iso8859(page: u8, c: u8) -> Option<u32>
+    requires { (1 ≤ page) × (page ≤ 9) × (32 ≤ c) × (c ≤ 126) }
+    ensures { result ≡ specs.iso8859 page c }
+{
+    if page == 1 {
+        return Some((c as u32) + 128);
+    }
+    let idx = (c - 32) as usize;
+    if page == 2 {
+        return lookup_hex4(
+            b"00A0010402D8014100A4013D015A00A700A80160015E0164017900AD017D017B00B0010502DB014200B4013E015B02C700B80161015F0165017A02DD017E017C015400C100C2010200C40139010600C7010C00C9011800CB011A00CD00CE010E01100143014700D300D4015000D600D70158016E00DA017000DC00DD016200DF015500E100E2010300E4013A010700E7010D00E9011900EB011B00ED00EE010F01110144014800F300F4015100F600F70159016F00FA017100FC00FD0163",
+            idx,
+        );
+    }
+    if page == 3 {
+        return lookup_hex4(
+            b"00A0012602D800A300A40000012400A700A80130015E011E013400AD0000017B00B0012700B200B300B400B5012500B700B80131015F011F013500BD0000017C00C000C100C2000000C4010A010800C700C800C900CA00CB00CC00CD00CE00CF000000D100D200D300D4012000D600D7011C00D900DA00DB00DC016C015C00DF00E000E100E2000000E4010B010900E700E800E900EA00EB00EC00ED00EE00EF000000F100F200F300F4012100F600F7011D00F900FA00FB00FC016D015D",
+            idx,
+        );
+    }
+    if page == 4 {
+        return lookup_hex4(
+            b"00A001040138015600A40128013B00A700A8016001120122016600AD017D00AF00B0010502DB015700B40129013C02C700B80161011301230167014A017E014B010000C100C200C300C400C500C6012E010C00C9011800CB011600CD00CE012A01100145014C013600D400D500D600D700D8017200DA00DB00DC0168016A00DF010100E100E200E300E400E500E6012F010D00E9011900EB011700ED00EE012B01110146014D013700F400F500F600F700F8017300FA00FB00FC0169016B",
+            idx,
+        );
+    }
+    if page == 5 {
+        return lookup_hex4(
+            b"00A0040104020403040404050406040704080409040A040B040C00AD040E040F0410041104120413041404150416041704180419041A041B041C041D041E041F0420042104220423042404250426042704280429042A042B042C042D042E042F0430043104320433043404350436043704380439043A043B043C043D043E043F0440044104420443044404450446044704480449044A044B044C044D044E044F2116045104520453045404550456045704580459045A045B045C00A7045E",
+            idx,
+        );
+    }
+    if page == 6 {
+        return lookup_hex4(
+            b"00A000000000000000A40000000000000000000000000000060C00AD0000000000000000000000000000000000000000000000000000061B000000000000061F0000062106220623062406250626062706280629062A062B062C062D062E062F0630063106320633063406350636063706380639063A000000000000000000000640064106420643064406450646064706480649064A064B064C064D064E064F065006510652000000000000000000000000000000000000000000000000",
+            idx,
+        );
+    }
+    if page == 7 {
+        return lookup_hex4(
+            b"00A02018201900A320AC20AF00A600A700A800A9037A00AB00AC00AD0000201500B000B100B200B303840385038600B703880389038A00BB038C00BD038E038F0390039103920393039403950396039703980399039A039B039C039D039E039F03A003A1000003A303A403A503A603A703A803A903AA03AB03AC03AD03AE03AF03B003B103B203B303B403B503B603B703B803B903BA03BB03BC03BD03BE03BF03C003C103C203C303C403C503C603C703C803C903CA03CB03CC03CD03CE",
+            idx,
+        );
+    }
+    if page == 8 {
+        return lookup_hex4(
+            b"00A0000000A200A300A400A500A600A700A800A900D700AB00AC00AD00AE00AF00B000B100B200B300B400B500B600B700B800B900F700BB00BC00BD00BE00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000201705D005D105D205D305D405D505D605D705D805D905DA05DB05DC05DD05DE05DF05E005E105E205E305E405E505E605E705E805E905EA00000000200E200F",
+            idx,
+        );
+    }
+    if page == 9 {
+        return lookup_hex4(
+            b"00A000A100A200A300A400A500A600A700A800A900AA00AB00AC00AD00AE00AF00B000B100B200B300B400B500B600B700B800B900BA00BB00BC00BD00BE00BF00C000C100C200C300C400C500C600C700C800C900CA00CB00CC00CD00CE00CF011E00D100D200D300D400D500D600D700D800D900DA00DB00DC0130015E00DF00E000E100E200E300E400E500E600E700E800E900EA00EB00EC00ED00EE00EF011F00F100F200F300F400F500F600F700F800F900FA00FB00FC0131015F",
+            idx,
+        );
+    }
+    None
+}
+
+fn is_x0(bytes: &[u8], pos: usize, end: usize) -> bool
+    requires { (pos ≤ end) × (end ≤ length bytes.now) }
+    ensures { result ≡ specs.is_x0 bytes.now pos end }
+{
+    end - pos >= 4
+        && bytes[pos] == 92
+        && bytes[pos + 1] == b'X'
+        && bytes[pos + 2] == b'0'
+        && bytes[pos + 3] == 92
+}
+
+fn decode_x2(bytes: &[u8], start: usize, end: usize, mut out: Vec<u32>) -> Option<(usize, Vec<u32>)>
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures sound {
+        (next : ℕ) (res : List ℕ) → result ≡ Some (next, res) →
+            (start < next) × (next ≤ end)
+            × ((chunk : List ℕ) × (res ≡ out ++ chunk) × specs.Hex2 bytes.now end start next chunk)
+    }
+    ensures refused {
+        result ≡ None → (next : ℕ) (chunk : List ℕ) → specs.Hex2 bytes.now end start next chunk → ⊥
+    }
+{
+    if end - start < 4 {
+        return None;
+    }
+    let first = hex4_at(bytes, start)?;
+    if !is_scalar(first) {
+        return None;
+    }
+    out.push(first);
+    let mut j = start + 4;
+    while j < end {
+        if is_x0(bytes, j, end) {
+            return Some((j + 4, out));
+        }
+        if end - j < 4 {
+            return None;
+        }
+        let cp = hex4_at(bytes, j)?;
+        if !is_scalar(cp) {
+            return None;
+        }
+        out.push(cp);
+        j += 4;
+    }
+    None
+}
+
+fn decode_x4(bytes: &[u8], start: usize, end: usize, mut out: Vec<u32>) -> Option<(usize, Vec<u32>)>
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures sound {
+        (next : ℕ) (res : List ℕ) → result ≡ Some (next, res) →
+            (start < next) × (next ≤ end)
+            × ((chunk : List ℕ) × (res ≡ out ++ chunk) × specs.Hex4 bytes.now end start next chunk)
+    }
+    ensures refused {
+        result ≡ None → (next : ℕ) (chunk : List ℕ) → specs.Hex4 bytes.now end start next chunk → ⊥
+    }
+{
+    if end - start < 8 {
+        return None;
+    }
+    let first = hex8_at(bytes, start)?;
+    if !is_scalar(first) {
+        return None;
+    }
+    out.push(first);
+    let mut j = start + 8;
+    while j < end {
+        if is_x0(bytes, j, end) {
+            return Some((j + 4, out));
+        }
+        if end - j < 8 {
+            return None;
+        }
+        let cp = hex8_at(bytes, j)?;
+        if !is_scalar(cp) {
+            return None;
+        }
+        out.push(cp);
+        j += 8;
+    }
+    None
+}
+
+fn step_backslash(bytes: &[u8], pos: usize, end: usize, page: u8, mut out: Vec<u32>) -> Option<(usize, u8, Vec<u32>)>
+    requires { (pos < end) × (end ≤ length bytes.now) × (1 ≤ page) × (page ≤ 9) × specs.At bytes.now pos 92 }
+    ensures sound {
+        (next next_page : ℕ) (res : List ℕ) → result ≡ Some (next, next_page, res) →
+            (pos < next) × (next ≤ end) × (1 ≤ next_page) × (next_page ≤ 9)
+            × ((chunk : List ℕ) × (res ≡ out ++ chunk)
+               × specs.Step bytes.now end pos page next next_page chunk)
+    }
+    ensures refused {
+        result ≡ None → (next next_page : ℕ) (chunk : List ℕ) →
+            specs.Step bytes.now end pos page next next_page chunk → ⊥
+    }
+{
+    if end - pos < 2 {
+        return None;
+    }
+    let d = bytes[pos + 1];
+    if d == 92 {
+        out.push(92);
+        return Some((pos + 2, page, out));
+    }
+    if d == b'N' {
+        if end - pos < 3 || bytes[pos + 2] != 92 {
+            return None;
+        }
+        return Some((pos + 3, page, out));
+    }
+    if d == b'F' {
+        if end - pos < 3 || bytes[pos + 2] != 92 {
+            return None;
+        }
+        return Some((pos + 3, page, out));
+    }
+    if d == b'P' {
+        if end - pos < 4 || bytes[pos + 3] != 92 {
+            return None;
+        }
+        let p = bytes[pos + 2];
+        if p < b'A' || p > b'I' {
+            return None;
+        }
+        return Some((pos + 4, p - 64, out));
+    }
+    if d == b'S' {
+        if end - pos < 4 || bytes[pos + 2] != 92 {
+            return None;
+        }
+        let c = bytes[pos + 3];
+        if c < 32 || c > 126 {
+            return None;
+        }
+        let cp = iso8859(page, c)?;
+        out.push(cp);
+        return Some((pos + 4, page, out));
+    }
+    if d == b'X' {
+        if end - pos < 3 {
+            return None;
+        }
+        let k = bytes[pos + 2];
+        if k == 92 {
+            if end - pos < 5 {
+                return None;
+            }
+            let cp = hex2_at(bytes, pos + 3)?;
+            out.push(cp);
+            return Some((pos + 5, page, out));
+        }
+        if k == b'2' {
+            if end - pos < 4 || bytes[pos + 3] != 92 {
+                return None;
+            }
+            let (next, res) = decode_x2(bytes, pos + 4, end, out)?;
+            return Some((next, page, res));
+        }
+        if k == b'4' {
+            if end - pos < 4 || bytes[pos + 3] != 92 {
+                return None;
+            }
+            let (next, res) = decode_x4(bytes, pos + 4, end, out)?;
+            return Some((next, page, res));
+        }
+        return None;
+    }
+    None
+}
+
+fn step(bytes: &[u8], pos: usize, end: usize, page: u8, mut out: Vec<u32>) -> Option<(usize, u8, Vec<u32>)>
+    requires { (pos < end) × (end ≤ length bytes.now) × (1 ≤ page) × (page ≤ 9) }
+    ensures sound {
+        (next next_page : ℕ) (res : List ℕ) → result ≡ Some (next, next_page, res) →
+            (pos < next) × (next ≤ end) × (1 ≤ next_page) × (next_page ≤ 9)
+            × ((chunk : List ℕ) × (res ≡ out ++ chunk)
+               × specs.Step bytes.now end pos page next next_page chunk)
+    }
+    ensures refused {
+        result ≡ None → (next next_page : ℕ) (chunk : List ℕ) →
+            specs.Step bytes.now end pos page next next_page chunk → ⊥
+    }
+{
+    let b = bytes[pos];
+    if b == 39 {
+        if end - pos < 2 || bytes[pos + 1] != 39 {
+            return None;
+        }
+        out.push(39);
+        return Some((pos + 2, page, out));
+    }
+    if b == 92 {
+        return step_backslash(bytes, pos, end, page, out);
+    }
+    if b < 32 || b > 126 {
+        return None;
+    }
+    out.push(b as u32);
+    Some((pos + 1, page, out))
+}
+
+fn decode_body(bytes: &[u8], end: usize) -> Option<Vec<u32>>
+    requires { (1 ≤ end) × (end < length bytes.now) × (end ≡ length bytes.now - 1) }
+    ensures sound { (cps : List ℕ) → result ≡ Some cps → specs.Decode bytes.now 1 1 cps }
+    ensures refused { result ≡ None → (cps : List ℕ) → specs.Decode bytes.now 1 1 cps → ⊥ }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut pos: usize = 1;
+    let mut page: u8 = 1;
+    while pos < end {
+        let (next_pos, next_page, next_out) = step(bytes, pos, end, page, out)?;
+        pos = next_pos;
+        page = next_page;
+        out = next_out;
+    }
+    Some(out)
+}
+
+/// Decode a STEP-21 quoted string `'...'` into its exact sequence of Unicode scalar values.
+pub fn decode(raw: &[u8]) -> Option<Vec<u32>>
+    ensures sound { (cps : List ℕ) → result ≡ Some cps → specs.Decoded raw.now cps }
+    ensures refused { result ≡ None → (cps : List ℕ) → specs.Decoded raw.now cps → ⊥ }
+    ensures complete { (cps : List ℕ) → specs.Decoded raw.now cps → result ≡ Some cps }
+{
+    if raw.len() < 2 || raw[0] != 39 || raw[raw.len() - 1] != 39 {
+        return None;
+    }
+    decode_body(raw, raw.len() - 1)
+}
+
+fn eq_u32(a: &[u32], b: &[u32]) -> bool
+    ensures sound { result ≡ true → a.now ≡ b.now }
+    ensures refused { result ≡ false → ¬ (a.now ≡ b.now) }
+{
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Semantic equality of two STEP-21 quoted strings after escape decoding.
+pub fn equal(a: &[u8], b: &[u8]) -> Option<bool>
+    ensures sound_true {
+        result ≡ Some true → (cps : List ℕ) × specs.Decoded a.now cps × specs.Decoded b.now cps
+    }
+    ensures complete_true {
+        ((cps : List ℕ) × specs.Decoded a.now cps × specs.Decoded b.now cps) → result ≡ Some true
+    }
+    ensures sound_false {
+        result ≡ Some false →
+            (ca cb : List ℕ) × specs.Decoded a.now ca × specs.Decoded b.now cb × (ca ≢ cb)
+    }
+    ensures refused {
+        result ≡ None →
+            ((cps : List ℕ) → specs.Decoded a.now cps → ⊥)
+            ⊎ ((cps : List ℕ) → specs.Decoded b.now cps → ⊥)
+    }
+{
+    let da = decode(a)?;
+    let db = decode(b)?;
+    Some(eq_u32(&da, &db))
+}
+
+/// Exact decoded character count for EXPRESS `STRING(n)` / `STRING(n) FIXED` width checks.
+pub fn char_len(raw: &[u8]) -> Option<usize>
+    ensures sound {
+        (n : ℕ) → result ≡ Some n → (cps : List ℕ) × specs.Decoded raw.now cps × (n ≡ length cps)
+    }
+    ensures complete {
+        (cps : List ℕ) → specs.Decoded raw.now cps → result ≡ Some (length cps)
+    }
+    ensures refused {
+        result ≡ None → (cps : List ℕ) → specs.Decoded raw.now cps → ⊥
+    }
+{
+    let cps = decode(raw)?;
+    Some(cps.len())
+}

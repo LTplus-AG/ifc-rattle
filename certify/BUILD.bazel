@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "certify",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//binding",
+        "//dispatch",
+        "//expschema",
+        "//graph",
+        "//inverses",
+        "//kinds",
+        "//ledger",
+        "//parser",
+        "//placement",
+        "//precise",
+        "//profile",
+        "//project",
+        "//scanner",
+        "//sources",
+        "//stepstr",
+        "//uniqueness",
+        "//wire",
+        "//wr11",
+        "@rattle//library/std",
+    ],
+)

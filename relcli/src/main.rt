@@ -1,0 +1,100 @@
+//! INVERSE and entity UNIQUE verdicts for one of two compiled schemas.
+//! The first line selects IFC4 ("4") or IFC4X3 ("3"). The IFC file follows.
+//! "T4" and "T3" replace the compiled rules, but not the classes, by lines
+//! "I OWNER REF SLOT LOW HIGH SET" and "U OWNER SLOT..." up to an empty line.
+//! HIGH 4294967295 is unbounded. Such a report starts with the line "T".
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+mod ifc4;
+mod ifc4x3;
+mod relations4;
+mod relations4x3;
+
+type Inverse = (u32, u32, usize, usize, usize, bool);
+type Unique = (u32, Vec<usize>);
+
+/// The numbers after the tag of one line, and the start of the next line.
+fn numbers(input: &[u8], mut pos: usize) -> Option<(usize, Vec<u32>)> {
+    let mut out = Vec::new();
+    loop {
+        if pos >= input.len() { return None; }
+        if input[pos] == b'\n' { return Some((pos + 1, out)); }
+        if input[pos] != b' ' { return None; }
+        pos += 1;
+        let first = pos;
+        let mut n: u64 = 0;
+        while pos < input.len() && input[pos] >= b'0' && input[pos] <= b'9' {
+            n = n * 10 + (input[pos] - b'0') as u64;
+            if n > 4294967295 { return None; }
+            pos += 1;
+        }
+        if pos == first { return None; }
+        out.push(n as u32);
+    }
+}
+
+/// Read caller-defined rules and the position of the IFC file.
+fn rules(input: &[u8], mut pos: usize) -> Option<(usize, Vec<Inverse>, Vec<Unique>)> {
+    let mut inverse = Vec::new();
+    let mut unique = Vec::new();
+    loop {
+        if pos >= input.len() { return None; }
+        let tag = input[pos];
+        if tag == b'\n' { return Some((pos + 1, inverse, unique)); }
+        let (next, n) = numbers(input, pos + 1)?;
+        if tag == b'I' {
+            if n.len() != 6 || n[5] > 1 { return None; }
+            let high = if n[4] == u32::MAX { usize::MAX } else { n[4] as usize };
+            inverse.push((n[0], n[1], n[2] as usize, n[3] as usize, high, n[5] == 1));
+        } else if tag == b'U' {
+            if n.len() < 2 { return None; }
+            let mut slots = Vec::new();
+            let mut i = 1;
+            while i < n.len() {
+                slots.push(n[i] as usize);
+                i += 1;
+            }
+            unique.push((n[0], slots));
+        } else {
+            return None;
+        }
+        pos = next;
+    }
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let custom = input.len() > 0 && input[0] == b'T';
+    let i = if custom { 1 } else { 0 };
+    if input.len() < i + 2 || input[i + 1] != b'\n' { return 2; }
+    let mode = input[i];
+    if mode != b'4' && mode != b'3' { return 2; }
+    let mut start = i + 2;
+    let mut four = (ifc4::table(), relations4::parents(), relations4::inverses());
+    let mut three = (ifc4x3::table(), relations4x3::parents(), relations4x3::inverses());
+    let mut four_keys = relations4::uniques();
+    let mut three_keys = relations4x3::uniques();
+    if custom {
+        let Some((next, inverse, unique)) = rules(&input, start) else { return 2; };
+        start = next;
+        if mode == b'4' {
+            four.2 = inverse;
+            four_keys = unique;
+        } else {
+            three.2 = inverse;
+            three_keys = unique;
+        }
+    }
+    let bytes = &input[start..];
+    let Some(links) = inverses::select(bytes, mode, &four, &three) else { return 1; };
+    let (four_table, four_parents, _) = four;
+    let (three_table, three_parents, _) = three;
+    let four = (four_table, four_parents, four_keys);
+    let three = (three_table, three_parents, three_keys);
+    let Some(keys) = uniqueness::select(bytes, mode, &four, &three) else { return 1; };
+    let mut out = io::stdout().lock();
+    if custom && out.write_all(b"T\n").is_err() { return 4; }
+    if out.write_all(&links).is_err() || out.write_all(&keys).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

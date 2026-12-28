@@ -1,0 +1,101 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.model.crate.needs as needs
+from Rattle.model.specs use Object, Objects, Node, Row, Cursor
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌++◌, ◌≡◌, refl, Some, None
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Expose the head of a candidate object list without assuming one exists.
+uncons : {bs : List ℕ} {r : Row} {rs : List Row} {ns : List Node}
+    → Objects bs (r ∷ rs) ns →
+      (n : Node) × (tail : List Node) × (ns ≡ n ∷ tail) × Object bs r n × Objects bs rs tail
+uncons {ns = []} bad = absurd bad
+uncons {ns = n ∷ ns} pair = (n, ns, refl, pair.0, pair.1)
+
+advance : {bs : List ℕ} {rows pending : List Row} {r : Row} {acc : List Node} {n : Node}
+    → Cursor bs rows acc (r ∷ pending)
+    → Object bs r n → ((other : Node) → Object bs r other → n ≡ other)
+    → Cursor bs rows (acc ++ [ n ]) pending
+advance {pending = pending} {r = r} {n = n} old ok exact =
+    (λ tail rest. grind (old.0 (n ∷ tail) (ok, rest), append_assoc),
+     λ all good.
+       let suffix = old.1 all good in
+       let step = uncons {r = r} {rs = pending} suffix.2 in
+       (step.1, grind (suffix.1, step.2, exact step.0 step.3, append_assoc), step.4))
+
+at_end : {bs : List ℕ} {ns : List Node} → Objects bs [] ns → ns ≡ []
+at_end {ns = []} ok = refl
+at_end {ns = _ ∷ _} bad = absurd bad
+
+pub project-loop-row-init {𝓁} : needs.project-loop-row-init-goal {𝓁}
+project-loop-row-init p =
+    (λ tail ok. grind default_tactic, λ all good. (all, grind default_tactic, grind default_tactic))
+
+pub project-loop-row-preserved {𝓁} : needs.project-loop-row-preserved-goal {𝓁}
+project-loop-row-preserved p =
+    let n = p.in_ok-decode.field-0 in
+    let ok = p.decode.ensures.sound n p.in_ok-decode.is in
+    let step = advance {rows = p.args.rows.now} {pending = p.borrow-next.new} {r = p.in-Some.field-0.now} {acc = p.loop-row.nodes} {n = n} (grind default_tactic) ok
+          (λ other obj. grind (p.decode.ensures.complete other obj, p.in_ok-decode.is)) in
+    grind (step, p.push.ensures.value)
+
+pub decode-returns-in_err-coords-clause-complete {𝓁} : needs.decode-returns-in_err-coords-clause-complete-goal {𝓁}
+decode-returns-in_err-coords-clause-complete p n good =
+    let kind = p.classify-kind.ensures.complete n.1 (grind good.4) in
+    let decoded = p.payload-coords.ensures.complete n.2 n.3 (grind (kind, good.5)) in
+    grind (kind, decoded, good.3)
+
+pub decode-returns-clause-complete {𝓁} : needs.decode-returns-clause-complete-goal {𝓁}
+decode-returns-clause-complete p n good =
+    let kind = p.classify-kind.ensures.complete n.1 (grind good.4) in
+    let decoded = p.payload-coords.ensures.complete n.2 n.3 (grind (kind, good.5)) in
+    grind (kind, decoded, good.3)
+
+pub project-returns-in_err-decode-clause-complete {𝓁} : needs.project-returns-in_err-decode-clause-complete-goal {𝓁}
+project-returns-in_err-decode-clause-complete p ns good =
+    let suf = p.loop-row.invariant.1 ns good in
+    let step = uncons {bs = p.args.bytes.now} {r = p.in-Some.field-0.now} {rs = p.borrow-next.new}
+          {ns = suf.0} (grind (default_tactic, suf.2)) in
+    grind (p.decode.ensures.complete step.0 step.3)
+
+pub project-returns-clause-sound {𝓁} : needs.project-returns-clause-sound-goal {𝓁}
+project-returns-clause-sound p ns eq =
+    let full = p.loop-row.invariant.0 [] (grind default_tactic) in
+    grind (default_tactic, full)
+
+pub load-returns-then-is_some-clause-complete {𝓁} : needs.load-returns-then-is_some-clause-complete-goal {𝓁}
+load-returns-then-is_some-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    grind (default_tactic, rows)
+
+pub load-returns-then-not-unique-clause-complete {𝓁} : needs.load-returns-then-not-unique-clause-complete-goal {𝓁}
+load-returns-then-not-unique-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let ids = p.index-ids.ensures.complete m.1.0 (grind (default_tactic, rows, m.1.1)) in
+    absurd (p.unique.ensures.refused p.if-not-unique.is (grind (default_tactic, m.1.2, ids)))
+
+pub load-returns-then-not-links-clause-complete {𝓁} : needs.load-returns-then-not-links-clause-complete-goal {𝓁}
+load-returns-then-not-links-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let ids = p.index-ids.ensures.complete m.1.0 (grind (default_tactic, rows, m.1.1)) in
+    absurd (p.links.ensures.refused p.if-not-links.is (grind (default_tactic, rows, ids, m.1.3)))
+
+pub load-returns-in_err-nodes-clause-complete {𝓁} : needs.load-returns-in_err-nodes-clause-complete-goal {𝓁}
+load-returns-in_err-nodes-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let nodes = p.project-nodes.ensures.complete ns (grind (default_tactic, rows, m.2)) in
+    grind (default_tactic, nodes)
+
+pub load-returns-then-not-valid-clause-complete {𝓁} : needs.load-returns-then-not-valid-clause-complete-goal {𝓁}
+load-returns-then-not-valid-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let nodes = p.project-nodes.ensures.complete ns (grind (default_tactic, rows, m.2)) in
+    absurd (p.valid.ensures.refused p.if-not-valid.is (grind (default_tactic, nodes, m.3)))
+
+pub load-returns-clause-complete {𝓁} : needs.load-returns-clause-complete-goal {𝓁}
+load-returns-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let nodes = p.project-nodes.ensures.complete ns (grind (default_tactic, rows, m.2)) in
+    grind (default_tactic, rows, nodes)

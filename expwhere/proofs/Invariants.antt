@@ -1,0 +1,743 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, Bool, true, false, List, [], ◌∷◌, ◌++◌, length, inl, inr, ◌<◌, ◌≤◌, ◌-◌, ◌+◌, ◌*◌, ◌%◌, ◌≡◌, ⊤
+from Rattle.wherevm.specs use ValidClassListPrefix, ValidDimTablePrefix
+use Rattle.expwhere.specs as S
+from Rattle.expwhere.crate.given use
+    lower_node-size-type, lower_sub-size-type, lower_if-size-type, append_code-given, resolve_name_kind-size-type, resolve_typedef_kind-size-type,
+    flatten_slots-size-type, extract_linear-size-type, extract_list_len_slot-size-type,
+    extract_var_typeof_set-size-type, extract_slot_typeof_guard-size-type, compile_nvl_zero-size-type,
+    compile_expr-size-type, parse_list-size-type, parse_args-size-type, parse_interval-size-type,
+    parse_query-size-type, parse_primary-size-type, parse_operand-size-type, parse_postfix-size-type,
+    parse_expr-size-type, attrs-size-type, number-size-type, valid_class_list-given,
+    valid_dim_table-given, eq_bytes-given, bytes_lt-given, find_entity-given, append_u64-given,
+    parse_type_expr-given, parse_derive_stmt-given, scan_declarations-given, flatten_slots-given,
+    find_slot_info-given, build_subtype_derived-given, gcd_u64-given, parse_num_frac-given,
+    frac_to_decimal_bytes-given, find_derived-given, find_inverse-given, lookup_narrowed-given,
+    lin_add_term-given, extract_linear-given, compile_linear_cmp-given, extract_var_typeof_set-given,
+    classes_disjoint-given, compile_query_cmp-given, to_upper-given, lex_scan-given, copy_toks-given,
+    collect-given, position-given, sorted-given, wheres-given, attribute-given, gather-given,
+    redeclared-given, layer-given, slot_of-given, class_of-given, step_text-given, natural-given,
+    put_entries-given, put_program-given, put_rules-given, put_json-given, put_rule_names-given,
+    put_skipped-given, coverage-given, parse_operand-given, parse_expr-given, graft-given,
+    compile_sources-given, build_context-given, parse_role-given, compile_pattern-given,
+    same_tree-size-type, rewrite-size-type, free_names-size-type, scope_of-size-type, absent-size-type,
+    row_step-size-type, first_row-size-type, compile_for-size-type, compile_in_row-size-type, compile_path-size-type,
+    compile_deep-size-type, compile_atom-size-type, compile_relation-size-type, compile_deep_query-size-type, recognize-size-type,
+    copy_expr-given, copy_exprs-given, same_tree-given, import-given, rewrite-given,
+    insert_word-given, insert_class-given, copy_words-given, free_names-given, reads_only-given,
+    inline-given, declared_type-given, scope_of-given, scope_of_elements-given, within-given,
+    small-given, any_of-given, words-given, classes-given, is_one_of-given,
+    owners_of-given, compile_in_row-given, compile_path-given, copy_ids-given, specializes-given,
+    compile_membership-given, b_spline-given, unique_definitions-given, put_dimensions-given, simple_cases-given,
+    object_assignment-given, basis_surface-given, mix_word-given, mix_statement-given, scan_functions-given,
+    known-given, rederives-given, compile_north-given
+
+-- Every recursion is on its fuel or depth.
+
+abbrev pub lower_node-size {𝓁} : lower_node-size-type {𝓁}
+lower_node-size plen arena idx depth out = 2 * depth
+
+abbrev pub lower_sub-size {𝓁} : lower_sub-size-type {𝓁}
+lower_sub-size plen arena nd depth = 2 * depth - 1
+
+abbrev pub lower_if-size {𝓁} : lower_if-size-type {𝓁}
+lower_if-size plen arena nd depth = 2 * depth - 1
+
+abbrev pub append_code {𝓁} : append_code-given {𝓁, _}
+append_code = record {
+  loop-ins = λ p. p.out.old ++ p.ins-iterator ≡ p.args.out.old ++ p.args.more;
+}
+
+abbrev pub resolve_name_kind-size {𝓁} : resolve_name_kind-size-type {𝓁}
+resolve_name_kind-size type_defs table name_u fuel = fuel
+
+abbrev pub resolve_typedef_kind-size {𝓁} : resolve_typedef_kind-size-type {𝓁}
+resolve_typedef_kind-size type_defs table td fuel = fuel
+
+abbrev pub flatten_slots-size {𝓁} : flatten_slots-size-type {𝓁}
+flatten_slots-size table parents type_defs raw_ents cid fuel = fuel
+
+abbrev pub extract_linear-size {𝓁} : extract_linear-size-type {𝓁}
+extract_linear-size ctx ent_cid exprs idx fuel = fuel
+
+abbrev pub extract_list_len_slot-size {𝓁} : extract_list_len_slot-size-type {𝓁}
+extract_list_len_slot-size ctx ent_cid exprs idx fuel = fuel
+
+abbrev pub extract_var_typeof_set-size {𝓁} : extract_var_typeof_set-size-type {𝓁}
+extract_var_typeof_set-size ctx var exprs idx fuel = fuel
+
+abbrev pub extract_slot_typeof_guard-size {𝓁} : extract_slot_typeof_guard-size-type {𝓁}
+extract_slot_typeof_guard-size ctx ent_cid exprs idx fuel = fuel
+
+abbrev pub compile_nvl_zero-size {𝓁} : compile_nvl_zero-size-type {𝓁}
+compile_nvl_zero-size ctx ent_cid exprs idx eff_op fuel ast = fuel
+
+abbrev pub compile_expr-size {𝓁} : compile_expr-size-type {𝓁}
+compile_expr-size ctx slots table prefix ent_cid exprs idx narrowed fuel ast = fuel
+
+abbrev pub parse_list-size {𝓁} : parse_list-size-type {𝓁}
+parse_list-size toks a close fuel arena = fuel
+
+abbrev pub parse_args-size {𝓁} : parse_args-size-type {𝓁}
+parse_args-size toks a close fuel arena = fuel
+
+abbrev pub parse_interval-size {𝓁} : parse_interval-size-type {𝓁}
+parse_interval-size toks a fuel arena = fuel
+
+abbrev pub parse_query-size {𝓁} : parse_query-size-type {𝓁}
+parse_query-size toks a fuel arena = fuel
+
+abbrev pub parse_primary-size {𝓁} : parse_primary-size-type {𝓁}
+parse_primary-size toks a fuel arena = fuel
+
+abbrev pub parse_operand-size {𝓁} : parse_operand-size-type {𝓁}
+parse_operand-size toks a fuel arena = fuel
+
+abbrev pub parse_postfix-size {𝓁} : parse_postfix-size-type {𝓁}
+parse_postfix-size toks a x m fuel arena = fuel
+
+abbrev pub parse_expr-size {𝓁} : parse_expr-size-type {𝓁}
+parse_expr-size toks a min fuel arena = fuel
+
+abbrev pub attrs-size {𝓁} : attrs-size-type {𝓁}
+attrs-size es ps id fuel = fuel
+
+abbrev pub number-size {𝓁} : number-size-type {𝓁}
+number-size out n fuel = fuel
+
+abbrev pub same_tree-size {𝓁} : same_tree-size-type {𝓁}
+same_tree-size es i j fuel = fuel
+
+abbrev pub rewrite-size {𝓁} : rewrite-size-type {𝓁}
+rewrite-size ctx es i how fuel = fuel
+
+abbrev pub free_names-size {𝓁} : free_names-size-type {𝓁}
+free_names-size ctx es i bound fuel out = fuel
+
+abbrev pub scope_of-size {𝓁} : scope_of-size-type {𝓁}
+scope_of-size ctx name fuel = fuel
+
+abbrev pub absent-size {𝓁} : absent-size-type {𝓁}
+absent-size es i fuel = fuel
+
+abbrev pub row_step-size {𝓁} : row_step-size-type {𝓁}
+row_step-size ctx cid es i fuel = fuel
+
+abbrev pub first_row-size {𝓁} : first_row-size-type {𝓁}
+first_row-size ctx cid es i fuel = fuel
+
+abbrev pub compile_for-size {𝓁} : compile_for-size-type {𝓁}
+compile_for-size ctx cid es i fuel out = fuel
+
+abbrev pub compile_in_row-size {𝓁} : compile_in_row-size-type {𝓁}
+compile_in_row-size ctx scope es i fuel out = fuel
+
+abbrev pub compile_path-size {𝓁} : compile_path-size-type {𝓁}
+compile_path-size ctx cid es i fuel out = fuel
+
+abbrev pub compile_deep-size {𝓁} : compile_deep-size-type {𝓁}
+compile_deep-size ctx cid exprs idx fuel out = fuel
+
+abbrev pub compile_atom-size {𝓁} : compile_atom-size-type {𝓁}
+compile_atom-size ctx cid es t fuel out = fuel
+
+abbrev pub compile_relation-size {𝓁} : compile_relation-size-type {𝓁}
+compile_relation-size ctx cid es l r op fuel out = fuel
+
+abbrev pub compile_deep_query-size {𝓁} : compile_deep_query-size-type {𝓁}
+compile_deep_query-size ctx cid es q r op fuel out = fuel
+
+abbrev pub recognize-size {𝓁} : recognize-size-type {𝓁}
+recognize-size ctx ent_cid exprs idx narrowed deep fuel = fuel
+
+abbrev pub copy_expr {𝓁} : copy_expr-given {𝓁, _}
+copy_expr = record {
+  loop-a = λ p. ⊤;
+}
+
+abbrev pub copy_exprs {𝓁} : copy_exprs-given {𝓁, _}
+copy_exprs = record {
+  loop-e = λ p. ⊤;
+}
+
+abbrev pub same_tree {𝓁} : same_tree-given {𝓁, _}
+same_tree = record {
+  loop-k = λ p. ⊤;
+  loop-k-measure = λ p. length p.a.4 - p.k;
+}
+
+abbrev pub import {𝓁} : import-given {𝓁, _}
+import = record {
+  loop-e = λ p. ⊤;
+  loop-a = λ p. ⊤;
+}
+
+abbrev pub rewrite {𝓁} : rewrite-given {𝓁, _}
+rewrite = record {
+  loop-x = λ p. ⊤;
+}
+
+abbrev pub insert_word {𝓁} : insert_word-given {𝓁, _}
+insert_word = record {
+  loop-i = λ p. p.i ≤ length p.out.old;
+  loop-i-measure = λ p. length p.out - p.i;
+}
+
+abbrev pub insert_class {𝓁} : insert_class-given {𝓁, _}
+insert_class = record {
+  loop-i = λ p. p.i ≤ length p.out.old;
+  loop-i-measure = λ p. length p.out - p.i;
+}
+
+abbrev pub copy_words {𝓁} : copy_words-given {𝓁, _}
+copy_words = record {
+  loop-w = λ p. ⊤;
+}
+
+abbrev pub free_names {𝓁} : free_names-given {𝓁, _}
+free_names = record {
+  loop-a = λ p. ⊤;
+}
+
+abbrev pub reads_only {𝓁} : reads_only-given {𝓁, _}
+reads_only = record {
+  loop-name = λ p. ⊤;
+}
+
+abbrev pub inline {𝓁} : inline-given {𝓁, _}
+inline = record {
+  loop-rounds = λ p. ⊤;
+  loop-rounds-measure = λ p. p.rounds;
+  loop-name = λ p. ⊤;
+}
+
+abbrev pub declared_type {𝓁} : declared_type-given {𝓁, _}
+declared_type = record {
+  loop-cur = λ p. ⊤;
+  loop-cur-measure = λ p. p.fuel;
+  loop-f = λ p. ⊤;
+}
+
+abbrev pub scope_of {𝓁} : scope_of-given {𝓁, _}
+scope_of = record {
+  loop-member = λ p. ⊤;
+  loop-c = λ p. ⊤;
+}
+
+abbrev pub scope_of_elements {𝓁} : scope_of_elements-given {𝓁, _}
+scope_of_elements = record {
+  loop-td = λ p. ⊤;
+  loop-td-measure = λ p. p.fuel;
+}
+
+abbrev pub within {𝓁} : within-given {𝓁, _}
+within = record {
+  loop-s = λ p. ⊤;
+}
+
+abbrev pub small {𝓁} : small-given {𝓁, _}
+small = record {
+  loop-x = λ p. ⊤;
+}
+
+abbrev pub any_of {𝓁} : any_of-given {𝓁, _}
+any_of = record {
+  loop-i = λ p. p.i ≤ length p.parts.now;
+  loop-i-measure = λ p. p.i;
+}
+
+abbrev pub words {𝓁} : words-given {𝓁, _}
+words = record {
+  loop-b = λ p. ⊤;
+}
+
+abbrev pub classes {𝓁} : classes-given {𝓁, _}
+classes = record {
+  loop-w = λ p. ⊤;
+}
+
+abbrev pub is_one_of {𝓁} : is_one_of-given {𝓁, _}
+is_one_of = record {
+  loop-c = λ p. ⊤;
+}
+
+abbrev pub owners_of {𝓁} : owners_of-given {𝓁, _}
+owners_of = record {
+  loop-i = λ p. (p.i ≤ p.n) × (p.i ≤ 65535);
+  loop-i-measure = λ p. p.n - p.i;
+  loop-cur = λ p. ⊤;
+  loop-cur-measure = λ p. p.fuel;
+}
+
+abbrev pub compile_in_row {𝓁} : compile_in_row-given {𝓁, _}
+compile_in_row = record {
+  loop-name = λ p. ⊤;
+  loop-k = λ p. p.k ≤ length p.tops;
+  loop-k-measure = λ p. p.k;
+}
+
+abbrev pub compile_path {𝓁} : compile_path-given {𝓁, _}
+compile_path = record {
+  loop-cast = λ p. ⊤;
+}
+
+abbrev pub copy_ids {𝓁} : copy_ids-given {𝓁, _}
+copy_ids = record {
+  loop-x = λ p. ⊤;
+}
+
+abbrev pub specializes {𝓁} : specializes-given {𝓁, _}
+specializes = record {
+  loop-fuel = λ p. ⊤;
+  loop-fuel-measure = λ p. p.fuel;
+}
+
+abbrev pub compile_membership {𝓁} : compile_membership-given {𝓁, _}
+compile_membership = record {
+  loop-m = λ p. ⊤;
+  loop-m-then-td-eq3 = λ p. ⊤;
+  loop-t = λ p. ⊤;
+  loop-t-2 = λ p. ⊤;
+}
+
+abbrev pub b_spline {𝓁} : b_spline-given {𝓁, _}
+b_spline = record {
+  loop-k = λ p. p.k ≤ 5;
+  loop-k-measure = λ p. 5 - p.k;
+}
+
+abbrev pub unique_definitions {𝓁} : unique_definitions-given {𝓁, _}
+unique_definitions = record {
+  loop-b = λ p. ⊤;
+}
+
+abbrev pub put_dimensions {𝓁} : put_dimensions-given {𝓁, _}
+put_dimensions = record {
+  loop-b = λ p. ⊤;
+  loop-i = λ p. p.i ≤ length p.entry;
+  loop-i-measure = λ p. length p.entry - p.i;
+}
+
+abbrev pub simple_cases {𝓁} : simple_cases-given {𝓁, _}
+simple_cases = record {
+  loop-b = λ p. ⊤;
+  loop-i = λ p. p.i ≤ length p.rows;
+  loop-i-measure = λ p. p.i;
+  loop-b-2 = λ p. ⊤;
+}
+
+abbrev pub object_assignment {𝓁} : object_assignment-given {𝓁, _}
+object_assignment = record {
+  loop-name = λ p. ⊤;
+}
+
+abbrev pub basis_surface {𝓁} : basis_surface-given {𝓁, _}
+basis_surface = record {
+  loop-rounds = λ p. ⊤;
+  loop-rounds-measure = λ p. p.rounds;
+}
+
+abbrev pub mix_word {𝓁} : mix_word-given {𝓁, _}
+mix_word = record {
+  loop-b = λ p. ⊤;
+}
+
+abbrev pub mix_statement {𝓁} : mix_statement-given {𝓁, _}
+mix_statement = record {
+  loop-t = λ p. ⊤;
+}
+
+abbrev pub scan_functions {𝓁} : scan_functions-given {𝓁, _}
+scan_functions = record {
+  loop-stmt = λ p. ⊤;
+}
+
+abbrev pub known {𝓁} : known-given {𝓁, _}
+known = record {
+  loop-f = λ p. ⊤;
+}
+
+abbrev pub rederives {𝓁} : rederives-given {𝓁, _}
+rederives = record {
+  loop-i = λ p. (p.i ≤ length p.slots.now) × (p.i ≤ length p.far.now);
+  loop-i-measure = λ p. length p.slots - p.i;
+}
+
+abbrev pub compile_north {𝓁} : compile_north-given {𝓁, _}
+compile_north = record {
+  loop-rounds = λ p. S.Means p.slots.now p.table.now p.prefix.now p.exprs.now p.ast.old p.idx p.own;
+  loop-rounds-measure = λ p. p.rounds;
+}
+
+abbrev pub valid_class_list {𝓁} : valid_class_list-given {𝓁, _}
+valid_class_list = record {
+  loop-i = λ p. (p.i ≤ length p.lit.now) × (p.i % 2 ≡ 0)
+      × ValidClassListPrefix p.plen p.lit.now p.i;
+  loop-i-measure = λ p. length p.lit - p.i;
+}
+
+abbrev pub valid_dim_table {𝓁} : valid_dim_table-given {𝓁, _}
+valid_dim_table = record {
+  loop-i = λ p. (p.i ≤ length p.tbl.now) × (p.i % 4 ≡ 0)
+      × ValidDimTablePrefix p.plen p.tbl.now p.i;
+  loop-i-measure = λ p. length p.tbl - p.i;
+}
+
+abbrev pub eq_bytes {𝓁} : eq_bytes-given {𝓁, _}
+eq_bytes = record {
+  loop-i = λ p. p.i ≤ length p.a.now;
+  loop-i-measure = λ p. length p.a - p.i;
+}
+
+abbrev pub bytes_lt {𝓁} : bytes_lt-given {𝓁, _}
+bytes_lt = record {
+  loop-i = λ p. p.i ≤ p.n;
+  loop-i-measure = λ p. p.n - p.i;
+}
+
+abbrev pub find_entity {𝓁} : find_entity-given {𝓁, _}
+find_entity = record {
+  loop-lo = λ p. (p.lo ≤ p.hi) × (p.hi ≤ length p.table.now);
+  loop-lo-measure = λ p. p.hi - p.lo;
+}
+
+abbrev pub append_u64 {𝓁} : append_u64-given {𝓁, _}
+append_u64 = record {
+  loop-v = λ p. ⊤;
+  loop-v-measure = λ p. p.fuel;
+  loop-i = λ p. p.i ≤ length p.rev;
+  loop-i-measure = λ p. p.i;
+}
+
+abbrev pub parse_type_expr {𝓁} : parse_type_expr-given {𝓁, _}
+parse_type_expr = record {
+  loop-pos = λ p. p.pos ≤ length p.toks.now;
+  loop-pos-measure = λ p. length p.toks - p.pos;
+  loop-pos-then-eq_bytes = λ p. ⊤;
+  loop-pos-then-eq_bytes-measure = λ p. length p.toks - p.pos;
+  loop-j = λ p. (p.j ≤ length p.toks.now) × (p.found_of ≡ true → p.last_of < length p.toks.now);
+  loop-j-measure = λ p. length p.toks - p.j;
+}
+
+abbrev pub parse_derive_stmt {𝓁} : parse_derive_stmt-given {𝓁, _}
+parse_derive_stmt = record {
+  loop-i = λ p. p.i ≤ length p.stmt.now;
+  loop-i-measure = λ p. length p.stmt - p.i;
+}
+
+abbrev pub scan_declarations {𝓁} : scan_declarations-given {𝓁, _}
+scan_declarations = record {
+  loop-raw_ents = λ p. ⊤;
+  loop-s = λ p. ⊤;
+}
+
+abbrev pub flatten_slots {𝓁} : flatten_slots-given {𝓁, _}
+flatten_slots = record {
+  loop-ov = λ p. ⊤;
+  loop-si = λ p. p.si ≤ length p.slots;
+  loop-si-measure = λ p. length p.slots - p.si;
+  loop-ex = λ p. ⊤;
+}
+
+abbrev pub find_slot_info {𝓁} : find_slot_info-given {𝓁, _}
+find_slot_info = record {
+  loop-i = λ p. p.i ≤ length p.slots.now;
+  loop-i-measure = λ p. length p.slots - p.i;
+}
+
+abbrev pub build_subtype_derived {𝓁} : build_subtype_derived-given {𝓁, _}
+build_subtype_derived = record {
+  loop-k = λ p. (p.k ≤ p.n) × (length p.out ≡ p.k);
+  loop-k-measure = λ p. p.n - p.k;
+  loop-sub = λ p. (p.sub ≤ p.n) × (length p.out ≡ p.n);
+  loop-sub-measure = λ p. p.n - p.sub;
+  loop-d = λ p. ⊤;
+  loop-q = λ p. ⊤;
+  loop-name = λ p. length p.out ≡ p.n;
+  loop-cur = λ p. length p.out ≡ p.n;
+  loop-cur-measure = λ p. p.fuel;
+}
+
+abbrev pub gcd_u64 {𝓁} : gcd_u64-given {𝓁, _}
+gcd_u64 = record {
+  loop-b = λ p. ⊤;
+  loop-b-measure = λ p. p.fuel;
+}
+
+abbrev pub parse_num_frac {𝓁} : parse_num_frac-given {𝓁, _}
+parse_num_frac = record {
+  loop-i = λ p. (p.i ≤ length p.bs.now) × (p.frac_digits ≤ 100);
+  loop-i-measure = λ p. length p.bs - p.i;
+  loop-i-then-bs-eq101 = λ p. (p.i ≤ length p.bs.now) × (p.exp_val ≤ 210);
+  loop-i-then-bs-eq101-measure = λ p. length p.bs - p.i;
+}
+
+abbrev pub frac_to_decimal_bytes {𝓁} : frac_to_decimal_bytes-given {𝓁, _}
+frac_to_decimal_bytes = record {
+  loop-rem = λ p. p.p2 + p.fuel ≤ 64;
+  loop-rem-measure = λ p. p.fuel;
+  loop-rem-2 = λ p. p.p5 + p.fuel ≤ 64;
+  loop-rem-2-measure = λ p. p.fuel;
+  loop-j = λ p. p.j ≤ p.k - p.p2;
+  loop-j-measure = λ p. (p.k - p.p2) - p.j;
+  loop-j-2 = λ p. p.j ≤ p.k - p.p5;
+  loop-j-2-measure = λ p. (p.k - p.p5) - p.j;
+  loop-z = λ p. ⊤;
+  loop-z-measure = λ p. p.z;
+}
+
+abbrev pub find_derived {𝓁} : find_derived-given {𝓁, _}
+find_derived = record {
+  loop-cur = λ p. ⊤;
+  loop-cur-measure = λ p. p.fuel;
+  loop-d = λ p. ⊤;
+}
+
+abbrev pub find_inverse {𝓁} : find_inverse-given {𝓁, _}
+find_inverse = record {
+  loop-cur = λ p. ⊤;
+  loop-cur-measure = λ p. p.fuel;
+  loop-inv = λ p. ⊤;
+}
+
+abbrev pub lookup_narrowed {𝓁} : lookup_narrowed-given {𝓁, _}
+lookup_narrowed = record {
+  loop-i = λ p. p.i ≤ length p.narrowed.now;
+  loop-i-measure = λ p. p.i;
+}
+
+abbrev pub lin_add_term {𝓁} : lin_add_term-given {𝓁, _}
+lin_add_term = record {
+  loop-i = λ p. p.i ≤ length p.terms;
+  loop-i-measure = λ p. length p.terms - p.i;
+}
+
+abbrev pub extract_linear {𝓁} : extract_linear-given {𝓁, _}
+extract_linear = record {
+  loop-j = λ p. p.j ≤ length p.sub.1;
+  loop-j-measure = λ p. length p.sub.1 - p.j;
+  loop-t = λ p. ⊤;
+  loop-t-then-not-lin_has_vars = λ p. ⊤;
+  loop-t-then-not-lin_has_vars-2 = λ p. ⊤;
+  loop-t-then-eq_bytes = λ p. ⊤;
+}
+
+abbrev pub compile_linear_cmp {𝓁} : compile_linear_cmp-given {𝓁, _}
+compile_linear_cmp = record {
+  loop-t = λ p. ⊤;
+  loop-t-2 = λ p. ⊤;
+  loop-i = λ p. p.i ≤ length p.terms;
+  loop-i-measure = λ p. length p.terms - p.i;
+  loop-j = λ p. (p.j < length p.terms) × (length p.terms ≡ length p.terms-initial);
+  loop-j-measure = λ p. p.j;
+  loop-t-then-len-eq3 = λ p. ⊤;
+}
+
+abbrev pub extract_var_typeof_set {𝓁} : extract_var_typeof_set-given {𝓁, _}
+extract_var_typeof_set = record {
+  loop-c = λ p. ⊤;
+  loop-dir = λ p. p.dir ≤ 2;
+  loop-dir-measure = λ p. 2 - p.dir;
+  loop-side = λ p. p.side ≤ 2;
+  loop-side-measure = λ p. 2 - p.side;
+  loop-item = λ p. ⊤;
+}
+
+abbrev pub classes_disjoint {𝓁} : classes_disjoint-given {𝓁, _}
+classes_disjoint = record {
+  loop-i = λ p. p.i ≤ length p.cids.now;
+  loop-i-measure = λ p. length p.cids - p.i;
+  loop-j = λ p. p.j ≤ length p.cids.now;
+  loop-j-measure = λ p. length p.cids - p.j;
+}
+
+abbrev pub compile_query_cmp {𝓁} : compile_query_cmp-given {𝓁, _}
+compile_query_cmp = record {
+  loop-d = λ p. p.d ≤ 2;
+  loop-d-measure = λ p. 2 - p.d;
+  loop-d-then-nval-eq0 = λ p. p.d ≤ 2;
+  loop-d-then-nval-eq0-measure = λ p. 2 - p.d;
+  loop-d-then-eq_bytes = λ p. p.d ≤ 2;
+  loop-d-then-eq_bytes-measure = λ p. 2 - p.d;
+  loop-d-in-Some = λ p. p.d ≤ 2;
+  loop-d-in-Some-measure = λ p. 2 - p.d;
+  loop-d-then-eq_bytes-2 = λ p. p.d ≤ 2;
+  loop-d-then-eq_bytes-2-measure = λ p. 2 - p.d;
+  loop-k = λ p. p.k ≤ length p.rest.now;
+  loop-k-measure = λ p. length p.rest - p.k;
+  loop-d-in-Some-2 = λ p. p.d ≤ 2;
+  loop-d-in-Some-2-measure = λ p. 2 - p.d;
+}
+
+abbrev pub to_upper {𝓁} : to_upper-given {𝓁, _}
+to_upper = record {
+  loop-b = λ p. p.out ++ S.uppers p.b-iterator ≡ S.uppers p.xs.now;
+}
+
+abbrev pub lex_scan {𝓁} : lex_scan-given {𝓁, _}
+lex_scan = record {
+  loop-b = λ p. S.lex_run p.s p.b-iterator ≡ S.lex_run S.lex_start p.bytes.now;
+}
+
+abbrev pub copy_toks {𝓁} : copy_toks-given {𝓁, _}
+copy_toks = record {
+  loop-t = λ p. p.out ++ p.t-iterator ≡ p.ts.now;
+}
+
+abbrev pub collect {𝓁} : collect-given {𝓁, _}
+collect = record {
+  loop-s = λ p. S.walk p.st p.s-iterator ≡ S.walk (0, false, ([], []), []) p.stmts.now;
+}
+
+abbrev pub position {𝓁} : position-given {𝓁, _}
+position = record {
+  loop-c = λ p. (S.position p.c-iterator p.label.now p.i ≡ S.position p.cs.now p.label.now 0)
+      × (p.i + length p.c-iterator ≡ length p.cs.now);
+}
+
+abbrev pub sorted {𝓁} : sorted-given {𝓁, _}
+sorted = record {
+  loop-c = λ p. S.sorted p.c-iterator p.out ≡ S.sorted p.cs.now [];
+}
+
+abbrev pub wheres {𝓁} : wheres-given {𝓁, _}
+wheres = record {
+  loop-o = λ p. S.wheres p.o-iterator p.name.now ≡ S.wheres p.owns.now p.name.now;
+}
+
+abbrev pub attribute {𝓁} : attribute-given {𝓁, _}
+attribute = record {
+  loop-c = λ p. p.out ++ S.attributed p.owner p.entity.now p.c-iterator
+      ≡ p.args.out ++ S.attributed p.owner p.entity.now p.args.cs;
+}
+
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-e = λ p. S.gather p.owns.now p.e-iterator p.i p.out ≡ S.gather p.owns.now p.table.now 0 [];
+}
+
+abbrev pub redeclared {𝓁} : redeclared-given {𝓁, _}
+redeclared = record {
+  loop-p = λ p. S.redeclared p.p-iterator p.owner.now p.name.now ≡ S.redeclared p.pairs.now p.owner.now p.name.now;
+}
+
+abbrev pub layer {𝓁} : layer-given {𝓁, _}
+layer = record {
+  loop-s = λ p. p.out ++ S.inherited p.s-iterator p.e.now.3.1 ≡ S.inherited p.slots.now p.e.now.3.1;
+  loop-f = λ p. p.out ++ S.declared p.e.now.0 p.f-iterator ≡ S.layer p.slots.now p.e.now;
+}
+
+abbrev pub slot_of {𝓁} : slot_of-given {𝓁, _}
+slot_of = record {
+  loop-s = λ p. S.slot_of p.s-iterator p.name.now p.i ≡ S.slot_of p.slots.now p.name.now 0;
+}
+
+abbrev pub class_of {𝓁} : class_of-given {𝓁, _}
+class_of = record {
+  loop-e = λ p. S.class_of p.e-iterator p.name.now p.i ≡ S.class_of p.table.now p.name.now 0;
+}
+
+abbrev pub step_text {𝓁} : step_text-given {𝓁, _}
+step_text = record {
+  loop-b = λ p. S.step_text p.b-iterator p.out ≡ S.step_text p.raw.now [ 39 ];
+}
+
+abbrev pub natural {𝓁} : natural-given {𝓁, _}
+natural = record {
+  loop-b = λ p. S.natural p.b-iterator p.n ≡ S.natural p.w.now 0;
+}
+
+abbrev pub put_entries {𝓁} : put_entries-given {𝓁, _}
+put_entries = record {
+  loop-e = λ p. (p.out.old ++ S.entry_lines p.e-iterator p.parents.now p.i
+      ≡ p.args.out.old ++ S.entry_lines p.table.now p.parents.now 0) × (p.i + length p.e-iterator ≡ length p.table.now);
+}
+
+abbrev pub put_program {𝓁} : put_program-given {𝓁, _}
+put_program = record {
+  loop-ins = λ p. p.out.old ++ S.instr_lines p.ins-iterator ≡ p.args.out.old ++ S.instr_lines p.prog.now;
+}
+
+abbrev pub put_rules {𝓁} : put_rules-given {𝓁, _}
+put_rules = record {
+  loop-r = λ p. p.out.old ++ S.rule_lines p.r-iterator ≡ p.args.out.old ++ S.rule_lines p.rules.now;
+}
+
+abbrev pub put_json {𝓁} : put_json-given {𝓁, _}
+put_json = record {
+  loop-b = λ p. p.out.old ++ S.escaped p.b-iterator ≡ p.args.out.old ++ [ 34 ] ++ S.escaped p.s.now;
+}
+
+abbrev pub put_rule_names {𝓁} : put_rule_names-given {𝓁, _}
+put_rule_names = record {
+  loop-m = λ p. p.out.old ++ S.rule_names p.m-iterator p.first ≡ p.args.out.old ++ S.rule_names p.meta.now true;
+}
+
+abbrev pub put_skipped {𝓁} : put_skipped-given {𝓁, _}
+put_skipped = record {
+  loop-k = λ p. p.out.old ++ S.skipped_names p.k-iterator p.first ≡ p.args.out.old ++ S.skipped_names p.skipped.now true;
+}
+
+abbrev pub coverage {𝓁} : coverage-given {𝓁, _}
+coverage = record {
+  loop-k = λ p. p.out ++ S.unchecked p.k-iterator ≡ S.coverage p.bundle.now;
+}
+
+abbrev pub parse_operand {𝓁} : parse_operand-given {𝓁, _}
+parse_operand = record {
+  loop-toks = λ p. (p.a < p.m) × (p.m ≤ length p.toks.now) × S.Grown p.args.arena.old p.arena.old
+      × S.Parsed p.toks.now p.arena.old (inl (6, p.a, p.m, p.x));
+  loop-toks-measure = λ p. length p.toks - p.m;
+}
+
+abbrev pub parse_expr {𝓁} : parse_expr-given {𝓁, _}
+parse_expr = record {
+  loop-toks = λ p. (p.a < p.m) × (p.m ≤ length p.toks.now) × S.Grown p.args.arena.old p.arena.old
+      × S.Parsed p.toks.now p.arena.old (inl (p.min, p.a, p.m, p.x));
+  loop-toks-measure = λ p. length p.toks - p.m;
+}
+
+abbrev pub graft {𝓁} : graft-given {𝓁, _}
+graft = record {
+  loop-i = λ p. (p.i ≤ length p.tree.now) × S.Grown p.args.ast.old p.ast.old × (length p.ast.old ≡ p.base + p.i)
+      × (p.args.root < p.i → S.Rooted p.ast.old (p.base + p.args.root) p.args.tag);
+  loop-i-measure = λ p. length p.tree - p.i;
+}
+
+abbrev pub compile_sources {𝓁} : compile_sources-given {𝓁, _}
+compile_sources = record {
+  loop-i = λ p. (p.i ≤ length p.cs.now)
+      × S.Split p.es.now p.table.now p.parents.now p.prefix.now p.cs.now p.i p.rules p.meta p.skipped;
+  loop-i-measure = λ p. length p.cs - p.i;
+}
+
+abbrev pub build_context {𝓁} : build_context-given {𝓁, _}
+build_context = record {
+  loop-ei = λ p. p.ei ≤ length p.table.now;
+  loop-ei-measure = λ p. length p.table - p.ei;
+}
+
+abbrev pub parse_role {𝓁} : parse_role-given {𝓁, _}
+parse_role = record {
+  loop-p = λ p. p.p ≤ length p.stmt.now;
+  loop-p-measure = λ p. length p.stmt - p.p;
+}
+
+abbrev pub compile_pattern {𝓁} : compile_pattern-given {𝓁, _}
+compile_pattern = record {
+  loop-item = λ p. ⊤;
+  loop-k = λ p. p.k ≤ length p.parts;
+  loop-k-measure = λ p. length p.parts - p.k;
+  loop-d = λ p. p.d ≤ 2;
+  loop-d-measure = λ p. 2 - p.d;
+  loop-d-2 = λ p. p.d ≤ 2;
+  loop-d-2-measure = λ p. 2 - p.d;
+  loop-side = λ p. p.side ≤ 2;
+  loop-side-measure = λ p. 2 - p.side;
+  loop-item-then-nval-eq1 = λ p. ⊤;
+  loop-cid = λ p. ⊤;
+  loop-k-then-len-gt0 = λ p. p.k ≤ length p.parts;
+  loop-k-then-len-gt0-measure = λ p. length p.parts - p.k;
+}

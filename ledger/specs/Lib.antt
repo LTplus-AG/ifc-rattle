@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use List, Bool, true, false, ◌⊎◌, ℕ, Some, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌≡◌
+pub from Rattle.profile.specs use Matches
+from native.List use get_elem?
+from Rattle.wire.specs use Field
+from Rattle.dispatch.specs use Table
+pub from Rattle.binding.specs use Row, Node, Cell, Model
+
+abbrev pub Item : List ℕ → Cell → List ℕ → Type 0
+Item before c after =
+    (x y z : List ℕ) × Field before c.0 x × Field x c.1 y
+    × Field y c.2 z × Field z c.3 after
+
+-- In each accumulator the index is the number of inputs consumed.
+pub data Items (before : List ℕ) (cs : List Cell) : ℕ → List ℕ → Type 0 where
+  begin : Items before cs 0 before
+  append : (i : ℕ) (c : Cell) (a b : List ℕ) → Items before cs i a
+      → get_elem? cs i ≡ Some c → Item a c b → Items before cs (i + 1) b
+
+abbrev pub Line : List ℕ → Node → List ℕ → Type 0
+Line before n after =
+    (x y z head body : List ℕ) × Field (before ++ [ 82 ]) n.0 x × Field x n.1 y
+    × Field y n.2 z × Field z n.4 head
+    × Items head n.3 (length n.3) body × (after ≡ body ++ [ 10 ])
+
+pub data Rows (ns : List Node) : ℕ → List ℕ → Type 0 where
+  empty : Rows ns 0 []
+  add : (i : ℕ) (n : Node) (a b : List ℕ) → Rows ns i a
+      → get_elem? ns i ≡ Some n → Line a n b → Rows ns (i + 1) b
+
+abbrev pub Ledger : List ℕ → Table → List ℕ → Type 0
+Ledger bs table text =
+    (rs : List Row) × (ns : List Node) × Model bs table rs ns × Rows ns (length ns) text
+
+abbrev pub Checked : List ℕ → Bool → Table → List ℕ → Type 0
+Checked bs x3 table text = Matches bs x3 × Ledger bs table text
+
+abbrev pub Selected : List ℕ → ℕ → Table → Table → List ℕ → Type 0
+Selected bs mode four three text =
+    ((mode ≡ 52) × Checked bs false four text)
+    ⊎ ((mode ≡ 51) × Checked bs true three text)

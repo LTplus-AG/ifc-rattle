@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use List, ℕ, length, Some, None, take, drop, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌
+from native.List use get_elem?
+from Rattle.fields.specs use Fields, Spans
+from Rattle.kinds.specs use Exact
+pub from Rattle.parser.specs use Row
+from Rattle.parser.specs use File
+
+-- The exact outer field span, with trivia removed, must contain the
+-- single byte '$'. Its offset is relative to the original file.
+abbrev pub Omitted : List ℕ → Row → ℕ → List ℕ → List ℕ → ℕ → Type 0
+Omitted bs r field tag slots offset =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bs)
+    × Exact (drop r.1 (take r.2 bs)) tag
+    × (field < length slots) × (get_elem? slots field ≡ Some 48)
+    × (spans : Spans) × Fields (drop r.2 (take (r.4 - 1) bs)) spans
+    × (field < length spans) × (a b : ℕ) × (get_elem? spans field ≡ Some (a, b))
+    × (b ≡ a + 1) × (r.2 + b ≤ r.4 - 1)
+    × (offset ≡ r.2 + a) × (get_elem? bs offset ≡ Some 36)
+
+abbrev pub Missing : List ℕ → ℕ → ℕ → List ℕ → List ℕ → List Row → ℕ → Type 0
+Missing bs index field tag slots rows offset =
+    File bs rows None × (index < length rows) × (r : Row) × (get_elem? rows index ≡ Some r)
+    × Omitted bs r field tag slots offset

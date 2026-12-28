@@ -1,0 +1,401 @@
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌≡◌, ◌⊎◌, ◌≤◌, ◌<◌, ⊤
+from native.List use drop, take
+from Rattle.values.specs use Parse, atom, Decimal
+from Rattle.scanner.specs use Digits, Key, key_rest, NotClass
+from Rattle.kinds.specs use Exact
+pub from Rattle.binding.specs use Node, Row, Model
+from Rattle.binding.specs use Cell
+pub from Rattle.dispatch.specs use Table, Entry
+from native.List use get_elem?
+from RattleGenerated.Prelude use Bool, true, false, Some, ◌++◌
+pub from Rattle.fields.specs use Fields, Spans
+from Rattle.aggregate.specs use Aggregate
+from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp, Greater
+pub from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Search use AllFrom, Finds
+from Rattle.conformance.specs use Accepts as Conforms, Reach
+from Rattle.precision.specs use Token
+pub from Rattle.bignat.specs use value
+pub from Rattle.bignat.specs use Digits as Digits10
+pub from Rattle.kinds.specs use upper
+from RattleGenerated.Prelude use cond, ◌*◌, ◌^◌, ◌/◌, ◌%◌
+from std.List use Nodup
+from RattleGenerated.Prelude use ◌+◌, ◌-◌, Result
+from Prim.Native.Nat use suc, zero
+from std.List use Perm
+
+
+abbrev pub Name : Type 0
+Name = List ℕ × ℕ
+
+abbrev pub head : List ℕ → ℕ
+head [] = 0
+head (b ∷ _) = b
+
+abbrev pub Marker : List ℕ → Type 0
+Marker bs = (length bs ≡ 1) × ((head bs ≡ 36) ⊎ (head bs ≡ 42))
+
+abbrev pub Atom : List ℕ → Type 0
+Atom bs = Parse bs 127 atom 0 (length bs)
+
+abbrev pub Instance : List ℕ → ℕ → Type 0
+Instance bs id = (head bs ≡ 35) × (1 < length bs) × (id ≤ 4294967295) × Digits bs 1 (length bs) id
+
+abbrev pub Named : List ℕ → List Name → ℕ → Type 0
+Named bs [] id = ⊥
+Named bs (n ∷ ns) id = (Exact bs n.0 × (n.1 ≡ id)) ⊎ ((¬ Exact bs n.0) × Named bs ns id)
+
+abbrev pub DigitsOnly : List ℕ → Type 0
+DigitsOnly [] = ⊤
+DigitsOnly (b ∷ bs) = (48 ≤ b) × (b ≤ 57) × DigitsOnly bs
+
+abbrev pub Signed : List ℕ → Type 0
+Signed bs = (head bs ≡ 43) ⊎ (head bs ≡ 45)
+
+abbrev pub Integer : List ℕ → Type 0
+Integer bs =
+    (Signed bs × (1 < length bs) × DigitsOnly (drop 1 bs))
+    ⊎ ((¬ Signed bs) × (0 < length bs) × DigitsOnly bs)
+
+abbrev pub Number : List ℕ → Type 0
+Number bs = Decimal bs 0 (length bs)
+
+abbrev pub Member : List ℕ → List Name → Type 0
+Member bs names = (id : ℕ) × Named bs names id
+
+abbrev pub Scalar : List ℕ → ℕ → List Name → Type 0
+Scalar bs k names =
+    ((k ≡ 4) × (head bs ≡ 46) × Member bs names × Atom bs)
+    ⊎ ((k ≡ 5) × (Exact bs [ 46, 84, 46 ] ⊎ Exact bs [ 46, 70, 46 ]))
+    ⊎ ((k ≡ 6) × (Exact bs [ 46, 84, 46 ] ⊎ Exact bs [ 46, 70, 46 ] ⊎ Exact bs [ 46, 85, 46 ]))
+    ⊎ ((k ≡ 7) × (head bs ≡ 39) × Atom bs)
+    ⊎ ((k ≡ 8) × Integer bs)
+    ⊎ ((k ≡ 9) × Number bs × (¬ Integer bs))
+    ⊎ ((k ≡ 10) × (head bs ≡ 34) × Atom bs)
+    ⊎ ((k ≡ 11) × Number bs)
+
+
+abbrev pub Target : Type 0
+Target = ℕ × ℕ
+
+abbrev pub Sorted : List Target → Type 0
+Sorted = IsSorted (λ x y. nat_cmp x.0 y.0)
+
+abbrev pub entries : List Node → List Target
+entries [] = []
+entries (n ∷ ns) = (n.0, n.1) ∷ entries ns
+
+abbrev pub Index : List Node → List Target → Type 0
+Index ns index = Sorted index × Perm (entries ns) index
+
+abbrev pub Search : List Target → ℕ → Result ℕ ℕ → Type 0
+Search index id = Finds (λ (t : Target). nat_cmp t.0 id) index
+
+abbrev pub Class : List Target → ℕ → ℕ → Type 0
+Class index id c = (j : ℕ) × HasAt index j (id, c)
+    × AllFrom index (suc j) (λ t. nat_cmp t.0 id ≡ Greater)
+
+abbrev pub ReferenceID : List ℕ → List Target → List ℕ → List ℕ → ℕ → Type 0
+ReferenceID bs index parents choices id = (c : ℕ) × Instance bs id × Class index id c
+    × (c < 4294967295) × Conforms parents (c + 1) choices
+
+abbrev pub Reference : List ℕ → List Target → List ℕ → List ℕ → Type 0
+Reference bs index parents choices = (id : ℕ) × ReferenceID bs index parents choices id
+
+
+abbrev pub Word : List ℕ → ℕ → Type 0
+Word bs h = Key bs 0 h × NotClass key_rest bs h
+
+abbrev pub Wrapped : List ℕ → List Name → ℕ → ℕ → ℕ → Type 0
+Wrapped bs names id a b = (h s t : ℕ) × Word bs h
+    × (h ≤ length bs) × (s < t) × (t ≤ length bs - h)
+    × (a ≡ h + s) × (b ≡ h + t)
+    × Named (take h bs) names id × Fields (drop h bs) [ (s, t) ]
+
+
+abbrev pub CellResult : Type 0
+CellResult = ℕ × ℕ × ℕ × Bool
+
+abbrev pub Report : Type 0
+Report = ℕ × ℕ × ℕ × List CellResult
+
+abbrev pub Slot : List (List ℕ) → ℕ → ℕ → ℕ → Type 0
+Slot layout class i domain = (slots : List ℕ) × HasAt layout class slots × HasAt slots i domain
+
+abbrev pub region : List ℕ → ℕ → ℕ → List ℕ
+region bs a b = drop a (take b bs)
+
+abbrev pub RefAt : List ℕ → List Target → List ℕ → List ℕ → (ℕ × ℕ) → ℕ → Type 0
+RefAt bs index parents choices span id = (span.0 < span.1) × (span.1 ≤ length bs)
+    × ReferenceID (region bs span.0 span.1) index parents choices id
+
+abbrev pub RefMembers : List ℕ → List Target → List ℕ → List ℕ → Spans → List ℕ → Type 0
+RefMembers bs index parents choices [] [] = ⊤
+RefMembers bs index parents choices [] (_ ∷ _) = ⊥
+RefMembers bs index parents choices (_ ∷ _) [] = ⊥
+RefMembers bs index parents choices (span ∷ spans) (id ∷ ids) =
+    RefAt bs index parents choices span id × RefMembers bs index parents choices spans ids
+
+abbrev pub RefList : List ℕ → List Target → List ℕ → List ℕ → (ℕ × ℕ × Bool) → Spans → Type 0
+RefList bs index parents choices limits spans = (ids : List ℕ)
+    × RefMembers bs index parents choices spans ids × Aggregate limits.0 limits.1 limits.2 ids
+
+abbrev pub RefProgress : List ℕ → List Target → List ℕ → List ℕ → Spans → List ℕ → Spans → Type 0
+RefProgress bs index parents choices spans prefix rest =
+    ((tail : List ℕ) → RefMembers bs index parents choices rest tail →
+       RefMembers bs index parents choices spans (prefix ++ tail))
+    × ((all : List ℕ) → RefMembers bs index parents choices spans all →
+       (tail : List ℕ) × (all ≡ prefix ++ tail) × RefMembers bs index parents choices rest tail)
+
+
+abbrev pub RefGroup : List ℕ → List Target → List ℕ → List ℕ → (ℕ × ℕ × Bool) → Type 0
+RefGroup bs index parents choices bounds = (head bs ≡ 40) × ((spans : Spans)
+    × Fields bs spans × RefList bs index parents choices bounds spans)
+
+
+abbrev pub Domain : Type 0
+Domain = ℕ × List ℕ × List Name × (ℕ × ℕ × Bool)
+
+abbrev pub DomainAt : List Domain → ℕ → Domain → Type 0
+DomainAt = HasAt
+
+abbrev pub Every : {A : Type 0} → (A → Type 0) → List A → Type 0
+Every P [] = ⊤
+Every P (x ∷ xs) = P x × Every P xs
+
+-- A span is nonempty and lies within the bytes.
+abbrev pub Inside : List ℕ → (ℕ × ℕ) → Type 0
+Inside bs s = (s.0 < s.1) × (s.1 ≤ length bs)
+
+-- ---- Equality of uninterpreted STEP values, for SET and UNIQUE
+
+abbrev pub Num : Type 0
+Num = Bool × List ℕ × ℕ × Bool × List ℕ
+
+abbrev pub Reads : List ℕ → Num → Type 0
+Reads bs p = Token bs p.0 p.1 p.2 p.3 p.4
+
+-- A token denotes ± value p.1 * 10 ^ (up p - down p), where p.2 counts the
+-- fraction digits and p.4 is the exponent with sign p.3.
+abbrev pub up : Num → ℕ
+up p = cond p.3 0 (value p.4)
+
+abbrev pub down : Num → ℕ
+down p = cond p.3 (value p.4) 0 + p.2
+
+-- Equality of two decimals after clearing both denominators.
+abbrev pub SameValue : Num → Num → Type 0
+SameValue p q = ((value p.1 ≡ 0) × (value q.1 ≡ 0))
+    ⊎ ((p.0 ≡ q.0) × (value p.1 * 10 ^ (up p + down q) ≡ value q.1 * 10 ^ (up q + down p)))
+
+abbrev pub SameNumber : List ℕ → List ℕ → Type 0
+SameNumber a b = (p q : Num) × Reads a p × Reads b q × SameValue p q
+
+-- ---- Bounds of numeric defined types
+
+-- a * 10^x < b * 10^y
+abbrev pub Scaled : List ℕ → List ℕ → List ℕ → List ℕ → Type 0
+Scaled a x b y = value a * 10 ^ value x < value b * 10 ^ value y
+
+-- The decimal is above the natural number n, after clearing the denominator.
+abbrev pub GreaterThan : Num → ℕ → Type 0
+GreaterThan p n = (p.0 ≡ false) × (n * 10 ^ down p < value p.1 * 10 ^ up p)
+
+-- Every nonzero negative decimal is below n, and -0 is zero.
+abbrev pub LessThan : Num → ℕ → Type 0
+LessThan p n = ((p.0 ≡ true) × (0 < value p.1)) ⊎ (value p.1 * 10 ^ up p < n * 10 ^ down p)
+
+-- The relations are 0 for >, 1 for >=, 2 for < and 3 for <=.
+abbrev pub Holds : Num → ℕ → ℕ → Type 0
+Holds p op n = ((op ≡ 0) × GreaterThan p n) ⊎ ((op ≡ 1) × (¬ LessThan p n))
+    ⊎ ((op ≡ 2) × LessThan p n) ⊎ ((op ≡ 3) × (¬ GreaterThan p n))
+
+-- One bound is the code 4 * n + relation.
+abbrev pub Bounded : List ℕ → ℕ → Type 0
+Bounded bs code = (p : Num) × Reads bs p × Holds p (code % 4) (code / 4)
+
+-- `core` is ds without the zeros at either end, `zeros` of them at the units end.
+abbrev pub Top : List ℕ → Type 0
+Top [] = ⊤
+Top (d ∷ []) = 0 < d
+Top (d ∷ e ∷ ds) = Top (e ∷ ds)
+
+abbrev pub Core : List ℕ → ℕ → List ℕ → Type 0
+Core ds zeros core = Digits10 core × (value ds ≡ 10 ^ zeros * value core)
+    × ((core ≡ []) ⊎ (0 < head core)) × Top core
+
+abbrev pub SameReference : List ℕ → List ℕ → Type 0
+SameReference a b = (id : ℕ) × Instance a id × Instance b id
+
+-- ASCII case is ignored in enumerations, binaries and type names only.
+abbrev pub Folded : List ℕ → List ℕ → Type 0
+Folded a b = (length a ≡ length b)
+    × ((i x y : ℕ) → HasAt a i x → HasAt b i y → upper x ≡ upper y)
+
+abbrev pub Folding : List ℕ → Type 0
+Folding bs = (head bs ≡ 46) ⊎ (head bs ≡ 34)
+
+-- The length of the type name before a parameter list, or 0 for a plain list.
+abbrev pub Stem : List ℕ → ℕ → Type 0
+Stem bs h = ((head bs ≡ 40) × (h ≡ 0)) ⊎ ((¬ (head bs ≡ 40)) × Word bs h × (h ≤ length bs))
+
+abbrev pub Pairs : (List ℕ → List ℕ → Type 0) → List ℕ → List ℕ → Spans → Spans → Type 0
+Pairs R l r xs ys = (length xs ≡ length ys)
+    × ((i : ℕ) (x y : ℕ × ℕ) → HasAt xs i x → HasAt ys i y →
+        Inside l x × Inside r y × R (region l x.0 x.1) (region r y.0 y.1))
+
+abbrev pub SameGroup : (List ℕ → List ℕ → Type 0) → List ℕ → List ℕ → Type 0
+SameGroup R a b = (h k : ℕ) × (xs ys : Spans) × Stem a h × Stem b k
+    × Folded (take h a) (take k b) × Fields (drop h a) xs × Fields (drop k b) ys
+    × Pairs R (drop h a) (drop k b) xs ys
+
+-- Strings and mismatched kinds are equal only if they are byte-identical.
+unfoldable pub Same : List ℕ → List ℕ → ℕ → Type 0
+Same a b zero = a ≡ b
+Same a b (suc n) = (a ≡ b) ⊎ (Folding a × Folded a b) ⊎ SameNumber a b ⊎ SameReference a b
+    ⊎ SameGroup (λ x y. Same x y n) a b
+
+abbrev pub Differs : List ℕ → (ℕ × ℕ) → (ℕ × ℕ) → Type 0
+Differs bs s t = ¬ Same (region bs s.0 s.1) (region bs t.0 t.1) 128
+
+abbrev pub Apart : List ℕ → Spans → Type 0
+Apart bs [] = ⊤
+Apart bs (t ∷ ts) = Every (λ s. Differs bs s t) ts × Apart bs ts
+
+-- Instance references are separated from the other tokens, in order.
+abbrev pub Parted : List ℕ → Spans → List ℕ → Spans → Type 0
+Parted bs [] ids rest = (ids ≡ []) × (rest ≡ [])
+Parted bs (s ∷ ss) ids rest =
+    ((id : ℕ) × (more : List ℕ) × Instance (region bs s.0 s.1) id × (ids ≡ id ∷ more) × Parted bs ss more rest)
+    ⊎ ((more : Spans) × ((id : ℕ) → ¬ Instance (region bs s.0 s.1) id) × (rest ≡ s ∷ more) × Parted bs ss ids more)
+
+abbrev pub Distinct : List ℕ → Spans → Type 0
+Distinct bs spans = (ids : List ℕ) × (rest : Spans) × Parted bs spans ids rest × Nodup ids × Apart bs rest
+
+-- ---- Acceptance
+
+abbrev pub Element : List ℕ → (List ℕ → Type 0) → (ℕ × ℕ) → Type 0
+Element bs P s = (s.0 < s.1) × (s.1 ≤ length bs) × P (region bs s.0 s.1)
+
+abbrev pub Members : List ℕ → (List ℕ → Type 0) → (ℕ × ℕ × Bool) → Spans → Type 0
+Members bs P limits spans = (limits.0 ≤ length spans) × (length spans ≤ limits.1)
+    × Every (Element bs P) spans × (limits.2 ≡ true → Distinct bs spans)
+
+abbrev pub Group : List ℕ → (List ℕ → ℕ → Type 0) → Domain → Type 0
+Group bs P d = (head bs ≡ 40) × ((kid : ℕ) × (spans : Spans) × (d.1 ≡ [ kid ]) × Fields bs spans
+    × Members bs (λ b. P b kid) d.3 spans)
+
+abbrev pub Selection : List ℕ → List Target → List ℕ → (List ℕ → ℕ → Type 0) → Domain → Type 0
+Selection bs index parents P d = Reference bs index parents d.1
+    ⊎ ((child a b : ℕ) × Wrapped bs d.2 child a b × Element bs (λ r. P r child) (a, b))
+
+abbrev pub Shape : List ℕ → List Target → List ℕ → (List ℕ → ℕ → Type 0) → Domain → Type 0
+Shape bs index parents P d = (d.0 ≡ 0) ⊎ ((d.0 ≡ 1) × Reference bs index parents d.1)
+    ⊎ ((d.0 ≡ 2) × Group bs P d) ⊎ ((d.0 ≡ 3) × Selection bs index parents P d) ⊎ (Scalar bs d.0 d.2 × Every (Bounded bs) d.1)
+
+-- The value `bs` conforms to domain `id`, with at most `fuel` domains nested.
+unfoldable pub Accepts : List ℕ → List Target → List ℕ → List Domain → ℕ → ℕ → Type 0
+Accepts bs index parents program id zero = ⊥
+Accepts bs index parents program id (suc n) = (d : Domain) × DomainAt program id d
+    × Shape bs index parents (λ b child. Accepts b index parents program child n) d
+
+abbrev pub RefChild : List Domain → List ℕ → Domain → Type 0
+RefChild program children child = (kid : ℕ) × (children ≡ [ kid ])
+    × DomainAt program kid child × (child.0 ≡ 1)
+
+-- ---- Schema tables
+
+abbrev pub Capital : List ℕ → Type 0
+Capital = Every (λ b. (b < 97) ⊎ (122 < b))
+
+abbrev pub Policies : List ℕ → Type 0
+Policies = Every (λ b. (48 ≤ b) × (b ≤ 56))
+
+-- Class 0 is the end of every parent chain. Classes are numbered from 1.
+abbrev pub Rooted : List ℕ → ℕ → Type 0
+Rooted parents classes = (length parents ≡ classes + 1) × (classes < 4294967295) × HasAt parents 0 0
+    × ((c : ℕ) → 0 < c → c ≤ classes → Reach parents c 0 128)
+
+abbrev pub Classes : ℕ → List ℕ → Type 0
+Classes size = Every (λ c. (0 < c) × (c < size))
+
+-- Only INTEGER, REAL and NUMBER have an order to bound.
+abbrev pub Numeric : ℕ → Type 0
+Numeric k = (k ≡ 8) ⊎ (k ≡ 9) ⊎ (k ≡ 11)
+
+-- Children precede the domains that use them, which rules out cycles.
+abbrev pub WellDomain : ℕ → ℕ → Domain → Type 0
+WellDomain size i d =
+    ((d.0 ≡ 1) × Classes size d.1)
+    ⊎ ((d.0 ≡ 2) × ((kid : ℕ) × (d.1 ≡ [ kid ]) × (kid < i)) × (d.3.0 ≤ d.3.1))
+    ⊎ ((d.0 ≡ 3) × Classes size d.1 × Every (λ n. Capital n.0 × (n.1 < i)) d.2)
+    ⊎ ((d.0 ≡ 4) × (length d.1 ≡ 0) × Every (λ n. Capital n.0) d.2)
+    ⊎ (((d.0 ≡ 0) ⊎ (5 ≤ d.0)) × (d.0 ≤ 11) × ((length d.1 ≡ 0) ⊎ Numeric d.0))
+
+abbrev pub WellRow : ℕ → Entry → List ℕ → Type 0
+WellRow size e slots = Capital e.0 × Policies e.1 × (length e.1 ≡ length slots) × Every (λ d. d < size) slots
+
+abbrev pub Tables : Table → List ℕ → List Domain → List (List ℕ) → Type 0
+Tables table parents program layout = Rooted parents (length table)
+    × ((i : ℕ) (d : Domain) → DomainAt program i d → WellDomain (length parents) i d)
+    × (length layout ≡ length table)
+    × ((i : ℕ) (e : Entry) (slots : List ℕ) → HasAt table i e → HasAt layout i slots → WellRow (length program) e slots)
+
+-- A field passes exactly if its class declares the slot, and the token is a
+-- marker or conforms to the slot's domain. The ledger judges markers.
+abbrev pub Passes : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → ℕ → ℕ → Cell → Type 0
+Passes bs index parents program layout class i c = (c.0 < c.1) × (c.1 ≤ length bs)
+    × ((id : ℕ) × Slot layout class i id
+        × (Marker (region bs c.0 c.1) ⊎ Accepts (region bs c.0 c.1) index parents program id 128))
+
+abbrev pub CellReport : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → ℕ → ℕ → Cell → CellResult → Type 0
+CellReport bs index parents program layout class i c out =
+    (out.0 ≡ c.0) × (out.1 ≡ c.1) × (out.2 ≡ c.3)
+    × (out.3 ≡ true → Passes bs index parents program layout class i c)
+    × (Passes bs index parents program layout class i c → out.3 ≡ true)
+
+abbrev pub ReportCells : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → ℕ → ℕ → List Cell → List CellResult → Type 0
+ReportCells bs index parents program layout class i [] [] = ⊤
+ReportCells bs index parents program layout class i [] (_ ∷ _) = ⊥
+ReportCells bs index parents program layout class i (_ ∷ _) [] = ⊥
+ReportCells bs index parents program layout class i (c ∷ cs) (v ∷ vs) =
+    CellReport bs index parents program layout class i c v × ReportCells bs index parents program layout class (i + 1) cs vs
+
+abbrev pub RowReport : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → Node → Report → Type 0
+RowReport bs index parents program layout node report =
+    (report.0 ≡ node.0) × (report.1 ≡ node.1) × (report.2 ≡ node.4)
+    × ReportCells bs index parents program layout node.1 0 node.3 report.3
+
+abbrev pub ReportRows : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → List Node → List Report → Type 0
+ReportRows bs index parents program layout [] [] = ⊤
+ReportRows bs index parents program layout [] (_ ∷ _) = ⊥
+ReportRows bs index parents program layout (_ ∷ _) [] = ⊥
+ReportRows bs index parents program layout (row ∷ rows) (r ∷ rs) =
+    RowReport bs index parents program layout row r × ReportRows bs index parents program layout rows rs
+
+abbrev pub Checked : List ℕ → Table → List ℕ → List Domain → List (List ℕ) → List Report → Type 0
+Checked bs table parents program layout out = Tables table parents program layout × (rows : List Row) × (nodes : List Node) × (index : List Target)
+    × Model bs table rows nodes × Index nodes index × ReportRows bs index parents program layout nodes out
+
+abbrev pub CellCursor : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → ℕ → List Cell → List CellResult → List Cell → Type 0
+CellCursor bs index parents program layout class original acc rest =
+    (tail : List CellResult) → ReportCells bs index parents program layout class (length acc) rest tail
+       → ReportCells bs index parents program layout class 0 original (acc ++ tail)
+
+abbrev pub ReportCursor : List ℕ → List Target → List ℕ → List Domain → List (List ℕ) → List Node → List Report → List Node → Type 0
+ReportCursor bs index parents program layout nodes acc rest =
+    (tail : List Report) → ReportRows bs index parents program layout rest tail
+       → ReportRows bs index parents program layout nodes (acc ++ tail)
+
+-- ---- Loop states
+
+abbrev pub Rest : {A : Type 0} → (A → Type 0) → List A → List A → Type 0
+Rest P rest all = (Every P rest → Every P all) × (Every P all → Every P rest)
+
+abbrev pub Sorting : List ℕ → Spans → List ℕ → Spans → Spans → Type 0
+Sorting bs spans ids others pending =
+    ((more : List ℕ) (tail : Spans) → Parted bs pending more tail →
+        Parted bs spans (ids ++ more) (others ++ tail))
+    × ((all : List ℕ) (rest : Spans) → Parted bs spans all rest →
+        (more : List ℕ) × (tail : Spans) × (all ≡ ids ++ more) × (rest ≡ others ++ tail)
+        × Parted bs pending more tail)

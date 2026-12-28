@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.conformance.crate.needs as needs
+from RattleGenerated.Prelude use ◌+◌
+from Rattle.conformance.specs use Path
+from Rattle.conformance.specs.Path use here, follow
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub reaches-returns-then-a-b-clause-sound {𝓁} : needs.reaches-returns-then-a-b-clause-sound-goal {𝓁}
+reaches-returns-then-a-b-clause-sound p _ =
+    let same : Path p.args.parents.now p.args.a p.args.a 0 = here p.args.a in
+    (0, omega, grind same)
+
+pub reaches-returns-clause-sound {𝓁} : needs.reaches-returns-clause-sound-goal {𝓁}
+reaches-returns-clause-sound p ok =
+    let step = p.reaches.ensures.sound ok in
+    (step.0 + 1, omega, follow p.args.a p.element-parents.value p.args.b step.0
+        (grind) (grind) p.element-parents.is step.2)

@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.refs.specs use Path
+from Rattle.refs.crate.given use walk-given
+
+abbrev pub walk {𝓁} : walk-given {𝓁, _}
+walk = record {
+    loop-i = λ p. (p.i ≤ length p.bytes.now) × Path p.bytes.now p.i p.ids;
+    loop-i-measure = λ p. length p.bytes - p.i;
+}

@@ -1,0 +1,76 @@
+//! Slice one positional argument group without decoding or copying its fields.
+#![total]
+#![targets("x86_64-linux")]
+
+fn opening(bytes: &[u8]) -> Option<usize>
+    ensures { (i : ℕ) → result ≡ Some i → i ≤ length bytes.now }
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.Opening bytes.now i }
+    ensures complete { (i : ℕ) → specs.Opening bytes.now i → result ≡ Some i }
+{
+    let k = scanner::trivia(bytes, 0);
+    if k == bytes.len() || bytes[k] != b'(' {
+        return None;
+    }
+    Some(scanner::trivia(bytes, k + 1))
+}
+
+fn closing(bytes: &[u8], i: usize) -> bool
+    requires { i ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.Closing bytes.now i }
+    ensures complete { specs.Closing bytes.now i → result ≡ true }
+{
+    if i == bytes.len() || bytes[i] != b')' {
+        return false;
+    }
+    scanner::trivia(bytes, i + 1) == bytes.len()
+}
+
+fn field(bytes: &[u8], i: usize) -> Option<(usize, usize)>
+    requires { i ≤ length bytes.now }
+    ensures {
+        (end sep : ℕ) → result ≡ Some (end, sep) →
+            (i < end) × (end ≤ sep) × (sep ≤ length bytes.now)
+    }
+    ensures sound { (end sep : ℕ) → result ≡ Some (end, sep) → specs.Entry bytes.now i end sep }
+    ensures complete { (end sep : ℕ) → specs.Entry bytes.now i end sep → result ≡ Some (end, sep) }
+{
+    let end = values::value(bytes, i, 127)?;
+    let sep = scanner::trivia(bytes, end);
+    Some((end, sep))
+}
+
+fn items(bytes: &[u8], start: usize) -> Option<Vec<(usize, usize)>>
+    requires { start ≤ length bytes.now }
+    ensures sound { (out : specs.Spans) → result ≡ Some out → specs.Rest bytes.now out start [] }
+    ensures complete { (out : specs.Spans) → specs.Rest bytes.now out start [] → result ≡ Some out }
+{
+    let mut spans = Vec::new();
+    let mut pos = start;
+    'scan: loop {
+        let (end, sep) = field(bytes, pos)?;
+        spans.push((pos, end));
+        if sep < bytes.len() && bytes[sep] == b',' {
+            pos = scanner::trivia(bytes, sep + 1);
+            continue;
+        }
+        if !closing(bytes, sep) {
+            return None;
+        }
+        return Some(spans);
+    }
+}
+
+/// Supply all bytes between the keyword and semicolon. Spans are relative
+/// to this slice, in source order. Nested lists each occupy a single field.
+pub fn split(bytes: &[u8]) -> Option<Vec<(usize, usize)>>
+    ensures sound { (spans : specs.Spans) → result ≡ Some spans → specs.Fields bytes.now spans }
+    ensures complete { (spans : specs.Spans) → specs.Fields bytes.now spans → result ≡ Some spans }
+    ensures accepts { specs.Arguments bytes.now (length bytes.now) → (xs : specs.Spans) × result ≡ Some xs }
+{
+    let i = opening(bytes)?;
+    if closing(bytes, i) {
+        return Some(Vec::new());
+    }
+    let spans = items(bytes, i)?;
+    Some(spans)
+}

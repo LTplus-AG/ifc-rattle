@@ -1,0 +1,100 @@
+//! Exact fixed-point STEP decimal tokens. No rounding or floating point.
+#![targets("x86_64-linux")]
+#![total]
+
+fn sign(bytes: &[u8]) -> (usize, bool)
+    ensures { specs.Sign bytes.now result.0 result.1 }
+    ensures bound { result.0 ≤ length bytes.now }
+    ensures complete { (s : ℕ) (neg : Bool) → specs.Sign bytes.now s neg → result ≡ (s, neg) }
+{
+    if bytes.len() > 0 {
+        if bytes[0] == b'-' {
+            return (1, true);
+        }
+        if bytes[0] == b'+' {
+            return (1, false);
+        }
+    }
+    (0, false)
+}
+
+fn run(bytes: &[u8], start: usize) -> Option<(u32, usize)>
+    requires { start ≤ length bytes.now }
+    ensures sound { (n j : ℕ) → result ≡ Some (n, j) → specs.Run bytes.now start j n }
+    ensures complete { (n j : ℕ) → specs.Run bytes.now start j n → n ≤ 4294967295 → result ≡ Some (n, j) }
+{
+    if start == bytes.len() || bytes[start] == b'.' {
+        return Some((0, start));
+    }
+    let (n, j) = scanner::number(bytes, start)?;
+    if j < bytes.len() && bytes[j] != b'.' {
+        return None;
+    }
+    Some((n, j))
+}
+
+fn pad(count: usize, raw: u32) -> Option<u32>
+    ensures sound { (f : ℕ) → result ≡ Some f → specs.Padded count raw f }
+    ensures complete { (f : ℕ) → specs.Padded count raw f → result ≡ Some f }
+{
+    if count == 0 && raw == 0 { return Some(0); }
+    if count == 1 && raw < 10 { return Some(raw * 100000); }
+    if count == 2 && raw < 100 { return Some(raw * 10000); }
+    if count == 3 && raw < 1000 { return Some(raw * 1000); }
+    if count == 4 && raw < 10000 { return Some(raw * 100); }
+    if count == 5 && raw < 100000 { return Some(raw * 10); }
+    if count == 6 && raw < 1000000 { return Some(raw); }
+    None
+}
+
+fn fraction(bytes: &[u8], j: usize) -> Option<u32>
+    requires { j ≤ length bytes.now }
+    ensures sound { (f : ℕ) → result ≡ Some f → specs.Fraction bytes.now j f }
+    ensures complete { (f : ℕ) → specs.Fraction bytes.now j f → result ≡ Some f }
+    ensures bound { (f : ℕ) → result ≡ Some f → f < 1000000 }
+{
+    if j == bytes.len() {
+        return Some(0);
+    }
+    if bytes[j] != b'.' {
+        return None;
+    }
+    let (raw, end) = run(bytes, j + 1)?;
+    if end != bytes.len() {
+        return None;
+    }
+    pad(end - (j + 1), raw)
+}
+
+fn magnitude(bytes: &[u8], start: usize) -> Option<u32>
+    requires { start ≤ length bytes.now }
+    ensures sound { (m : ℕ) → result ≡ Some m → specs.Magnitude bytes.now start m }
+    ensures complete { (m : ℕ) → specs.Magnitude bytes.now start m → result ≡ Some m }
+    ensures bound { (m : ℕ) → result ≡ Some m → m ≤ 1000000000 }
+{
+    let (whole, j) = run(bytes, start)?;
+    if whole > 1000 || (j == start && bytes.len() - j <= 1) {
+        return None;
+    }
+    let f = fraction(bytes, j)?;
+    let m = whole * 1000000 + f;
+    if m > 1000000000 {
+        return None;
+    }
+    Some(m)
+}
+
+/// Parse one complete signed or unsigned decimal in [-1000, 1000].
+/// Return millionths plus 1,000,000,000. Exponents and extra places fail.
+pub fn parse(bytes: &[u8]) -> Option<u32>
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Fixed bytes.now v }
+    ensures complete { (v : ℕ) → specs.Fixed bytes.now v → result ≡ Some v }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2000000000 }
+{
+    let (start, negative) = sign(bytes);
+    let m = magnitude(bytes, start)?;
+    if negative {
+        return Some(1000000000 - m);
+    }
+    Some(1000000000 + m)
+}

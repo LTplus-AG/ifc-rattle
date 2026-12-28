@@ -1,0 +1,87 @@
+-- Horner reconstruction on digit planes of translation coefficients.
+-- Both chains must have the same linear part at each position.
+from RattleGenerated.Prelude use List, ℤ, ℕ, Some, length, ◌≡◌, ◌*ℤ◌, ◌+ℤ◌, refl
+from native.List use get_elem?
+from Rattle.chain.specs use Matrix, Vector, Triple, carry, dot, apply, Action
+from Rattle.chain.specs.Action use start, move
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use
+    *ℤ_assoc, *ℤ_comm, +ℤ_assoc, +ℤ_comm, +ℤ-*ℤ, *ℤ-+ℤ
+from std.Path use ap, sym, ◌∙◌
+
+abbrev pub join : ℤ → ℤ → ℤ → ℤ
+join k a b = a +ℤ k *ℤ b
+
+abbrev pub blend : ℤ → Triple → Triple → Triple
+blend k a b = (join k a.0 b.0, join k a.1 b.1, join k a.2 b.2)
+
+abbrev pub basis : Vector → Triple
+basis r = (r.0, r.1, r.2)
+
+abbrev pub layer : ℤ → Vector → Vector → Vector
+layer k a b = carry (basis a) (join k a.3 b.3)
+
+abbrev pub merged : ℤ → Matrix → Matrix → Matrix
+merged k a b = (layer k a.0 b.0, layer k a.1 b.1, layer k a.2 b.2)
+
+abbrev pub Matching : Matrix → Matrix → Type 0
+Matching a b =
+    (basis a.0 ≡ basis b.0) × (basis a.1 ≡ basis b.1) × (basis a.2 ≡ basis b.2)
+
+abbrev pub Planes : ℤ → List Matrix → List Matrix → List Matrix → Type 0
+Planes k xs ys zs = (i : ℕ) (a b : Matrix) → get_elem? xs i ≡ Some a → get_elem? ys i ≡ Some b
+    → Matching a b × (get_elem? zs i ≡ Some (merged k a b))
+
+shuffle : (a b c d : ℤ) → (a +ℤ b) +ℤ (c +ℤ d) ≡ (a +ℤ c) +ℤ (b +ℤ d)
+shuffle a b c d =
+    +ℤ_assoc a b (c +ℤ d)
+    ∙ ap (a +ℤ◌) (sym (+ℤ_assoc b c d) ∙ ap (◌+ℤ d) (+ℤ_comm b c) ∙ +ℤ_assoc c b d)
+    ∙ sym (+ℤ_assoc a c (b +ℤ d))
+
+-- Multiplying a blended coordinate by a common basis coefficient.
+linear : (k r s a b : ℤ) → r ≡ s → r *ℤ join k a b ≡ join k (r *ℤ a) (s *ℤ b)
+linear k r s a b same =
+    *ℤ-+ℤ r a (k *ℤ b)
+    ∙ ap ((r *ℤ a) +ℤ◌)
+        (sym (*ℤ_assoc r k b) ∙ ap (◌*ℤ b) (*ℤ_comm r k) ∙ *ℤ_assoc k r b
+         ∙ ap (λ x. k *ℤ (x *ℤ b)) same)
+
+combine : (k a b c d : ℤ) → {x y : ℤ} → x ≡ join k a b → y ≡ join k c d
+    → x +ℤ y ≡ join k (a +ℤ c) (b +ℤ d)
+combine k a b c d u v =
+    (λ i. u i +ℤ v i) ∙ shuffle a (k *ℤ b) c (k *ℤ d)
+    ∙ ap ((a +ℤ c) +ℤ◌) (sym (*ℤ-+ℤ k b d))
+
+row : (k w : ℤ) (x y : Triple) (a b : Vector) → basis a ≡ basis b
+    → dot (layer k a b) (carry (blend k x y) w) ≡ join k (dot a (carry x w)) (dot b (carry y w))
+row k w x y a b same =
+    let u = linear k a.0 b.0 x.0 y.0 (λ i. (same i).0) in
+    let v = linear k a.1 b.1 x.1 y.1 (λ i. (same i).1) in
+    let t = linear k a.2 b.2 x.2 y.2 (λ i. (same i).2) in
+    let d : join k a.3 b.3 *ℤ w ≡ join k (a.3 *ℤ w) (b.3 *ℤ w) =
+        +ℤ-*ℤ a.3 (k *ℤ b.3) w ∙ ap ((a.3 *ℤ w) +ℤ◌) (*ℤ_assoc k b.3 w) in
+    let pair = combine k (a.0 *ℤ x.0) (b.0 *ℤ y.0) (a.1 *ℤ x.1) (b.1 *ℤ y.1) u v in
+    let r = a.0 *ℤ x.0 +ℤ a.1 *ℤ x.1 in
+    let s = b.0 *ℤ y.0 +ℤ b.1 *ℤ y.1 in
+    let three = combine k r s (a.2 *ℤ x.2) (b.2 *ℤ y.2) pair t in
+    combine k (r +ℤ a.2 *ℤ x.2) (s +ℤ b.2 *ℤ y.2) (a.3 *ℤ w) (b.3 *ℤ w) three d
+
+step : (k w : ℤ) (x y : Triple) (a b : Matrix) → Matching a b
+    → apply (merged k a b) (carry (blend k x y) w)
+      ≡ blend k (apply a (carry x w)) (apply b (carry y w))
+step k w x y a b same i =
+    (row k w x y a.0 b.0 same.0 i, row k w x y a.1 b.1 same.1 i,
+     row k w x y a.2 b.2 same.2 i)
+
+-- The two actions start at independently chosen coordinates but share w.
+pub reconstruct : {xs ys zs : List Matrix} (k w : ℤ) (p s : Triple)
+    → {i j : ℕ} {q r : Triple} → Planes k xs ys zs
+    → Action xs (carry p w) i q → Action ys (carry s w) j r → i ≡ j
+    → Action zs (carry (blend k p s) w) i (blend k q r)
+reconstruct k w p s planes start start eq = start
+reconstruct k w p s planes start (move j r b prev at) eq = absurd omega
+reconstruct k w p s planes (move i q a prev at) start eq = absurd omega
+reconstruct k w p s planes (move i q a prev at) (move j r b next hit) eq =
+    let pair = planes i a b at (grind) in
+    let old = reconstruct k w p s planes prev next omega in
+    let both = move i (blend k q r) (merged k a b) old pair.1 in
+    rw (sym (step k w q r a b pair.0)) both

@@ -1,0 +1,36 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.roles.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ◌≡◌, ◌<◌, ◌⊎◌, inl, inr
+from Rattle.roles.specs use unique
+from Rattle.roles.specs.Count use start, include, skip
+
+pub count-loop-i-init {𝓁} : needs.count-loop-i-init-goal {𝓁}
+count-loop-i-init p = (omega, omega, start)
+
+pub count-loop-i-preserved {𝓁} : needs.count-loop-i-preserved-goal {𝓁}
+count-loop-i-preserved p =
+    let a = p.loop-i in
+    let step = include a.i a.n a.invariant.2 (p.hit.ensures.sound p.if-hit.is) in
+    (grind, grind, grind step)
+
+pub count-loop-i-preserved-2 {𝓁} : needs.count-loop-i-preserved-2-goal {𝓁}
+count-loop-i-preserved-2 p =
+    let a = p.loop-i in
+    let step = skip a.i a.n a.invariant.2 (p.hit.ensures.absent p.if-hit.is) in
+    (grind, grind, grind step)
+
+pub evaluate-returns-clause-complete {𝓁} : needs.evaluate-returns-clause-complete-goal {𝓁}
+evaluate-returns-clause-complete p v other = unique p.decide.ensures.value other
+
+pub member-loop-i-preserved {𝓁} : needs.member-loop-i-preserved-goal {𝓁}
+member-loop-i-preserved p =
+    let a = p.loop-i in
+    (grind, λ j lt at.
+        let cases : (j < a.i) ⊎ (j ≡ a.i) = omega in
+        elim cases [
+          | inl prev ↦ a.invariant.1 j prev at
+          | inr now ↦ grind
+        ])

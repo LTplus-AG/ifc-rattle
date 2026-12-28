@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "strcli",
+    o3 = True,
+    deps = [
+        "//stepstr",
+        "//wire",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≤◌, ◌-◌
+from Rattle.globalid.specs use Alphabet
+from Rattle.globalid.crate.given use tail-given
+
+abbrev pub tail {𝓁} : tail-given {𝓁, _}
+tail = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ p.end) × Alphabet p.bytes.now p.start p.i;
+  loop-i-measure = λ p. p.end - p.i;
+}

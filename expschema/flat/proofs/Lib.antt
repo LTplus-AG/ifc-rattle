@@ -1,0 +1,61 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.expflat.crate.needs as needs
+from RattleGenerated.Prelude use ◌<◌, ◌+◌, ◌-◌, ◌≡◌, ◌⊎◌, inl, inr, Some
+from native.List use get_elem?
+from Rattle.expflat.specs use member, elem_lt, adj_to_ordered, lt_to_name_lt, name_lt_to_lt, compiled_sorted, compiled_unique, compiled_policies
+from Rattle.expflat.specs.Forest use root, grow
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub well_founded-loop-i-init {𝓁} : needs.well_founded-loop-i-init-goal {𝓁}
+well_founded-loop-i-init p = (grind, root (grind), grind)
+
+pub well_founded-loop-i-preserved {𝓁} : needs.well_founded-loop-i-preserved-goal {𝓁}
+well_founded-loop-i-preserved p = (grind, grind (default_tactic, grow _ p.loop-i.invariant.1 (grind default_tactic)), grind)
+
+pub well_founded-returns-then-not-accepts-clause-complete {𝓁} : needs.well_founded-returns-then-not-accepts-clause-complete-goal {𝓁}
+well_founded-returns-then-not-accepts-clause-complete p ok =
+    let hit = member ok.3 p.loop-i.i (grind) (grind) in
+    grind (default_tactic, p.accepts.ensures.complete (grind (default_tactic, hit)))
+
+pub ordered-returns-then-len-le1-clause-sound {𝓁} : needs.ordered-returns-then-len-le1-clause-sound-goal {𝓁}
+ordered-returns-then-len-le1-clause-sound p _ i j a b lt at_a at_b =
+    let bound = elem_lt p.args.es.now j at_b in
+    absurd omega
+
+pub ordered-loop-i-init {𝓁} : needs.ordered-loop-i-init-goal {𝓁}
+ordered-loop-i-init p = (grind, grind, λ k a b lt _ _. absurd omega)
+
+pub ordered-loop-i-preserved {𝓁} : needs.ordered-loop-i-preserved-goal {𝓁}
+ordered-loop-i-preserved p =
+    (grind, grind, λ k a b lt at_a at_b.
+        let cases : (k + 1 < p.loop-i.i) ⊎ (k + 1 ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl before ↦ p.loop-i.invariant.2 k a b before at_a at_b
+          | inr edge ↦ lt_to_name_lt a.0 b.0 (grind (edge, at_a, at_b))
+        ])
+
+pub ordered-returns-then-not-clause-complete {𝓁} : needs.ordered-returns-then-not-clause-complete-goal {𝓁}
+ordered-returns-then-not-clause-complete p ok =
+    let lt = ok (p.loop-i.i - 1) p.loop-i.i p.element-es.value p.element-es-2.value omega p.element-es.is p.element-es-2.is in
+    absurd (grind (name_lt_to_lt p.element-es.value.0 p.element-es-2.value.0 lt))
+
+pub ordered-returns-clause-sound {𝓁} : needs.ordered-returns-clause-sound-goal {𝓁}
+ordered-returns-clause-sound p _ = adj_to_ordered (grind p.loop-i.invariant.2)
+
+pub compile-returns-clause-sorted {𝓁} : needs.compile-returns-clause-sorted-goal {𝓁}
+compile-returns-clause-sorted p t ps eq =
+    compiled_sorted {db = p.args.db.now} {ps = ps}
+        (grind (default_tactic, p.ordered.ensures.sound (grind), p.well_founded.ensures.sound (grind), eq))
+
+pub compile-returns-clause-unique_names {𝓁} : needs.compile-returns-clause-unique_names-goal {𝓁}
+compile-returns-clause-unique_names p t ps eq =
+    compiled_unique {db = p.args.db.now} {ps = ps}
+        (grind (default_tactic, p.ordered.ensures.sound (grind), p.well_founded.ensures.sound (grind), eq))
+
+pub compile-returns-clause-policies {𝓁} : needs.compile-returns-clause-policies-goal {𝓁}
+compile-returns-clause-policies p t ps eq =
+    compiled_policies {db = p.args.db.now} {ps = ps}
+        (grind (default_tactic, p.ordered.ensures.sound (grind), p.well_founded.ensures.sound (grind), eq))

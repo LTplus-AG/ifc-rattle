@@ -1,0 +1,984 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.reftypes.crate.needs as needs
+from Rattle.reftypes.specs use Target, Class, ReportRows, RefMembers, RefAt
+from Rattle.scanner.specs.Numbers use no_number_clash, digits_unique, key_unique, key_first, class_clash
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌++◌, ⊤, Ok, Err, Some, true, false, length, ◌≤◌, ◌<◌, ◌≡◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Traits.Cmp use nat_cmp, Equal
+from Rattle.core.specs.Sequences.Search use Finds
+from Rattle.core.specs.Lemmas.Traits.Calls use each_call
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+from std.Path use refl
+from Prim.Native.Nat use suc
+
+
+pub mod Decimals
+pub mod Equality
+pub mod Acceptance
+pub mod Bounds
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_elements, drop_next, with_last, at_bound, at_take, at_drop, has_some
+from native.List use get_elem?-eq-none, take_of_length-le, take-take, drop-take, length-drop, length-take, get_elem?
+from Rattle.reftypes.crate.proofs.Decimals use place_high, digits_snoc, digits_drop, digits_take, top_snoc, reads_unique,
+    core_sound, core_complete, core_mixed, core_nil, low_step, high_step, trim
+from Rattle.reftypes.specs use region, value, Digits10, Core, Top, head
+from native.Nat use pow-suc
+from Rattle.reftypes.crate.proofs.Equality use same_exact, same_none, same_step, group_only, group_at, instance_unique,
+    parted_unique, parted_other, sorting_rest, apart_snoc, apart_middle, every_snoc
+from Rattle.conformance.specs use Hit
+from Rattle.reftypes.crate.proofs.Acceptance use accept_close, accept_fuel, accept_shape, shape_reference, shape_group,
+    shape_selection, shape_scalar, scalar_kind, wrapped_head, every_map, refs_group, group_refs, reference_up, reference_down
+from Rattle.reftypes.specs use Accepts, Shape, Group, Selection, Scalar, Element, Members, Reference, RefGroup, Wrapped, Distinct
+from Rattle.conformance.specs.Path use here
+from Rattle.reftypes.crate.proofs.Bounds use Sized, sized, sized_zero, sized_pos, order_apart, order_left, left_order,
+    order_right, right_order, order_zero, zero_order, pad_step, bounded_holds, region_pos, close_widths
+from Rattle.reftypes.specs use Bounded, Holds, GreaterThan, LessThan, Scaled, up, down, Num, Name, Apart, Parted, Instance, Sorting, Inside
+from Rattle.reftypes.specs use Same, SameGroup, SameNumber, SameReference, Folding, Folded, Fields, Spans, Pairs, Differs, Every
+from RattleGenerated.Prelude use drop, take, ◌*◌, ◌^◌, ◌-◌, ◌%◌, ◌/◌, ◌+◌, None
+from std.Path use ap, sym, subst, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub targets-loop-node-preserved {𝓁} : needs.targets-loop-node-preserved-goal {𝓁}
+targets-loop-node-preserved p = grind default_tactic
+
+pub targets-returns {𝓁} : needs.targets-returns-goal {𝓁}
+targets-returns p =
+    let sorted = p.sort_unstable_by_key.ensures.sorts (λ (pair : Target). pair.0)
+      (each_call _ (λ _. ⊤) _ (λ _ _ _ _ _ call. grind call) tt) in
+    (grind (sorted, p.deref_mut.ensures.after), grind (default_tactic, p.sort_unstable_by_key.ensures.permutes))
+
+pub instance-returns-in_err-id-clause-complete {𝓁} : needs.instance-returns-in_err-id-clause-complete-goal {𝓁}
+instance-returns-in_err-id-clause-complete p id good =
+    absurd (no_number_clash (p.number-id.ensures.refused p.in_err-id.is) good.3 good.1 good.2 (inl refl))
+
+pub instance-returns-then-end-len-clause-complete {𝓁} : needs.instance-returns-then-end-len-clause-complete-goal {𝓁}
+instance-returns-then-end-len-clause-complete p id good =
+    let n = p.in_ok-id.field-0 in
+    let eq = digits_unique
+      (p.number-id.ensures.value n.0 n.1 p.in_ok-id.is).2 good.3
+      (p.number-id.ensures.maximal n.0 n.1 p.in_ok-id.is) (inl refl) in
+    grind eq
+
+pub instance-returns-clause-complete {𝓁} : needs.instance-returns-clause-complete-goal {𝓁}
+instance-returns-clause-complete p id good =
+    let n = p.in_ok-id.field-0 in
+    let eq = digits_unique
+      (p.number-id.ensures.value n.0 n.1 p.in_ok-id.is).2 good.3
+      (p.number-id.ensures.maximal n.0 n.1 p.in_ok-id.is) (inl refl) in
+    grind eq.1
+
+pub target-prove {𝓁} : needs.target-prove-goal {𝓁}
+target-prove p =
+    p.binary_search_by_key-found.ensures.finds (λ (t : Target). t.0)
+      (each_call _ (λ _. ⊤) _ (λ _ _ _ _ _ call. grind call) tt) p.requires
+
+class_unique : {idx : List Target} {id c d : ℕ} → Class idx id c → Class idx id d → c ≡ d
+class_unique {id = id} {c = c} {d = d} a b =
+    let cases : (a.0 < b.0) ⊎ ((a.0 ≡ b.0) ⊎ (b.0 < a.0)) = omega in
+    elim cases [
+      | inl lt ↦ grind (a.2 b.0 (id, d) (omega lt) b.1)
+      | inr rest ↦ elim rest [
+          | inl eq ↦ grind (eq, a.1, b.1)
+          | inr lt ↦ grind (b.2 a.0 (id, c) (omega lt) a.1)
+        ]
+    ]
+
+
+pub wrapped-returns-in_err-end-clause-complete {𝓁} : needs.wrapped-returns-in_err-end-clause-complete-goal {𝓁}
+wrapped-returns-in_err-end-clause-complete p id a b good =
+    let first = key_first good.3.0 in
+    absurd (class_clash (p.keyword-end.ensures.refused p.in_err-end.is) first.1 first.2)
+
+pub wrapped-prove {𝓁} : needs.wrapped-prove-goal {𝓁}
+wrapped-prove p h good =
+    let end = p.in_ok-end.field-0 in
+    key_unique (p.keyword-end.ensures.sound end p.in_ok-end.is) good.0
+        (p.keyword-end.ensures.maximal end p.in_ok-end.is) good.1
+
+pub wrapped-returns-in_err-args-clause-complete {𝓁} : needs.wrapped-returns-in_err-args-clause-complete-goal {𝓁}
+wrapped-returns-in_err-args-clause-complete p id a b good =
+    let end = p.prove good.0 good.3 in
+    grind (p.split-args.ensures.complete [ (good.1, good.2) ] (grind (end, good.10)))
+
+pub wrapped-returns-then-len-ne1-clause-complete {𝓁} : needs.wrapped-returns-then-len-ne1-clause-complete-goal {𝓁}
+wrapped-returns-then-len-ne1-clause-complete p id a b good =
+    let end = p.prove good.0 good.3 in
+    grind (p.split-args.ensures.complete [ (good.1, good.2) ] (grind (end, good.10)))
+
+pub wrapped-returns-then-b-len-clause-complete {𝓁} : needs.wrapped-returns-then-b-len-clause-complete-goal {𝓁}
+wrapped-returns-then-b-len-clause-complete p id a b good =
+    let end = p.prove good.0 good.3 in
+    let spans = p.split-args.ensures.complete [ (good.1, good.2) ] (grind (end, good.10)) in
+    grind (end, spans, good.5, good.6)
+
+pub wrapped-returns-clause-complete {𝓁} : needs.wrapped-returns-clause-complete-goal {𝓁}
+wrapped-returns-clause-complete p id a b good =
+    let end = p.prove good.0 good.3 in
+    let spans = p.split-args.ensures.complete [ (good.1, good.2) ] (grind (end, good.10)) in
+    let child = p.named-child.ensures.complete id (grind (end, good.9)) in
+    grind (end, spans, child, good.7, good.8)
+
+pub check-returns-clause-sound {𝓁} : needs.check-returns-clause-sound-goal {𝓁}
+check-returns-clause-sound p out eq =
+    let nodes = p.in_ok-rows.field-0.1 in
+    let rows = p.in_ok-rows.field-0.0 in
+    let exact = p.load-rows.ensures.sound rows nodes p.in_ok-rows.is in
+    let report = p.loop-node.invariant [] (grind default_tactic) in
+    (p.valid.ensures.sound (grind), rows, nodes, p.targets-index.result, exact, grind, grind (default_tactic, report))
+
+pub check-returns-clause-model {𝓁} : needs.check-returns-clause-model-goal {𝓁}
+check-returns-clause-model p tables rows nodes model =
+    let exact = p.load-rows.ensures.complete rows nodes model in
+    let report = p.loop-node.invariant [] (grind default_tactic) in
+    (p.loop-node.report, p.targets-index.result, refl, grind exact, grind (default_tactic, exact, report))
+
+pub reference_id-returns-in_err-class-clause-complete {𝓁} : needs.reference_id-returns-in_err-class-clause-complete-goal {𝓁}
+reference_id-returns-in_err-class-clause-complete p id good =
+    let exact = p.instance-id.ensures.complete id good.1 in
+    grind (p.target-class.ensures.complete good.0 (grind exact))
+
+pub reference-returns-clause-complete {𝓁} : needs.reference-returns-clause-complete-goal {𝓁}
+reference-returns-clause-complete p good =
+    grind (p.reference_id.ensures.complete good.0 good.1)
+
+uncons-ref : {bs parents choices : List ℕ} {idx : List Target} {span : ℕ × ℕ}
+    {spans : List (ℕ × ℕ)} {ids : List ℕ} →
+    RefMembers bs idx parents choices (span ∷ spans) ids →
+    (id : ℕ) × (rest : List ℕ) × (ids ≡ id ∷ rest)
+    × RefAt bs idx parents choices span id × RefMembers bs idx parents choices spans rest
+uncons-ref {ids = []} bad = absurd bad
+uncons-ref {ids = id ∷ rest} both = (id, rest, refl, both.0, both.1)
+
+pub ref_members-returns-in_err-ref_at-clause-complete {𝓁} : needs.ref_members-returns-in_err-ref_at-clause-complete-goal {𝓁}
+ref_members-returns-in_err-ref_at-clause-complete p ids good =
+    let rest = p.loop-span.invariant.1 ids good in
+    let step = uncons-ref {span = p.in-Some.field-0.now} {spans = p.borrow-next.new} {ids = rest.0}
+      (grind (default_tactic, rest.2)) in
+    grind (p.ref_at.ensures.complete step.0 step.3)
+
+pub ref_members-loop-span-preserved {𝓁} : needs.ref_members-loop-span-preserved-goal {𝓁}
+ref_members-loop-span-preserved p =
+    let id = p.in_ok-ref_at.field-0 in
+    let good = p.ref_at.ensures.sound id p.in_ok-ref_at.is in
+    (λ tail rest.
+        let all = p.loop-span.invariant.0 (id ∷ tail) (grind (default_tactic, good, rest)) in
+        grind (default_tactic, all),
+     λ all whole.
+        let rest = p.loop-span.invariant.1 all whole in
+        let step = uncons-ref {span = p.in-Some.field-0.now} {spans = p.borrow-next.new} {ids = rest.0}
+          (grind (default_tactic, rest.2)) in
+        let eq = p.ref_at.ensures.complete step.0 step.3 in
+        (step.1, grind (default_tactic, rest.1, step.2, eq), step.4))
+
+pub ref_members-returns-clause-sound {𝓁} : needs.ref_members-returns-clause-sound-goal {𝓁}
+ref_members-returns-clause-sound p ids eq =
+    let done = p.loop-span.invariant.0 [] (grind default_tactic) in
+    grind (default_tactic, done)
+
+pub ref_group-returns-else-split-clause-complete {𝓁} : needs.ref_group-returns-else-split-clause-complete-goal {𝓁}
+ref_group-returns-else-split-clause-complete p good =
+    grind (p.split-spans.ensures.complete good.1.0 good.1.1)
+
+pub ref_group-returns-clause-complete {𝓁} : needs.ref_group-returns-clause-complete-goal {𝓁}
+ref_group-returns-clause-complete p good =
+    let spans = p.split-spans.ensures.complete good.1.0 good.1.1 in
+    p.ref_list.ensures.complete (grind (spans, good.1.2))
+
+pub ref_child-returns-then-id-len-clause-complete {𝓁} : needs.ref_child-returns-then-id-len-clause-complete-goal {𝓁}
+ref_child-returns-then-id-len-clause-complete p d _ good =
+    absurd (grind (good.1, at_bound p.args.domains.now good.0 good.2))
+
+
+pub exact-returns-clause-sound {𝓁} : needs.exact-returns-clause-sound-goal {𝓁}
+exact-returns-clause-sound p _ =
+    let w = p.loop-i in
+    same_elements p.args.bytes.now p.args.prior.now (λ j.
+      let cases : (j < w.i) ⊎ (w.i ≤ j) = omega in
+      elim cases [
+        | inl lt ↦ w.invariant.2 j lt
+        | inr ge ↦ grind only (get_elem?-eq-none p.args.bytes.now {n = j} (grind), get_elem?-eq-none p.args.prior.now {n = j} (grind))
+      ])
+
+pub folded-returns-clause-sound {𝓁} : needs.folded-returns-clause-sound-goal {𝓁}
+folded-returns-clause-sound p _ =
+    let w = p.loop-i in
+    (w.invariant.1, λ j x y left right.
+      let bound = at_bound p.args.bytes.now j left in
+      w.invariant.2 j x y (grind) left right)
+
+pub as_digits-loop-n-preserved {𝓁} : needs.as_digits-loop-n-preserved-goal {𝓁}
+as_digits-loop-n-preserved p =
+    let w = p.loop-n in
+    (grind (digits_snoc w.out (w.n % 10) w.invariant.0 (omega)),
+     grind (place_high w.out (w.n % 10) (w.n / 10), w.invariant.1))
+
+pub low-loop-lo-preserved {𝓁} : needs.low-loop-lo-preserved-goal {𝓁}
+low-loop-lo-preserved p =
+    let w = p.loop-lo in
+    let step = low_step p.args.digits.now w.lo p.element-digits.value p.element-digits.is p.if-digits-eq0.is w.invariant.1 in
+    let next : p.lo.result ≡ w.lo + 1 = p.lo.is in
+    (grind, rw next step)
+
+pub low-returns-clause-nonzero {𝓁} : needs.low-returns-clause-nonzero-goal {𝓁}
+low-returns-clause-nonzero p d at =
+    elim p.not-then-lo-len.branch [
+      | inl way ↦ absurd (grind (at_bound p.args.digits.now p.loop-lo.lo at, way.if-lo-len.is))
+      | inr way ↦ grind
+    ]
+
+pub high-loop-hi-init {𝓁} : needs.high-loop-hi-init-goal {𝓁}
+high-loop-hi-init p =
+    let all = take_of_length-le p.args.digits.now {i = p.len-hi.result} (grind) in
+    (grind, grind, ap (λ (xs : List ℕ). value (drop p.args.lo xs)) (sym all))
+
+pub high-loop-hi-preserved {𝓁} : needs.high-loop-hi-preserved-goal {𝓁}
+high-loop-hi-preserved p =
+    let w = p.loop-hi in
+    let h = p.hi.result in
+    let back : w.hi ≡ h + 1 = omega (p.hi.is, p.if-hi-lo.is) in
+    let le : p.args.lo ≤ h = omega (p.hi.is, p.if-hi-lo.is) in
+    let at : get_elem? p.args.digits.now h ≡ Some p.element-digits.value = rw p.hi.is p.element-digits.is in
+    let old = subst (λ n. value (drop p.args.lo p.args.digits.now) ≡ value (region p.args.digits.now p.args.lo n)) back w.invariant.2 in
+    (le, omega (p.hi.is, w.invariant.1),
+     high_step p.args.digits.now p.args.lo h p.element-digits.value _ at p.if-digits-eq0.is le old)
+
+pub core-returns {𝓁} : needs.core-returns-goal {𝓁}
+core-returns p =
+    let ds = p.args.digits.now in
+    let lo = p.low-lo in
+    let hi = p.high-hi in
+    let good = trim ds lo.result hi.result p.requires hi.ensures.value.0 hi.ensures.value.1
+      lo.ensures.value.1 hi.ensures.value.2 lo.ensures.nonzero hi.ensures.nonzero in
+    let same : p.loop-d.out ≡ region ds lo.result hi.result = grind default_tactic in
+    subst (Core ds lo.result) (sym same) good
+
+pub same_value-returns-then-len-eq0-clause-complete {𝓁} : needs.same_value-returns-then-len-eq0-clause-complete-goal {𝓁}
+same_value-returns-then-len-eq0-clause-complete p same =
+    let a = p.core-zeros_a.result in
+    let b = p.core-zeros_b.result in
+    let empty : (length a.1 ≡ 0) ⊎ (length b.1 ≡ 0) = elim p.after-if-len-eq0-2.branch [
+      | inl way ↦ inl (grind)
+      | inr way ↦ inr (grind)
+      ] in
+    grind (core_mixed p.args.a.now p.args.b.now a.0 b.0 a.1 b.1 (grind) (grind) same empty)
+
+pub same_value-returns-then-not-exact-clause-complete {𝓁} : needs.same_value-returns-then-not-exact-clause-complete-goal {𝓁}
+same_value-returns-then-not-exact-clause-complete p same =
+    let a = p.core-zeros_a.result in
+    let b = p.core-zeros_b.result in
+    let good = core_complete p.args.a.now p.args.b.now a.0 b.0 a.1 b.1 (grind) (grind) (grind) (grind) same in
+    elim p.after-if-a-b-2.branch [
+      | inl way ↦ absurd (grind)
+      | inr way ↦ absurd (grind)
+    ]
+
+pub same_value-returns-clause-sound {𝓁} : needs.same_value-returns-clause-sound-goal {𝓁}
+same_value-returns-clause-sound p good =
+    let a = p.core-zeros_a.result in
+    let b = p.core-zeros_b.result in
+    elim p.after-if-le.branch [
+      | inl way ↦ core_sound p.args.a.now p.args.b.now a.0 b.0 a.1 b.1 (grind) (grind) (grind) (grind) (grind)
+      | inr way ↦ absurd (grind)
+    ]
+
+pub same_value-returns-clause-complete {𝓁} : needs.same_value-returns-clause-complete-goal {𝓁}
+same_value-returns-clause-complete p same =
+    let a = p.core-zeros_a.result in
+    let b = p.core-zeros_b.result in
+    let good = core_complete p.args.a.now p.args.b.now a.0 b.0 a.1 b.1 (grind) (grind) (grind) (grind) same in
+    elim p.after-if-le.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ elim way.not-then-le.branch [
+          | inl bad ↦ absurd (grind)
+          | inr bad ↦ absurd (grind)
+        ]
+    ]
+
+pub same_number-returns-clause-complete {𝓁} : needs.same_number-returns-clause-complete-goal {𝓁}
+same_number-returns-clause-complete p good =
+    let n = p.in-Some.field-0 in
+    let m = p.in-Some-parse.field-0 in
+    let one : good.0 ≡ n = reads_unique good.2 (p.parse-n.ensures.sound n.0 n.1 n.2 n.3 n.4 p.in-Some.is) in
+    let two : good.1 ≡ m = reads_unique good.3 (p.parse-m.ensures.sound m.0 m.1 m.2 m.3 m.4 p.in-Some-parse.is) in
+    p.same_value.ensures.complete (grind only (one, two, good.4))
+
+pub same_reference-returns-clause-sound {𝓁} : needs.same_reference-returns-clause-sound-goal {𝓁}
+same_reference-returns-clause-sound p good =
+    let id = p.in-Some.field-0 in
+    let other = p.in-Some-instance.field-0 in
+    let same : other ≡ id = grind in
+    (id, p.instance-id.ensures.sound id p.in-Some.is,
+     p.instance-second.ensures.sound id (grind only (same, p.in-Some-instance.is)))
+
+pub stem-returns-in_err-end-clause-complete {𝓁} : needs.stem-returns-in_err-end-clause-complete-goal {𝓁}
+stem-returns-in_err-end-clause-complete p h (inl plain) = absurd (grind)
+stem-returns-in_err-end-clause-complete p h (inr typed) =
+    let first = key_first typed.1.0 in
+    absurd (class_clash (p.keyword-end.ensures.refused p.in_err-end.is) first.1 first.2)
+
+pub stem-returns-clause-complete {𝓁} : needs.stem-returns-clause-complete-goal {𝓁}
+stem-returns-clause-complete p h (inl plain) = absurd (grind)
+stem-returns-clause-complete p h (inr typed) =
+    let end = p.in_ok-end.field-0 in
+    grind only (key_unique (p.keyword-end.ensures.sound end p.in_ok-end.is) typed.1.0
+        (p.keyword-end.ensures.maximal end p.in_ok-end.is) typed.1.1)
+
+pub equivalent-returns-then-exact-clause-sound {𝓁} : needs.equivalent-returns-then-exact-clause-sound-goal {𝓁}
+equivalent-returns-then-exact-clause-sound p _ = same_exact p.args.fuel (p.exact.ensures.sound p.if-exact.is)
+
+pub equivalent-returns-then-fuel-eq0-clause-complete {𝓁} : needs.equivalent-returns-then-fuel-eq0-clause-complete-goal {𝓁}
+equivalent-returns-then-fuel-eq0-clause-complete p same =
+    absurd (grind only (p.exact.ensures.complete (same_none p.args.fuel p.if-fuel-eq0.is same), p.if-exact.is))
+
+pub equivalent-returns-then-folded-clause-sound {𝓁} : needs.equivalent-returns-then-folded-clause-sound-goal {𝓁}
+equivalent-returns-then-folded-clause-sound p _ =
+    let first : Folding p.args.bytes.now = elim p.after-if-a-eq46-2.branch [ | inl way ↦ inl (grind) | inr way ↦ inr (grind) ] in
+    same_step p.args.fuel p.if-fuel-eq0.is (inl (first, p.folded.ensures.sound p.if-folded.is))
+
+pub equivalent-returns-then-same_reference-clause-sound {𝓁} : needs.equivalent-returns-then-same_reference-clause-sound-goal {𝓁}
+equivalent-returns-then-same_reference-clause-sound p _ =
+    elim p.after-if-same_number-2.branch [
+      | inl way ↦ same_step p.args.fuel p.if-fuel-eq0.is (inr (inl (p.same_number.ensures.sound way.if-same_number.is)))
+      | inr way ↦ same_step p.args.fuel p.if-fuel-eq0.is (inr (inr (inl (way.same_reference.ensures.sound way.if-same_reference.is))))
+    ]
+
+pub equivalent-returns-else-stem-clause-complete {𝓁} : needs.equivalent-returns-else-stem-clause-complete-goal {𝓁}
+equivalent-returns-else-stem-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    absurd (grind only (p.stem-h.ensures.complete group.0 group.4, p.in-None.is))
+
+pub equivalent-returns-else-stem-2-clause-complete {𝓁} : needs.equivalent-returns-else-stem-2-clause-complete-goal {𝓁}
+equivalent-returns-else-stem-2-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    absurd (grind only (p.stem-k.ensures.complete group.1 group.5, p.in-None-stem.is))
+
+pub equivalent-returns-then-not-folded-clause-complete {𝓁} : needs.equivalent-returns-then-not-folded-clause-complete-goal {𝓁}
+equivalent-returns-then-not-folded-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    absurd (grind (parts.0))
+
+pub equivalent-returns-else-split-clause-complete {𝓁} : needs.equivalent-returns-else-split-clause-complete-goal {𝓁}
+equivalent-returns-else-split-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    absurd (grind (p.split-ls.ensures.complete parts.1.0 (grind only (parts.1.2, p.split_at-left.ensures.rest))))
+
+pub equivalent-returns-else-split-2-clause-complete {𝓁} : needs.equivalent-returns-else-split-2-clause-complete-goal {𝓁}
+equivalent-returns-else-split-2-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    absurd (grind (p.split-rs.ensures.complete parts.1.1 (grind only (parts.1.3, p.split_at-right.ensures.rest))))
+
+pub equivalent-returns-then-len-len-clause-complete {𝓁} : needs.equivalent-returns-then-len-len-clause-complete-goal {𝓁}
+equivalent-returns-then-len-len-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    let ls = p.split-ls.ensures.complete parts.1.0 (grind only (parts.1.2, p.split_at-left.ensures.rest)) in
+    let rs = p.split-rs.ensures.complete parts.1.1 (grind only (parts.1.3, p.split_at-right.ensures.rest)) in
+    let left : parts.1.0 ≡ p.in-Some-split.field-0 = grind only (ls, p.in-Some-split.is) in
+    let right : parts.1.1 ≡ p.in-Some-split-2.field-0 = grind only (rs, p.in-Some-split-2.is) in
+    absurd (grind)
+
+pub equivalent-returns-then-t-len-clause-complete {𝓁} : needs.equivalent-returns-then-t-len-clause-complete-goal {𝓁}
+equivalent-returns-then-t-len-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    let ls = p.split-ls.ensures.complete parts.1.0 (grind only (parts.1.2, p.split_at-left.ensures.rest)) in
+    let rs = p.split-rs.ensures.complete parts.1.1 (grind only (parts.1.3, p.split_at-right.ensures.rest)) in
+    let left : parts.1.0 ≡ p.in-Some-split.field-0 = grind only (ls, p.in-Some-split.is) in
+    let right : parts.1.1 ≡ p.in-Some-split-2.field-0 = grind only (rs, p.in-Some-split-2.is) in
+    let x = p.element-value.value in
+    let y = p.element-value-2.value in
+    let pair = parts.1.4.1 p.loop-i.i x y (grind) (grind) in
+    absurd (elim p.after-if-x-y-2.branch [ | inl way ↦ grind | inr way ↦ grind ])
+
+pub equivalent-returns-then-not-equivalent-clause-complete {𝓁} : needs.equivalent-returns-then-not-equivalent-clause-complete-goal {𝓁}
+equivalent-returns-then-not-equivalent-clause-complete p same =
+    let unfold_ : ¬ (Folding p.args.bytes.now × Folded p.args.bytes.now p.args.other.now) = λ both.
+      elim p.not-then-a-eq34.branch [
+        | inl way ↦ elim both.0 [ | inl b ↦ grind | inr b ↦ grind ]
+        | inr way ↦ grind only (way.folded.ensures.complete both.1, way.if-folded.is)
+      ] in
+    let group = group_only p.args.fuel p.if-fuel-eq0.is
+      (λ eq. grind only (p.exact.ensures.complete eq, p.if-exact.is)) unfold_
+      (λ eq. grind only (p.same_number.ensures.complete eq, p.if-same_number.is))
+      (λ eq. grind only (p.same_reference.ensures.complete eq, p.if-same_reference.is)) same in
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let parts = group_at (λ x y. Same x y (p.args.fuel - 1)) h k group
+      (λ n is. grind only (p.stem-h.ensures.complete n is, p.in-Some.is))
+      (λ n is. grind only (p.stem-k.ensures.complete n is, p.in-Some-stem.is)) in
+    let ls = p.split-ls.ensures.complete parts.1.0 (grind only (parts.1.2, p.split_at-left.ensures.rest)) in
+    let rs = p.split-rs.ensures.complete parts.1.1 (grind only (parts.1.3, p.split_at-right.ensures.rest)) in
+    let left : parts.1.0 ≡ p.in-Some-split.field-0 = grind only (ls, p.in-Some-split.is) in
+    let right : parts.1.1 ≡ p.in-Some-split-2.field-0 = grind only (rs, p.in-Some-split-2.is) in
+    let x = p.element-value.value in
+    let y = p.element-value-2.value in
+    let pair = parts.1.4.1 p.loop-i.i x y (grind) (grind) in
+    let one : p.split_at-4.result.1.now ≡ region (drop h p.args.bytes.now) x.0 x.1 = grind in
+    let two : p.split_at-6.result.1.now ≡ region (drop k p.args.other.now) y.0 y.1 = grind in
+    let good = p.equivalent.ensures.complete (grind only (one, two, pair.2)) in
+    absurd (grind only (good, p.if-not-equivalent.is))
+
+pub equivalent-split_at-2-requires {𝓁} : needs.equivalent-split_at-2-requires-goal {𝓁}
+equivalent-split_at-2-requires p =
+    elim (p.stem-k.ensures.sound p.in-Some-stem.field-0 p.in-Some-stem.is) [ | inl plain ↦ omega plain | inr typed ↦ typed.2 ]
+
+pub equivalent-returns-clause-sound {𝓁} : needs.equivalent-returns-clause-sound-goal {𝓁}
+equivalent-returns-clause-sound p _ =
+    let h = p.in-Some.field-0 in
+    let k = p.in-Some-stem.field-0 in
+    let xs = p.in-Some-split.field-0 in
+    let ys = p.in-Some-split-2.field-0 in
+    let ls : p.split_at-left.result.1.now ≡ drop h p.args.bytes.now = p.split_at-left.ensures.rest in
+    let rs : p.split_at-right.result.1.now ≡ drop k p.args.other.now = p.split_at-right.ensures.rest in
+    let fold : Folded (take h p.args.bytes.now) (take k p.args.other.now) =
+      grind only (p.folded-2.ensures.sound p.if-not-folded.is, p.split_at.ensures.front, p.split_at-2.ensures.front) in
+    let fl = subst (λ (b : List ℕ). Fields b xs) ls (p.split-ls.ensures.sound xs p.in-Some-split.is) in
+    let fr = subst (λ (b : List ℕ). Fields b ys) rs (p.split-rs.ensures.sound ys p.in-Some-split-2.is) in
+    let sizes : length xs ≡ length ys = grind in
+    let R = λ (x y : List ℕ). Same x y (p.args.fuel - 1) in
+    let old : Pairs R p.split_at-left.result.1.now p.split_at-right.result.1.now xs ys =
+      (sizes, λ i x y ax ay. p.loop-i.invariant.1 i x y (grind (at_bound xs i ax)) ax ay) in
+    let pairs = subst (λ (r : List ℕ). Pairs R (drop h p.args.bytes.now) r xs ys) rs
+      (subst (λ (l : List ℕ). Pairs R l p.split_at-right.result.1.now xs ys) ls old) in
+    same_step p.args.fuel p.if-fuel-eq0.is (inr (inr (inr (h, k, xs, ys,
+      p.stem-h.ensures.sound h p.in-Some.is, p.stem-k.ensures.sound k p.in-Some-stem.is, fold, fl, fr, pairs))))
+
+pub rooted-returns-then-not-accepts-clause-complete {𝓁} : needs.rooted-returns-then-not-accepts-clause-complete-goal {𝓁}
+rooted-returns-then-not-accepts-clause-complete p good =
+    let c = p.loop-c.c in
+    let reach = good.3 c (grind) (grind) in
+    let own : Hit p.args.parents.now c [ c ] = inl (0, omega, here c) in
+    absurd (grind (p.accepts.ensures.complete
+      (grind, good.2, grind, (grind, grind, tt), reach, own)))
+
+pub well_domains-returns-clause-sound {𝓁} : needs.well_domains-returns-clause-sound-goal {𝓁}
+well_domains-returns-clause-sound p _ i d at =
+    p.loop-i.invariant.1 i d (grind (at_bound p.args.domains.now i at)) at
+
+pub well_rows-returns-clause-sound {𝓁} : needs.well_rows-returns-clause-sound-goal {𝓁}
+well_rows-returns-clause-sound p _ i e slots at there =
+    p.loop-i.invariant.1 i e slots (grind (at_bound p.args.table.now i at)) at there
+
+pub check_cell-returns-then-class-len {𝓁} : needs.check_cell-returns-then-class-len-goal {𝓁}
+check_cell-returns-then-class-len p =
+    (refl, refl, refl, λ bad. absurd (grind only bad),
+     λ good. absurd (grind (at_bound p.args.layout.now p.args.class good.2.1.1)))
+
+pub check_cell-returns-then-i-len {𝓁} : needs.check_cell-returns-then-i-len-goal {𝓁}
+check_cell-returns-then-i-len p =
+    (refl, refl, refl, λ bad. absurd (grind only bad),
+     λ good. let slot = good.2.1 in absurd (grind (at_bound slot.0 p.args.i slot.2, slot.1)))
+
+pub distinct-returns-then-not-fresh-clause-complete {𝓁} : needs.distinct-returns-then-not-fresh-clause-complete-goal {𝓁}
+distinct-returns-then-not-fresh-clause-complete p good =
+    let w = p.loop-span in
+    let bs = p.args.bytes.now in
+    let s = p.in-Some.field-0.now in
+    let none : (id : ℕ) → ¬ Instance (region bs s.0 s.1) id = λ id is. grind (p.instance.ensures.complete id (grind)) in
+    let state : Sorting bs p.args.spans.now w.ids w.rest (s ∷ p.borrow-next.new) = grind in
+    let split = state.1 good.0 good.1 good.2 in
+    let first = parted_other split.4 none in
+    let apart = subst (Apart bs) (split.3 ∙ ap (λ (t : Spans). w.rest ++ t) first.1) good.4 in
+    let far = apart_middle bs w.rest s first.0 apart in
+    absurd (grind (p.fresh.ensures.complete (grind)))
+
+pub distinct-loop-span-preserved-2 {𝓁} : needs.distinct-loop-span-preserved-2-goal {𝓁}
+distinct-loop-span-preserved-2 p =
+    let w = p.loop-span in
+    let bs = p.args.bytes.now in
+    let s = p.in-Some.field-0.now in
+    let none : (id : ℕ) → ¬ Instance (region bs s.0 s.1) id = λ id is. grind (p.instance.ensures.complete id (grind)) in
+    let state : Sorting bs p.args.spans.now w.ids w.rest (s ∷ p.borrow-next.new) = grind in
+    let inside : Every (Inside bs) (s ∷ p.borrow-next.new) = grind in
+    let new : p.borrow-push-2.new ≡ w.rest ++ [ s ] = p.push-2.ensures.value in
+    let far : Every (Differs bs s) w.rest = grind (p.fresh.ensures.sound p.if-not-fresh.is) in
+    (subst (λ (r : Spans). Sorting bs p.args.spans.now w.ids r p.borrow-next.new) (sym new) (sorting_rest state none),
+     inside.1, subst (Every (Inside bs)) (sym new) (every_snoc (Inside bs) w.rest s w.invariant.2 inside.0),
+     subst (Apart bs) (sym new) (apart_snoc bs w.rest s w.invariant.3 far),
+     grind)
+
+pub distinct-returns-clause-sound {𝓁} : needs.distinct-returns-clause-sound-goal {𝓁}
+distinct-returns-clause-sound p good =
+    let w = p.loop-span in
+    let nil : Parted p.args.bytes.now w.span-iterator [] [] = grind in
+    let parted = w.invariant.0.0 [] [] nil in
+    let fine = p.valid.ensures.sound good in
+    (w.ids, w.rest, grind only (parted, append-nil), fine.2 refl, w.invariant.3)
+
+pub accepts-returns-then-id-len-clause-complete {𝓁} : needs.accepts-returns-then-id-len-clause-complete-goal {𝓁}
+accepts-returns-then-id-len-clause-complete p good =
+    let fine = accept_fuel p.args.fuel good in
+    absurd (elim p.after-if-fuel-eq0-2.branch [ | inl way ↦ fine.0 way.if-fuel-eq0.is | inr way ↦ grind ])
+
+pub accepts-returns-in_0-clause-sound {𝓁} : needs.accepts-returns-in_0-clause-sound-goal {𝓁}
+accepts-returns-in_0-clause-sound p _ =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inl p.in_0.is)
+
+pub accepts-returns-in_1-clause-sound {𝓁} : needs.accepts-returns-in_1-clause-sound-goal {𝓁}
+accepts-returns-in_1-clause-sound p yes_ =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let same : p.deref.result.now ≡ d.1 = grind in
+    let ref = subst (λ (c : List ℕ). Reference bs p.args.index.now p.args.parents.now c) same (p.reference.ensures.sound yes_) in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inr (inl (p.in_1.is, ref)))
+
+pub accepts-returns-in_1-clause-complete {𝓁} : needs.accepts-returns-in_1-clause-complete-goal {𝓁}
+accepts-returns-in_1-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let same : p.deref.result.now ≡ d.1 = grind in
+    let ref = shape_reference {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_1.is shape in
+    p.reference.ensures.complete (subst (λ (c : List ℕ). Reference bs p.args.index.now p.args.parents.now c) (sym same) ref)
+
+pub accepts-returns-then-len-ne1-clause-complete {𝓁} : needs.accepts-returns-then-len-ne1-clause-complete-goal {𝓁}
+accepts-returns-then-len-ne1-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let one : length d.1 ≡ 1 = ap length group.1.2 in
+    absurd (elim p.after-if-prefix-ne40-in_2.branch [ | inl way ↦ grind (group.0) | inr way ↦ grind (one) ])
+
+pub accepts-returns-in-Some-clause-sound {𝓁} : needs.accepts-returns-in-Some-clause-sound-goal {𝓁}
+accepts-returns-in-Some-clause-sound p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let t = p.in-Some.field-0 in
+    let found = p.ref_child.ensures.sound t p.in-Some.is in
+    let kid = found.1.0 in
+    let list : d.1 ≡ [ kid ] = grind only (found.1.1, p.deref-in_2.ensures.value) in
+    let same : p.deref-in-Some.result.now ≡ t.now.1 = grind only (p.deref-in-Some.ensures.value) in
+    let spare : 0 < p.args.fuel - 1 = omega found.0 in
+    let refs = subst (λ (c : List ℕ). RefGroup bs p.args.index.now p.args.parents.now c d.3) same (p.ref_group.ensures.sound good) in
+    let group = refs_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} {choices = t.now.1} kid list
+      (reference_up (p.args.fuel - 1) t.now spare found.1.2 found.1.3) refs in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inr (inr (inl (p.in_2.is, group))))
+
+pub accepts-returns-in-Some-clause-complete {𝓁} : needs.accepts-returns-in-Some-clause-complete-goal {𝓁}
+accepts-returns-in-Some-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let t = p.in-Some.field-0 in
+    let found = p.ref_child.ensures.sound t p.in-Some.is in
+    let kid = found.1.0 in
+    let list : d.1 ≡ [ kid ] = grind only (found.1.1, p.deref-in_2.ensures.value) in
+    let same : p.deref-in-Some.result.now ≡ t.now.1 = grind only (p.deref-in-Some.ensures.value) in
+    let spare : 0 < p.args.fuel - 1 = omega found.0 in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let refs = group_refs {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} {choices = t.now.1} kid list
+      (reference_down (p.args.fuel - 1) t.now found.1.2 found.1.3) group in
+    p.ref_group.ensures.complete (subst (λ (c : List ℕ). RefGroup bs p.args.index.now p.args.parents.now c d.3) (sym same) refs)
+
+pub accepts-returns-else-split-clause-complete {𝓁} : needs.accepts-returns-else-split-clause-complete-goal {𝓁}
+accepts-returns-else-split-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    absurd (grind only (p.split-spans.ensures.complete group.1.1 group.1.3, p.in-None-split.is))
+
+pub accepts-returns-then-len-hi-clause-complete {𝓁} : needs.accepts-returns-then-len-hi-clause-complete-goal {𝓁}
+accepts-returns-then-len-hi-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let first : group.1.0 ≡ child = grind only (group.1.2, p.deref-child.ensures.value, p.element-value.is) in
+    let every_ : group.1.1 ≡ spans = grind only (p.split-spans.ensures.complete group.1.1 group.1.3, p.in-Some-split.is) in
+    let members = subst (λ (ss : Spans). Members bs (λ b. P b child) d.3 ss) every_
+      (subst (λ c. Members bs (λ b. P b c) d.3 group.1.1) first group.1.4) in
+    let lo = members.0 in
+    let hi = members.1 in
+    absurd (elim p.after-if-len-lo-in_2.branch [ | inl way ↦ grind (lo) | inr way ↦ grind (hi) ])
+
+pub accepts-returns-then-b-len-clause-complete {𝓁} : needs.accepts-returns-then-b-len-clause-complete-goal {𝓁}
+accepts-returns-then-b-len-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let first : group.1.0 ≡ child = grind only (group.1.2, p.deref-child.ensures.value, p.element-value.is) in
+    let every_ : group.1.1 ≡ spans = grind only (p.split-spans.ensures.complete group.1.1 group.1.3, p.in-Some-split.is) in
+    let members = subst (λ (ss : Spans). Members bs (λ b. P b child) d.3 ss) every_
+      (subst (λ c. Members bs (λ b. P b c) d.3 group.1.1) first group.1.4) in
+    let s = p.in-Some-next.field-0.now in
+    let left : Every (Element bs (λ b. P b child)) (s ∷ p.borrow-next.new) = grind only (p.loop-span.invariant.1 members.2, p.next.ensures.value, p.in-Some-next.is) in
+    let one = left.0 in
+    absurd (elim p.after-if-a-b-in_2.branch [ | inl way ↦ grind (one.0) | inr way ↦ grind (one.1) ])
+
+pub accepts-returns-then-not-accepts-clause-complete {𝓁} : needs.accepts-returns-then-not-accepts-clause-complete-goal {𝓁}
+accepts-returns-then-not-accepts-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let first : group.1.0 ≡ child = grind only (group.1.2, p.deref-child.ensures.value, p.element-value.is) in
+    let every_ : group.1.1 ≡ spans = grind only (p.split-spans.ensures.complete group.1.1 group.1.3, p.in-Some-split.is) in
+    let members = subst (λ (ss : Spans). Members bs (λ b. P b child) d.3 ss) every_
+      (subst (λ c. Members bs (λ b. P b c) d.3 group.1.1) first group.1.4) in
+    let s = p.in-Some-next.field-0.now in
+    let left : Every (Element bs (λ b. P b child)) (s ∷ p.borrow-next.new) = grind only (p.loop-span.invariant.1 members.2, p.next.ensures.value, p.in-Some-next.is) in
+    let token : p.split_at-in_2.result.1.now ≡ region bs s.0 s.1 = grind only (p.split_at-in_2.ensures.rest, p.split_at.ensures.front) in
+    let fine = p.accepts.ensures.complete (subst (λ (b : List ℕ). P b child) (sym token) left.0.2) in
+    absurd (grind only (fine, p.if-not-accepts.is))
+
+pub accepts-distinct-requires {𝓁} : needs.accepts-distinct-requires-goal {𝓁}
+accepts-distinct-requires p =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let done_ : Every (Element bs (λ b. P b child)) p.loop-span.span-iterator = grind in
+    let all = p.loop-span.invariant.0 done_ in
+    let inside = every_map (λ (s : ℕ × ℕ) (one : Element bs (λ b. P b child) s). (one.0, one.1)) spans all in
+    let same : p.deref-else-not-unique.result.now ≡ spans = grind only (p.deref-else-not-unique.ensures.value) in
+    (subst (Every (Inside bs)) (sym same) inside, grind)
+
+pub accepts-returns-in_2-clause-sound {𝓁} : needs.accepts-returns-in_2-clause-sound-goal {𝓁}
+accepts-returns-in_2-clause-sound p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let done_ : Every (Element bs (λ b. P b child)) p.loop-span.span-iterator = grind in
+    let all = p.loop-span.invariant.0 done_ in
+    let list : d.1 ≡ [ child ] = grind in
+    let far : d.3.2 ≡ true → Distinct bs spans = λ unique. elim p.after-if-not-unique.branch [
+      | inl way ↦ elim way.after-if-not-unique-in_2.branch [
+          | inl plain ↦ absurd (grind only (unique, plain.if-not-unique.is))
+          | inr tested ↦ grind only (tested.distinct.ensures.sound tested.if-distinct.is, tested.deref-else-not-unique.ensures.value)
+        ]
+      | inr way ↦ absurd (grind only (good, way.value-is))
+      ] in
+    let split = p.split-spans.ensures.sound spans p.in-Some-split.is in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inr (inr (inl (p.in_2.is, (grind, (child, spans, list, split,
+      (grind, grind, all, far)))))))
+
+pub accepts-returns-in_2-clause-complete {𝓁} : needs.accepts-returns-in_2-clause-complete-goal {𝓁}
+accepts-returns-in_2-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let group = shape_group {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_2.is shape in
+    let child = p.element-value.value in
+    let spans = p.in-Some-split.field-0 in
+    let first : group.1.0 ≡ child = grind only (group.1.2, p.deref-child.ensures.value, p.element-value.is) in
+    let every_ : group.1.1 ≡ spans = grind only (p.split-spans.ensures.complete group.1.1 group.1.3, p.in-Some-split.is) in
+    let members = subst (λ (ss : Spans). Members bs (λ b. P b child) d.3 ss) every_
+      (subst (λ c. Members bs (λ b. P b c) d.3 group.1.1) first group.1.4) in
+    elim p.after-if-not-unique.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦
+          let far = members.3 way.if-not-unique.is in
+          let same : way.deref-else-not-unique.result.now ≡ spans = grind only (way.deref-else-not-unique.ensures.value) in
+          absurd (grind only (way.distinct.ensures.complete (subst (Distinct bs) (sym same) far), way.if-distinct.is))
+    ]
+
+pub accepts-returns-then-prefix-eq35-clause-sound {𝓁} : needs.accepts-returns-then-prefix-eq35-clause-sound-goal {𝓁}
+accepts-returns-then-prefix-eq35-clause-sound p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let same : p.deref-then-prefix-eq35.result.now ≡ d.1 = grind only (p.deref-then-prefix-eq35.ensures.value) in
+    let ref = subst (λ (c : List ℕ). Reference bs p.args.index.now p.args.parents.now c) same (p.reference-then-prefix-eq35.ensures.sound good) in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inr (inr (inr (inl (p.in_3.is, inl ref)))))
+
+pub accepts-returns-then-prefix-eq35-clause-complete {𝓁} : needs.accepts-returns-then-prefix-eq35-clause-complete-goal {𝓁}
+accepts-returns-then-prefix-eq35-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let choice = shape_selection {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_3.is shape in
+    let same : p.deref-then-prefix-eq35.result.now ≡ d.1 = grind only (p.deref-then-prefix-eq35.ensures.value) in
+    elim choice [
+      | inl ref ↦ p.reference-then-prefix-eq35.ensures.complete
+          (subst (λ (c : List ℕ). Reference bs p.args.index.now p.args.parents.now c) (sym same) ref)
+      | inr wrap ↦ absurd (wrapped_head wrap.3 (grind only (p.prefix-in_3.ensures.value, p.if-prefix-eq35.is)))
+    ]
+
+pub accepts-returns-else-wrapped-clause-complete {𝓁} : needs.accepts-returns-else-wrapped-clause-complete-goal {𝓁}
+accepts-returns-else-wrapped-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let choice = shape_selection {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_3.is shape in
+    let names : p.deref-in_3.result.now ≡ d.2 = grind only (p.deref-in_3.ensures.value) in
+    let token : (child a b : ℕ) × Wrapped bs d.2 child a b × Element bs (λ r. P r child) (a, b) = elim choice [
+      | inl ref ↦ absurd (p.if-prefix-eq35.is (grind only (p.prefix-in_3.ensures.value, ref.1.1.0)))
+      | inr wrap ↦ wrap
+      ] in
+    let found = p.wrapped-child.ensures.complete token.0 token.1 token.2
+      (subst (λ (ns : List Name). Wrapped bs ns token.0 token.1 token.2) (sym names) token.3) in
+    absurd (grind only (found, p.in-None-wrapped.is))
+
+pub accepts-returns-in_3-clause-sound {𝓁} : needs.accepts-returns-in_3-clause-sound-goal {𝓁}
+accepts-returns-in_3-clause-sound p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let w = p.in-Some-wrapped.field-0 in
+    let cut : p.split_at-in_3-2.result.1.now ≡ region bs w.1 w.2 = grind only (p.split_at-in_3-2.ensures.rest, p.split_at-in_3.ensures.front) in
+    let names : p.deref-in_3.result.now ≡ d.2 = grind only (p.deref-in_3.ensures.value) in
+    let wrap = subst (λ (ns : List Name). Wrapped bs ns w.0 w.1 w.2) names (p.wrapped-child.ensures.sound w.0 w.1 w.2 p.in-Some-wrapped.is) in
+    let inner = subst (λ (b : List ℕ). P b w.0) cut (p.accepts-in_3.ensures.sound good) in
+    accept_close p.args.fuel d p.if-fuel-eq0.is p.element-domains.is (inr (inr (inr (inl (p.in_3.is, inr (w.0, w.1, w.2, wrap, (p.if-a-b-in_3.is, grind, inner)))))))
+
+pub accepts-returns-in_3-clause-complete {𝓁} : needs.accepts-returns-in_3-clause-complete-goal {𝓁}
+accepts-returns-in_3-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    let choice = shape_selection {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d} p.in_3.is shape in
+    let w = p.in-Some-wrapped.field-0 in
+    let cut : p.split_at-in_3-2.result.1.now ≡ region bs w.1 w.2 = grind only (p.split_at-in_3-2.ensures.rest, p.split_at-in_3.ensures.front) in
+    let names : p.deref-in_3.result.now ≡ d.2 = grind only (p.deref-in_3.ensures.value) in
+    let token : (child a b : ℕ) × Wrapped bs d.2 child a b × Element bs (λ r. P r child) (a, b) = elim choice [
+      | inl ref ↦ absurd (p.if-prefix-eq35.is (grind only (p.prefix-in_3.ensures.value, ref.1.1.0)))
+      | inr wrap ↦ wrap
+      ] in
+    let found = p.wrapped-child.ensures.complete token.0 token.1 token.2
+      (subst (λ (ns : List Name). Wrapped bs ns token.0 token.1 token.2) (sym names) token.3) in
+    let same : (token.0, token.1, token.2) ≡ w = grind only (found, p.in-Some-wrapped.is) in
+    let inner = subst (λ (v : ℕ × ℕ × ℕ). P (region bs v.1 v.2) v.0) same token.4.2 in
+    p.accepts-in_3.ensures.complete (subst (λ (b : List ℕ). P b w.0) (sym cut) inner)
+
+pub accepts-returns-in_default-clause-sound {𝓁} : needs.accepts-returns-in_default-clause-sound-goal {𝓁}
+accepts-returns-in_default-clause-sound p good =
+    accept_close p.args.fuel p.element-domains.value p.if-fuel-eq0.is p.element-domains.is
+      (inr (inr (inr (inr (p.valued.ensures.sound good)))))
+
+pub accepts-returns-in_default-clause-complete {𝓁} : needs.accepts-returns-in_default-clause-complete-goal {𝓁}
+accepts-returns-in_default-clause-complete p good =
+    let bs = p.args.bytes.now in
+    let d = p.element-domains.value in
+    let P = λ (b : List ℕ) (c : ℕ). Accepts b p.args.index.now p.args.parents.now p.args.domains.now c (p.args.fuel - 1) in
+    let shape = accept_shape p.args.fuel d p.element-domains.is good in
+    p.valued.ensures.complete (shape_scalar {bs = bs} {index = p.args.index.now} {parents = p.args.parents.now} {P = P} {d = d}
+      (λ k. grind (k, p.in_default.is)) (λ k. grind (k, p.in_default.is)) (λ k. grind (k, p.in_default.is)) (λ k. grind (k, p.in_default.is)) shape)
+
+-- ---- Bounds
+
+pub pad-loop-i-preserved {𝓁} : needs.pad-loop-i-preserved-goal {𝓁}
+pad-loop-i-preserved p =
+    let w = p.loop-i in
+    let next : p.i.result ≡ w.i + 1 = p.i.is in
+    let out : p.borrow-push.new ≡ w.out ++ [ 0 ] = p.push.ensures.value in
+    (omega (p.loop-i-test.is, next),
+     subst Digits10 (sym out) (digits_snoc w.out 0 w.invariant.1 omega),
+     λ xs.
+       let old : value (w.out ++ (0 ∷ xs)) ≡ value (0 ∷ xs) * 10 ^ w.i = w.invariant.2 (0 ∷ xs) in
+       let form : value (0 ∷ xs) ≡ value xs * 10 = omega in
+       let step : value xs * 10 * 10 ^ w.i ≡ value xs * 10 ^ (w.i + 1) = pad_step (value xs) w.i in
+       let join : p.borrow-push.new ++ xs ≡ w.out ++ (0 ∷ xs) = ap (λ (ys : List ℕ). ys ++ xs) out ∙ append_assoc w.out [ 0 ] xs in
+       ap value join ∙ old ∙ ap (λ n. n * 10 ^ w.i) form ∙ step ∙ ap (λ n. value xs * 10 ^ n) (sym next))
+
+pub below_scaled-returns-then-m-eq0 {𝓁} : needs.below_scaled-returns-then-m-eq0-goal {𝓁}
+below_scaled-returns-then-m-eq0 p _ =
+    let a = p.args.a.now in
+    let b = p.args.b.now in
+    let none = sized_zero a p.high-m.result p.high-m.ensures.value.2 p.if-m-eq0.is in
+    let w = sized b p.high-n.result p.requires.2 p.high-n.ensures.value.1 p.high-n.ensures.value.2 p.high-n.ensures.nonzero
+      (omega p.if-n-eq0.is) in
+    order_zero (value a) (value b) (value p.args.x.now) (value p.args.y.now) none (sized_pos _ _ w)
+
+pub below_scaled-returns-then-lt {𝓁} : needs.below_scaled-returns-then-lt-goal {𝓁}
+below_scaled-returns-then-lt p _ =
+    let v = sized p.args.a.now p.high-m.result p.requires.0 p.high-m.ensures.value.1 p.high-m.ensures.value.2 p.high-m.ensures.nonzero
+      (omega p.if-m-eq0.is) in
+    let w = sized p.args.b.now p.high-n.result p.requires.2 p.high-n.ensures.value.1 p.high-n.ensures.value.2 p.high-n.ensures.nonzero
+      (omega p.if-n-eq0.is) in
+    let lt = p.lt.ensures.sound p.if-lt.is in
+    order_apart _ _ p.high-m.result p.high-n.result (value p.args.x.now) (value p.args.y.now) v w (omega p.if-n-eq0.is)
+      (grind (lt, p.add-left.ensures.value, p.add-right.ensures.value, p.as_digits.ensures.value, p.as_digits-2.ensures.value))
+
+pub below_scaled-returns-then-lt-2-clause-complete {𝓁} : needs.below_scaled-returns-then-lt-2-clause-complete-goal {𝓁}
+below_scaled-returns-then-lt-2-clause-complete p good =
+    let v = sized p.args.a.now p.high-m.result p.requires.0 p.high-m.ensures.value.1 p.high-m.ensures.value.2 p.high-m.ensures.nonzero
+      (omega p.if-m-eq0.is) in
+    let w = sized p.args.b.now p.high-n.result p.requires.2 p.high-n.ensures.value.1 p.high-n.ensures.value.2 p.high-n.ensures.nonzero
+      (omega p.if-n-eq0.is) in
+    let lt = p.lt-2.ensures.sound p.if-lt-2.is in
+    let other = order_apart _ _ p.high-n.result p.high-m.result (value p.args.y.now) (value p.args.x.now) w v (omega p.if-m-eq0.is)
+      (grind (lt, p.add-left.ensures.value, p.add-right.ensures.value, p.as_digits.ensures.value, p.as_digits-2.ensures.value)) in
+    absurd (omega (good, other))
+
+pub below_scaled-returns-then-m-n {𝓁} : needs.below_scaled-returns-then-m-n-goal {𝓁}
+below_scaled-returns-then-m-n p good =
+    let size = close_widths p.high-m.result p.high-n.result (value p.args.x.now) (value p.args.y.now) (value p.add-left.result) (value p.add-right.result)
+      (grind (p.add-left.ensures.value, p.as_digits.ensures.value)) (grind (p.add-right.ensures.value, p.as_digits-2.ensures.value))
+      (λ lt. grind only (p.lt.ensures.complete (grind only (lt, p.deref-3.ensures.value, p.deref-4.ensures.value)), p.if-lt.is))
+      (λ lt. grind only (p.lt-2.ensures.complete (grind only (lt, p.deref-5.ensures.value, p.deref-6.ensures.value)), p.if-lt-2.is)) in
+    let gap : value p.args.x.now ≡ (p.high-n.result - p.high-m.result) + value p.args.y.now = omega (size, p.if-m-n.is) in
+    let lt = p.lt-then-m-n.ensures.sound good in
+    order_left _ _ (p.high-n.result - p.high-m.result) (value p.args.x.now) (value p.args.y.now) gap (grind only (lt, p.pad.ensures.value, p.deref-then-m-n.ensures.value))
+
+pub below_scaled-returns-then-m-n-clause-complete {𝓁} : needs.below_scaled-returns-then-m-n-clause-complete-goal {𝓁}
+below_scaled-returns-then-m-n-clause-complete p good =
+    let size = close_widths p.high-m.result p.high-n.result (value p.args.x.now) (value p.args.y.now) (value p.add-left.result) (value p.add-right.result)
+      (grind (p.add-left.ensures.value, p.as_digits.ensures.value)) (grind (p.add-right.ensures.value, p.as_digits-2.ensures.value))
+      (λ lt. grind only (p.lt.ensures.complete (grind only (lt, p.deref-3.ensures.value, p.deref-4.ensures.value)), p.if-lt.is))
+      (λ lt. grind only (p.lt-2.ensures.complete (grind only (lt, p.deref-5.ensures.value, p.deref-6.ensures.value)), p.if-lt-2.is)) in
+    let gap : value p.args.x.now ≡ (p.high-n.result - p.high-m.result) + value p.args.y.now = omega (size, p.if-m-n.is) in
+    let lt = left_order _ _ (p.high-n.result - p.high-m.result) (value p.args.x.now) (value p.args.y.now) gap good in
+    p.lt-then-m-n.ensures.complete (grind only (lt, p.pad.ensures.value, p.deref-then-m-n.ensures.value))
+
+pub below_scaled-returns {𝓁} : needs.below_scaled-returns-goal {𝓁}
+below_scaled-returns p good =
+    let size = close_widths p.high-m.result p.high-n.result (value p.args.x.now) (value p.args.y.now) (value p.add-left.result) (value p.add-right.result)
+      (grind (p.add-left.ensures.value, p.as_digits.ensures.value)) (grind (p.add-right.ensures.value, p.as_digits-2.ensures.value))
+      (λ lt. grind only (p.lt.ensures.complete (grind only (lt, p.deref-3.ensures.value, p.deref-4.ensures.value)), p.if-lt.is))
+      (λ lt. grind only (p.lt-2.ensures.complete (grind only (lt, p.deref-5.ensures.value, p.deref-6.ensures.value)), p.if-lt-2.is)) in
+    let gap : value p.args.y.now ≡ (p.high-m.result - p.high-n.result) + value p.args.x.now = omega (size, p.if-m-n.is) in
+    let lt = p.lt-3.ensures.sound good in
+    order_right _ _ (p.high-m.result - p.high-n.result) (value p.args.x.now) (value p.args.y.now) gap (grind only (lt, p.pad-2.ensures.value, p.deref-7.ensures.value))
+
+pub below_scaled-returns-clause-complete {𝓁} : needs.below_scaled-returns-clause-complete-goal {𝓁}
+below_scaled-returns-clause-complete p good =
+    let size = close_widths p.high-m.result p.high-n.result (value p.args.x.now) (value p.args.y.now) (value p.add-left.result) (value p.add-right.result)
+      (grind (p.add-left.ensures.value, p.as_digits.ensures.value)) (grind (p.add-right.ensures.value, p.as_digits-2.ensures.value))
+      (λ lt. grind only (p.lt.ensures.complete (grind only (lt, p.deref-3.ensures.value, p.deref-4.ensures.value)), p.if-lt.is))
+      (λ lt. grind only (p.lt-2.ensures.complete (grind only (lt, p.deref-5.ensures.value, p.deref-6.ensures.value)), p.if-lt-2.is)) in
+    let gap : value p.args.y.now ≡ (p.high-m.result - p.high-n.result) + value p.args.x.now = omega (size, p.if-m-n.is) in
+    let lt = right_order _ _ (p.high-m.result - p.high-n.result) (value p.args.x.now) (value p.args.y.now) gap good in
+    p.lt-3.ensures.complete (grind only (lt, p.pad-2.ensures.value, p.deref-7.ensures.value))
+
+pub pad-loop-d-preserved {𝓁} : needs.pad-loop-d-preserved-goal {𝓁}
+pad-loop-d-preserved p =
+    let w = p.loop-d in
+    let d = p.in-Some.field-0.now in
+    let rest = p.borrow-next.new in
+    let same : w.d-iterator ≡ d ∷ rest = grind default_tactic in
+    let digits : Digits10 (d ∷ rest) = subst Digits10 same w.invariant.1 in
+    let out : p.borrow-push-2.new ≡ w.out ++ [ d ] = p.push-2.ensures.value in
+    let join : p.borrow-push-2.new ++ rest ≡ w.out ++ (d ∷ rest) = ap (λ (ys : List ℕ). ys ++ rest) out ∙ append_assoc w.out [ d ] rest in
+    (subst Digits10 (sym out) (digits_snoc w.out d w.invariant.0 digits.0), digits.1,
+     ap value join ∙ ap (λ (ys : List ℕ). value (w.out ++ ys)) (sym same) ∙ w.invariant.2)
+
+pub is_zero-returns-clause-complete {𝓁} : needs.is_zero-returns-clause-complete-goal {𝓁}
+is_zero-returns-clause-complete p none =
+    let ds = p.args.digits.now in
+    let n = p.high.result in
+    let cases : (n ≡ 0) ⊎ (0 < n) = omega in
+    elim cases [
+      | inl eq ↦ grind only eq
+      | inr pos ↦
+          let bound = p.high.ensures.value.1 in
+          let last = has_some ds (n - 1) (omega (pos, bound)) in
+          absurd (omega (none, region_pos ds n last.0 pos last.1 (p.high.ensures.nonzero last.0 pos last.1) p.high.ensures.value.2))
+    ]
+
+pub bounded-returns-clause-complete {𝓁} : needs.bounded-returns-clause-complete-goal {𝓁}
+bounded-returns-clause-complete p good =
+    let x = p.in-Some.field-0 in
+    let is = p.parse-x.ensures.sound x.0 x.1 x.2 x.3 x.4 p.in-Some.is in
+    p.meets.ensures.complete (bounded_holds p.args.bytes.now p.args.code x is good)

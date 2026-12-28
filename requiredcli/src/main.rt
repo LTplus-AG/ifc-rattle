@@ -1,0 +1,45 @@
+//! Header "ROW FIELD KEYWORD SLOTS\n" followed by untouched file bytes.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn index(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
+    if start >= bytes.len() { return None; }
+    let (n, end) = scanner::number(bytes, start)?;
+    if end >= bytes.len() || bytes[end] != b' ' { return None; }
+    Some((n as usize, end + 1))
+}
+
+fn check(bytes: &[u8]) -> Option<usize> {
+    let (row, next) = index(bytes, 0)?;
+    let (field, start) = index(bytes, next)?;
+    let mut i = start;
+    while i < bytes.len() && bytes[i] != b' ' {
+        if bytes[i] == b'\n' { return None; }
+        i += 1;
+    }
+    if i == start || i == bytes.len() { return None; }
+    let keyword = &bytes[start..i];
+    let slots = i + 1;
+    i = slots;
+    while i < bytes.len() && bytes[i] != b'\n' {
+        if bytes[i] < b'0' || bytes[i] > b'2' { return None; }
+        i += 1;
+    }
+    if i == bytes.len() { return None; }
+    let file = bytes.split_at(i + 1).1;
+    let (_, at) = required::missing(file, row, field, keyword, &bytes[slots..i])?;
+    Some(at)
+}
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() { return 1; }
+    let Some(offset) = check(&bytes) else { return 1; };
+    let mut output = Vec::new();
+    wire::number(&mut output, offset);
+    output.push(b'\n');
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 1 } else { 0 }
+}

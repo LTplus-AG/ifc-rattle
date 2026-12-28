@@ -1,0 +1,29 @@
+//! Multiply the three affine rows of a parent by a child's homogeneous matrix.
+#![total]
+#![targets("x86_64-linux")]
+use frame::Row;
+use frame::Point;
+
+pub type Wide = (i128, i128, i128, i128);
+pub type Matrix = (Wide, Wide, Wide);
+
+fn columns(x: Row, y: Row, z: Row, a: Point, b: Point, c: Point, w: i64) -> Matrix
+    ensures { result ≡ specs.product x y z a b c w }
+{
+    let i = frame::apply(x, y, z, (a.0, b.0, c.0, 0));
+    let j = frame::apply(x, y, z, (a.1, b.1, c.1, 0));
+    let k = frame::apply(x, y, z, (a.2, b.2, c.2, 0));
+    let t = frame::apply(x, y, z, (a.3, b.3, c.3, w));
+    ((i.0, j.0, k.0, t.0), (i.1, j.1, k.1, t.1), (i.2, j.2, k.2, t.2))
+}
+
+/// w is the child's homogeneous scale. Ordinary affine frames use w = 1.
+/// Zero is useful for the non-translation blocks in exact decompositions.
+pub fn chain(x: Row, y: Row, z: Row, a: Point, b: Point, c: Point, w: i64) -> Matrix
+    ensures entries { result ≡ specs.product x y z a b c w }
+    ensures action {
+        (p : specs.Vector) → specs.apply result p ≡ specs.apply (x, y, z) (specs.image a b c w p)
+    }
+{
+    columns(x, y, z, a, b, c, w)
+}

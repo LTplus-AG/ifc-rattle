@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use List, ℕ, length, drop, take, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, ◌≡◌, Some, None
+from native.List use get_elem?
+pub from Rattle.parser.specs use ValidRows, Args
+from Rattle.parser.specs use File, Row
+pub from Rattle.ids.specs use Sorted, Missing
+from Rattle.ids.specs use Index, Unique, Resolved, Repeated
+pub from Rattle.refs.specs use Refs
+
+-- Every edge must come from the exact argument bytes of that row. All
+-- lookups use the same declaration index, including forward targets.
+abbrev pub Linked : List ℕ → List Row → List ℕ → ℕ → Type 0
+Linked bytes rows ids n =
+    (i : ℕ) → i < n → (r : Row) × (targets : List ℕ) ×
+      (get_elem? rows i ≡ Some r) × (r.2 < r.4) × (r.4 ≤ length bytes)
+      × Refs (drop r.2 (take (r.4 - 1) bytes)) targets × Resolved ids targets
+
+abbrev pub Checked : List ℕ → Type 0
+Checked bytes =
+    (rows : List Row) × (ids : List ℕ) × File bytes rows None × Index rows ids
+      × Unique ids × Linked bytes rows ids (length rows)
+
+abbrev pub SyntaxError : List ℕ → Type 0
+SyntaxError bytes = (rows : List Row) × (offset : ℕ) × File bytes rows (Some offset)
+
+abbrev pub Duplicate : List ℕ → Type 0
+Duplicate bytes = (rows : List Row) × (ids : List ℕ) × File bytes rows None
+    × Index rows ids × ¬ Unique ids
+
+abbrev pub BrokenLinks : List ℕ → Type 0
+BrokenLinks bytes = (rows : List Row) × (ids : List ℕ) × File bytes rows None
+    × Index rows ids × Unique ids × ¬ Linked bytes rows ids (length rows)
+
+-- A failed check identifies an actual unbound occurrence, with the source
+-- row, occurrence number and ID in the witness.
+abbrev pub Dangling : List ℕ → List Row → List ℕ → Type 0
+Dangling bytes rows ids =
+    (i : ℕ) × (r : Row) × (targets : List ℕ) × (i < length rows)
+      × (get_elem? rows i ≡ Some r)
+      × Refs (drop r.2 (take (r.4 - 1) bytes)) targets × Missing ids targets
+
+abbrev pub MissingTarget : List ℕ → Type 0
+MissingTarget bytes = (rows : List Row) × (ids : List ℕ) × File bytes rows None
+    × Index rows ids × Unique ids × Dangling bytes rows ids
+
+abbrev pub RepeatedID : List ℕ → Type 0
+RepeatedID bytes = (rows : List Row) × (ids : List ℕ) × File bytes rows None
+    × Index rows ids × Repeated ids

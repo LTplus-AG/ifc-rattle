@@ -1,0 +1,187 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.reftypes.crate.given use exact-given, accepts-size-type
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌, ◌≡◌, ⊤
+from Rattle.reftypes.specs use DigitsOnly, Named
+from Rattle.reftypes.crate.given use digits-given, named-given
+from RattleGenerated.Prelude use ℕ
+from Rattle.reftypes.crate.given use targets-given
+from Rattle.reftypes.specs use entries
+from RattleGenerated.Prelude use ◌++◌
+from Rattle.reftypes.crate.given use folded-given, equivalent-given, equivalent-size-type, as_digits-given,
+    low-given, core-given, high-given, fresh-given, distinct-given, accepts-given, capital-given, policies-given,
+    classes-given, below-given, wrappers-given, spellings-given, rooted-given, well_domains-given, well_rows-given, pad-given, within-given
+from RattleGenerated.Prelude use List, ◌<◌, ◌*◌, ◌^◌, ◌⊎◌, drop
+from native.List use get_elem?
+from Rattle.bignat.specs use place
+from Rattle.conformance.specs use Reach
+from Rattle.reftypes.specs use HasAt, Every, Rest, Inside, Same, region, Digits10, value, upper, Differs, Sorting, Bounded,
+    Apart, Element, Accepts, Capital, Name, Domain, DomainAt, WellDomain, Entry, WellRow
+from RattleGenerated.Prelude use ◌+◌
+
+from Rattle.reftypes.crate.given use check_row-given, check-given
+from Rattle.reftypes.specs use CellCursor, ReportCursor, RefProgress
+from Rattle.reftypes.crate.given use ref_members-given
+
+
+abbrev pub exact {𝓁} : exact-given {𝓁, _}
+exact = record {
+    loop-i = λ p. (p.i ≤ length p.bytes.now) × (length p.bytes.now ≡ length p.prior.now)
+        × ((j : ℕ) → j < p.i → get_elem? p.bytes.now j ≡ get_elem? p.prior.now j);
+    loop-i-measure = λ p. length p.bytes - p.i;
+}
+
+abbrev pub accepts-size {𝓁} : accepts-size-type {𝓁}
+accepts-size _ _ _ _ _ fuel = fuel
+
+
+abbrev pub digits {𝓁} : digits-given {𝓁, _}
+digits = record {
+    loop-b = λ p. (DigitsOnly p.b-iterator → DigitsOnly p.bytes.now)
+        × (DigitsOnly p.bytes.now → DigitsOnly p.b-iterator);
+}
+
+abbrev pub named {𝓁} : named-given {𝓁, _}
+named = record {
+    loop-name = λ p. ((id : ℕ) → Named p.bytes.now p.name-iterator id → Named p.bytes.now p.names.now id)
+        × ((id : ℕ) → Named p.bytes.now p.names.now id → Named p.bytes.now p.name-iterator id);
+}
+
+
+abbrev pub targets {𝓁} : targets-given {𝓁, _}
+targets = record {
+    loop-node = λ p. entries p.nodes.now ≡ p.index ++ entries p.node-iterator;
+}
+
+
+abbrev pub folded {𝓁} : folded-given {𝓁, _}
+folded = record {
+    loop-i = λ p. (p.i ≤ length p.bytes.now) × (length p.bytes.now ≡ length p.other.now)
+        × ((j x y : ℕ) → j < p.i → HasAt p.bytes.now j x → HasAt p.other.now j y → upper x ≡ upper y);
+    loop-i-measure = λ p. length p.bytes - p.i;
+}
+
+abbrev pub equivalent-size {𝓁} : equivalent-size-type {𝓁}
+equivalent-size _ _ fuel = fuel
+
+abbrev pub equivalent {𝓁} : equivalent-given {𝓁, _}
+equivalent = record {
+    loop-i = λ p. (p.i ≤ length p.ls) × ((j : ℕ) (x y : ℕ × ℕ) → j < p.i → HasAt p.ls j x → HasAt p.rs j y →
+        Inside p.left.now x × Inside p.right.now y
+        × Same (region p.left.now x.0 x.1) (region p.right.now y.0 y.1) (p.fuel - 1));
+    loop-i-measure = λ p. length p.ls - p.i;
+}
+
+abbrev pub as_digits {𝓁} : as_digits-given {𝓁, _}
+as_digits = record {
+    loop-n = λ p. Digits10 p.out × (place p.out p.n ≡ p.args.n);
+    loop-n-measure = λ p. p.n;
+}
+
+abbrev pub low {𝓁} : low-given {𝓁, _}
+low = record {
+    loop-lo = λ p. (p.lo ≤ length p.digits.now)
+        × (value p.digits.now ≡ 10 ^ p.lo * value (drop p.lo p.digits.now));
+    loop-lo-measure = λ p. length p.digits - p.lo;
+}
+
+abbrev pub high {𝓁} : high-given {𝓁, _}
+high = record {
+    loop-hi = λ p. (p.lo ≤ p.hi) × (p.hi ≤ length p.digits.now)
+        × (value (drop p.lo p.digits.now) ≡ value (region p.digits.now p.lo p.hi));
+    loop-hi-measure = λ p. p.hi;
+}
+
+abbrev pub core {𝓁} : core-given {𝓁, _}
+core = record { loop-d = λ p. p.part.now ≡ p.out ++ p.d-iterator; }
+
+abbrev pub fresh {𝓁} : fresh-given {𝓁, _}
+fresh = record {
+    loop-other = λ p. Rest (Differs p.bytes.now p.span) p.other-iterator p.spans.now
+        × Every (Inside p.bytes.now) p.other-iterator;
+}
+
+abbrev pub distinct {𝓁} : distinct-given {𝓁, _}
+distinct = record {
+    loop-span = λ p. Sorting p.bytes.now p.spans.now p.ids p.rest p.span-iterator
+        × Every (Inside p.bytes.now) p.span-iterator × Every (Inside p.bytes.now) p.rest
+        × Apart p.bytes.now p.rest
+        × (length p.ids + length p.span-iterator ≤ length p.spans.now);
+}
+
+abbrev pub accepts {𝓁} : accepts-given {𝓁, _}
+accepts = record {
+    loop-span = λ p. Rest (Element p.bytes.now (λ b. Accepts b p.index.now p.parents.now p.domains.now p.child (p.fuel - 1)))
+        p.span-iterator p.spans;
+}
+
+abbrev pub pad {𝓁} : pad-given {𝓁, _}
+pad = record {
+    loop-i = λ p. (p.i ≤ p.zeros) × Digits10 p.out × ((xs : List ℕ) → value (p.out ++ xs) ≡ value xs * 10 ^ p.i);
+    loop-i-measure = λ p. p.zeros - p.i;
+    loop-d = λ p. Digits10 p.out × Digits10 p.d-iterator
+        × (value (p.out ++ p.d-iterator) ≡ value p.digits.now * 10 ^ p.zeros);
+}
+
+abbrev pub within {𝓁} : within-given {𝓁, _}
+within = record { loop-code = λ p. Rest (Bounded p.bytes.now) p.code-iterator p.codes.now; }
+
+abbrev pub capital {𝓁} : capital-given {𝓁, _}
+capital = record { loop-b = λ p. Rest (λ b. (b < 97) ⊎ (122 < b)) p.b-iterator p.name.now; }
+
+abbrev pub policies {𝓁} : policies-given {𝓁, _}
+policies = record { loop-b = λ p. Rest (λ b. (48 ≤ b) × (b ≤ 56)) p.b-iterator p.codes.now; }
+
+abbrev pub classes {𝓁} : classes-given {𝓁, _}
+classes = record { loop-c = λ p. Rest (λ c. (0 < c) × (c < p.size)) p.c-iterator p.choices.now; }
+
+abbrev pub below {𝓁} : below-given {𝓁, _}
+below = record { loop-d = λ p. Rest (λ d. d < p.size) p.d-iterator p.ids.now; }
+
+abbrev pub wrappers {𝓁} : wrappers-given {𝓁, _}
+wrappers = record {
+    loop-name = λ p. Rest (λ (n : Name). Capital n.0 × (n.1 < p.size)) p.name-iterator p.names.now;
+}
+
+abbrev pub spellings {𝓁} : spellings-given {𝓁, _}
+spellings = record { loop-name = λ p. Rest (λ (n : Name). Capital n.0) p.name-iterator p.names.now; }
+
+abbrev pub rooted {𝓁} : rooted-given {𝓁, _}
+rooted = record {
+    loop-c = λ p. (1 ≤ p.c) × (p.c ≤ p.count + 1)
+        × ((j : ℕ) → 0 < j → j < p.c → Reach p.parents.now j 0 128);
+    loop-c-measure = λ p. p.count + 1 - p.c;
+}
+
+abbrev pub well_domains {𝓁} : well_domains-given {𝓁, _}
+well_domains = record {
+    loop-i = λ p. (p.i ≤ length p.domains.now)
+        × ((j : ℕ) (d : Domain) → j < p.i → DomainAt p.domains.now j d → WellDomain p.size j d);
+    loop-i-measure = λ p. length p.domains - p.i;
+}
+
+abbrev pub well_rows {𝓁} : well_rows-given {𝓁, _}
+well_rows = record {
+    loop-i = λ p. (p.i ≤ length p.table.now)
+        × ((j : ℕ) (e : Entry) (slots : List ℕ) → j < p.i → HasAt p.table.now j e → HasAt p.layout.now j slots →
+            WellRow p.size e slots);
+    loop-i-measure = λ p. length p.table - p.i;
+}
+
+
+abbrev pub check_row {𝓁} : check_row-given {𝓁, _}
+check_row = record {
+    loop-cell = λ p. CellCursor p.bytes.now p.index.now p.parents.now p.domains.now p.layout.now p.node.now.1 p.node.now.3 p.cells p.cell-iterator;
+}
+
+abbrev pub check {𝓁} : check-given {𝓁, _}
+check = record {
+    loop-node = λ p. ReportCursor p.bytes.now p.index p.parents.now p.domains.now p.layout.now p.nodes p.report p.node-iterator;
+}
+
+
+abbrev pub ref_members {𝓁} : ref_members-given {𝓁, _}
+ref_members = record {
+    loop-span = λ p. RefProgress p.bytes.now p.index.now p.parents.now p.choices.now
+        p.spans.now p.ids p.span-iterator;
+}

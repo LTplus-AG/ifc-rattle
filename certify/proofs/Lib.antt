@@ -1,0 +1,798 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.certify.crate.needs as needs
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use
+    ℕ, ℤ, List, Bool, true, false, Option, Some, None, pos, not,
+    length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌<◌, ◌⊎◌, inl, inr, refl
+from native.List use get_elem?
+from std.HLevel use ⊥_prop
+from std.List use
+    append-nil, append_assoc, Perm,
+    Mem, Nodup, Pairwise, eq-or-mem_of_mem-cons, mem-cons_self, mem-cons_of_mem, not-mem-nil
+use std.List.Perm
+use std.Logic.Or
+from std.Path use ap, subst
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.certify.specs use
+    FlagSteps, UintRun, SpaceUint, NoSpaceUint, CellTuple, NoCellTuple, RowHeader, NoRowHeader,
+    CellSteps, LedgerSteps, PlacementsEval, Wr11Result, Index, Unique, UnitChain,
+    FlagLineStep, PlaceRowStep, NextPos, ProjectStatus, Checked, CheckedWith, UniqueRows, Row,
+    CertifiedPinned, CertifiedDynamic,
+    HexWalk, UpperHex, StrictString, StringSteps, StringsEval, Token, TokenStep, At, Slice, lower_hex, Trivia
+from Rattle.certify.specs.FlagSteps use begin as flag_start, step as flag_step
+from Rattle.certify.specs.UintRun use empty as uint_empty, snoc as uint_snoc
+from Rattle.certify.specs.CellSteps use begin as cell_begin, pass as cell_pass, fail as cell_fail
+from Rattle.certify.specs.LedgerSteps use begin as ledger_start, step as ledger_step
+from Rattle.certify.specs.PlacementsEval use empty as place_empty, step as place_step
+from Rattle.certify.specs.HexWalk use begin as hex_begin, step as hex_step
+from Rattle.certify.specs.StringSteps use begin as string_begin, step as string_step
+from Rattle.certify.specs.StringsEval use begin as strings_begin, step as strings_step
+from Rattle.scanner.specs.Grammar.Trivia use none as trivia_none
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+checked_of_with : {bs : List ℕ} {rows : List Row} → CheckedWith bs rows → Checked bs
+checked_of_with {rows = rows} cw = (rows, cw.0, cw.1, cw.2, cw.3, cw.4)
+
+-- ---- UniqueRows from CheckedWith ----
+
+inc_tail : {x : ℕ} {xs : List ℕ} → Unique (x ∷ xs) → Unique xs
+inc_tail u i a b lt ha hb = u (suc i) a b omega ha (grind hb)
+
+inc_not_le : (x : ℕ) (xs : List ℕ) → Unique (x ∷ xs) → (y : ℕ) → Mem y xs → y ≤ x → ⊥
+inc_not_le _ [] _ _ m _ = not-mem-nil m
+inc_not_le x (z ∷ zs) u y m le =
+    let xz : x < z = u 0 x z omega refl refl in
+    Or.elim ⊥_prop (eq-or-mem_of_mem-cons m)
+      (λ yz. omega (xz, yz, le))
+      (λ m'. inc_not_le z zs (inc_tail {xs = z ∷ zs} u) y m' (omega (xz, le)))
+
+nodup_of_unique : (ids : List ℕ) → Unique ids → Nodup ids
+nodup_of_unique [] _ = Pairwise.nil
+nodup_of_unique (x ∷ xs) u =
+    Pairwise.cons (λ y m eq. inc_not_le x xs u y m (omega eq)) (nodup_of_unique xs (inc_tail {xs = xs} u))
+
+mem_declared_at : {f : List Row → List ℕ} →
+    ((hd : Row) (tl : List Row) → f (hd ∷ tl) ≡ hd.0 ∷ f tl) →
+    (rows : List Row) (k : ℕ) (r : Row) → get_elem? rows k ≡ Some r → Mem r.0 (f rows)
+mem_declared_at _ [] _ _ h = absurd grind
+mem_declared_at {f = f} hc (hd ∷ tl) zero r h =
+    grind (hc hd tl, mem-cons_self {a = hd.0} {l = f tl})
+mem_declared_at {f = f} hc (hd ∷ tl) (suc k) r h =
+    grind (hc hd tl, mem-cons_of_mem hd.0 (mem_declared_at {f = f} hc tl k r h))
+
+unique_rows_cons : {f : List Row → List ℕ} →
+    ((hd : Row) (tl : List Row) → f (hd ∷ tl) ≡ hd.0 ∷ f tl) →
+    (hd : Row) (tl : List Row) →
+    ((a' : ℕ) → Mem a' (f tl) → hd.0 ≢ a') →
+    UniqueRows tl →
+    (i j : ℕ) (ri rj : Row) →
+    get_elem? (hd ∷ tl) i ≡ Some ri → get_elem? (hd ∷ tl) j ≡ Some rj → ri.0 ≡ rj.0 → i ≡ j
+unique_rows_cons _ _ _ _ _ zero zero _ _ _ _ _ = refl
+unique_rows_cons {f = f} hc _ tl hne _ zero (suc j') ri rj hi hj eq =
+    absurd (hne rj.0 (mem_declared_at {f = f} hc tl j' rj hj) (grind (hi, eq)))
+unique_rows_cons {f = f} hc _ tl hne _ (suc i') zero ri rj hi hj eq =
+    absurd (hne ri.0 (mem_declared_at {f = f} hc tl i' ri hi) (grind (hj, eq)))
+unique_rows_cons _ _ _ _ ih (suc i') (suc j') ri rj hi hj eq =
+    ap suc (ih i' j' ri rj hi hj eq)
+
+unique_rows_of_nodup : {f : List Row → List ℕ} →
+    (rows : List Row) → Nodup (f rows) →
+    ((hd : Row) (tl : List Row) → f (hd ∷ tl) ≡ hd.0 ∷ f tl) →
+    UniqueRows rows
+unique_rows_of_nodup [] _ _ = λ i j ri rj hi _ _. absurd grind
+unique_rows_of_nodup {f = f} (hd ∷ tl) nd hc =
+    let nd' : Nodup (hd.0 ∷ f tl) = subst Nodup (hc hd tl) nd in
+    elim nd' [
+      | Pairwise.cons hne tail_nd ↦
+        unique_rows_cons {f = f} hc hd tl hne (unique_rows_of_nodup {f = f} tl tail_nd hc)
+    ]
+
+with_decl : {f : List Row → List ℕ} →
+    ((rs : List Row) (ids : List ℕ) → Index rs ids → Perm (f rs) ids) →
+    ((hd : Row) (tl : List Row) → f (hd ∷ tl) ≡ hd.0 ∷ f tl) →
+    (rows : List Row) (ids : List ℕ) → Index rows ids → Unique ids → UniqueRows rows
+with_decl {f = f} proj hc rows ids idx u =
+    unique_rows_of_nodup {f = f} rows (Perm.nodup (Perm.symm (proj rows ids idx)) (nodup_of_unique ids u)) hc
+
+unique_rows_of_checked_with : {bs : List ℕ} {rows : List Row} → CheckedWith bs rows → UniqueRows rows
+unique_rows_of_checked_with {rows = rows} cw =
+    with_decl (λ _ _ idx. idx.0) (λ _ _. refl) rows cw.0 cw.2 cw.3
+
+-- ---- UintRun / SpaceUint determinism and monotonicity lemmas ----
+
+uint_run_bounds : {bs : List ℕ} {st i acc : ℕ} → UintRun bs st i acc → st ≤ i
+uint_run_bounds uint_empty = omega
+uint_run_bounds (uint_snoc _ _ _ r _ _ _) = omega (uint_run_bounds r)
+
+uint_run_digit : {bs : List ℕ} {st next v k : ℕ} →
+    UintRun bs st next v → st ≤ k → k < next →
+    (b : ℕ) × (get_elem? bs k ≡ Some b) × (48 ≤ b) × (b ≤ 57)
+uint_run_digit uint_empty le lt = absurd (omega (le, lt))
+uint_run_digit {k = k} (uint_snoc i b _ r at lo hi) le lt =
+    let cases : (k < i) ⊎ (k ≡ i) = omega in
+    elim cases [
+      | inl l ↦ uint_run_digit r le l
+      | inr eq ↦ (b, grind (eq, at), lo, hi)
+    ]
+
+uint_run_unique : {bs : List ℕ} {st i j a b : ℕ} →
+    i ≡ j → UintRun bs st i a → UintRun bs st j b → a ≡ b
+uint_run_unique _ uint_empty uint_empty = refl
+uint_run_unique eq uint_empty (uint_snoc _ _ _ r _ _ _) = absurd (omega (eq, uint_run_bounds r))
+uint_run_unique eq (uint_snoc _ _ _ r _ _ _) uint_empty = absurd (omega (eq, uint_run_bounds r))
+uint_run_unique eq (uint_snoc i1 b1 a1 r1 at1 _ _) (uint_snoc i2 b2 a2 r2 at2 _ _) =
+    let eq_i : i1 ≡ i2 = omega eq in
+    let eq_a = uint_run_unique eq_i r1 r2 in
+    grind (eq_i, eq_a, at1, at2)
+
+uint_run_mono : {bs : List ℕ} {st k next a v : ℕ} →
+    k ≤ next → UintRun bs st k a → UintRun bs st next v → a ≤ v
+uint_run_mono {st = st} {k = k} le r1 uint_empty =
+    let eq : k ≡ st = omega (le, uint_run_bounds r1) in
+    omega (uint_run_unique eq r1 uint_empty)
+uint_run_mono {k = k} le r1 (uint_snoc i b acc r2 at lo hi) =
+    let cases : (k ≡ i + 1) ⊎ (k ≤ i) = omega le in
+    elim cases [
+      | inl eq ↦ omega (uint_run_unique eq r1 (uint_snoc i b acc r2 at lo hi))
+      | inr l ↦ omega (uint_run_mono l r1 r2)
+    ]
+
+space_uint_unique : {bs : List ℕ} {p end v1 n1 v2 n2 : ℕ} →
+    SpaceUint bs p end v1 n1 → SpaceUint bs p end v2 n2 → (v1 ≡ v2) × (n1 ≡ n2)
+space_uint_unique {n1 = n1} {n2 = n2} s1 s2 =
+    let cmp : (n1 < n2) ⊎ (n2 < n1) ⊎ (n1 ≡ n2) = omega in
+    elim cmp [
+      | inl lt ↦
+        let d = uint_run_digit s2.4 (omega s1.0) lt in
+        let bad = s1.5 d.0 (omega (lt, s2.1)) d.1 in
+        absurd (omega (bad, d.2, d.3))
+      | inr rest ↦
+        elim rest [
+          | inl gt ↦
+            let d = uint_run_digit s1.4 (omega s2.0) gt in
+            let bad = s2.5 d.0 (omega (gt, s1.1)) d.1 in
+            absurd (omega (bad, d.2, d.3))
+          | inr eq ↦ (uint_run_unique eq s1.4 s2.4, eq)
+        ]
+    ]
+
+-- ---- Line and decimal scanner proofs ----
+
+pub scan_flag_lines-flag-init {𝓁} : needs.scan_flag_lines-flag-init-goal {𝓁}
+scan_flag_lines-flag-init p = (omega, omega, omega, flag_start)
+
+pub scan_flag_lines-flag-preserved {𝓁} : needs.scan_flag_lines-flag-preserved-goal {𝓁}
+scan_flag_lines-flag-preserved p =
+    let next_pos : NextPos p.args.buf.now p.find_nl-end.result p.if-end-len.value =
+        elim p.if-end-len.branch [
+          | inl w ↦ inl (grind default_tactic, grind default_tactic)
+          | inr w ↦ inr (grind default_tactic, grind default_tactic)
+        ] in
+    let line_step : FlagLineStep p.args.buf.now p.args.tag p.args.emit_compact
+            p.flag.pos p.find_nl-end.result
+            (p.flag.total, p.flag.violations)
+            (p.after-if-end-pos.total, p.after-if-end-pos.violations)
+            p.flag.out p.after-if-end-pos.out =
+        elim p.after-if-end-pos.branch [
+          | inl w ↦
+            inr (w.if-end-pos.is, grind (w.element-buf.is, w.if-buf-tag.is),
+              elim w.if-buf-eq48.branch [
+                | inl eq ↦
+                  inr (grind (eq.if-buf-eq48.is, w.element-buf-2.is),
+                       grind (w.total-is, w.total.is, w.violations-is, eq.violations-is, eq.violations.is),
+                       elim eq.if-emit_compact.branch [
+                         | inl em ↦ grind (default_tactic, w.out-is, eq.out-is, em.out-is,
+                                           em.if-emit_compact.is, em.split_at.ensures.front,
+                                           em.split_at-line.ensures.rest, em.extend_from_slice.ensures.value,
+                                           em.push.ensures.value)
+                         | inr sk ↦ grind (default_tactic, w.out-is, eq.out-is, sk.out-is, sk.if-emit_compact.is)
+                       ])
+                | inr neq ↦
+                  inl (grind (neq.if-buf-eq48.is, w.element-buf-2.is),
+                       grind (w.total-is, w.total.is, w.violations-is, neq.violations-is),
+                       grind (w.out-is, neq.out-is))
+              ])
+          | inr w ↦
+            inl (elim w.not-then-end-pos.branch [
+                   | inl le ↦ inl le.if-end-pos.is
+                   | inr ne ↦ inr (grind (ne.element-buf.is, ne.if-buf-tag.is))
+                 ],
+                 grind (w.total-is, w.violations-is),
+                 w.out-is)
+        ] in
+    let step = flag_step p.flag.pos p.find_nl-end.result p.if-end-len.value
+        (p.flag.total, p.flag.violations)
+        (p.after-if-end-pos.total, p.after-if-end-pos.violations)
+        p.flag.out p.after-if-end-pos.out
+        p.flag.invariant.3 (grind default_tactic) p.find_nl-end.ensures.value next_pos line_step in
+    (omega,
+     elim p.after-if-end-pos.branch [
+       | inl w ↦
+         elim w.if-buf-eq48.branch [
+           | inl eq ↦ omega (w.total-is, w.total.is, w.violations-is, eq.violations-is, eq.violations.is)
+           | inr neq ↦ omega (w.total-is, w.total.is, w.violations-is, neq.violations-is)
+         ]
+       | inr w ↦ omega (w.total-is, w.violations-is)
+     ],
+     elim p.after-if-end-pos.branch [
+       | inl w ↦ omega (w.total-is, w.total.is, p.find_nl-end.ensures.value.0, p.find_nl-end.ensures.value.1)
+       | inr w ↦ omega (w.total-is, p.find_nl-end.ensures.value.0, p.find_nl-end.ensures.value.1)
+     ],
+     step)
+
+pub parse_space_uint-uint-init {𝓁} : needs.parse_space_uint-uint-init-goal {𝓁}
+parse_space_uint-uint-init p = (omega, omega, grind uint_empty)
+
+pub parse_space_uint-uint-preserved {𝓁} : needs.parse_space_uint-uint-preserved-goal {𝓁}
+parse_space_uint-uint-preserved p =
+    let step = uint_snoc p.uint.i p.element-buf-3.value p.uint.n
+        p.uint.invariant.2 p.element-buf-3.is p.if-b-lt48.is p.if-b-gt57.is in
+    (omega, omega, grind step)
+
+pub parse_space_uint-returns-then-buf-gt57-clause-refused {𝓁} :
+    needs.parse_space_uint-returns-then-buf-gt57-clause-refused-goal {𝓁}
+parse_space_uint-returns-then-buf-gt57-clause-refused p _ v next su =
+    let d = uint_run_digit su.4 omega su.0 in
+    elim p.after-if-i-end-2.branch [
+      | inl w ↦
+        elim w.after-if-i-end-3.branch [
+          | inl le ↦ omega (le.if-i-end.is, p.i.is, su.0, su.1)
+          | inr lt ↦
+            let eq_b : lt.element-buf-2.value ≡ d.0 = grind (p.i.is, lt.element-buf-2.is, d.1) in
+            omega (lt.if-buf-lt48.is, eq_b, d.2)
+        ]
+      | inr w ↦
+        let eq_b : w.element-buf-2.value ≡ d.0 = grind (p.i.is, w.element-buf-2.is, d.1) in
+        omega (w.if-buf-gt57.is, eq_b, d.3)
+    ]
+
+pub parse_space_uint-returns-then-buf-gt57-clause-complete {𝓁} :
+    needs.parse_space_uint-returns-then-buf-gt57-clause-complete-goal {𝓁}
+parse_space_uint-returns-then-buf-gt57-clause-complete p v next su =
+    absurd (parse_space_uint-returns-then-buf-gt57-clause-refused p refl v next su)
+
+pub parse_space_uint-returns-then-n-d-clause-refused {𝓁} :
+    needs.parse_space_uint-returns-then-n-d-clause-refused-goal {𝓁}
+parse_space_uint-returns-then-n-d-clause-refused p _ v next su =
+    let cmp : (next < p.uint.i) ⊎ (next ≡ p.uint.i) ⊎ (p.uint.i + 1 ≤ next) = omega in
+    elim cmp [
+      | inl lt ↦
+        let d = uint_run_digit p.uint.invariant.2 (omega su.0) lt in
+        let bad = su.5 d.0 (omega (lt, p.uint-test.is)) d.1 in
+        omega (bad, d.2, d.3)
+      | inr rest ↦
+        elim rest [
+          | inl eq ↦
+            let bad = su.5 p.element-buf-3.value (omega (eq, p.uint-test.is)) (grind (eq, p.element-buf-3.is)) in
+            omega (bad, p.if-b-lt48.is, p.if-b-gt57.is)
+          | inr le ↦
+            let r_next = uint_snoc p.uint.i p.element-buf-3.value p.uint.n
+                p.uint.invariant.2 p.element-buf-3.is p.if-b-lt48.is p.if-b-gt57.is in
+            let mono = uint_run_mono le r_next su.4 in
+            omega (mono, su.2, p.d.is, p.if-n-d.is)
+        ]
+    ]
+
+pub parse_space_uint-returns-then-n-d-clause-complete {𝓁} :
+    needs.parse_space_uint-returns-then-n-d-clause-complete-goal {𝓁}
+parse_space_uint-returns-then-n-d-clause-complete p v next su =
+    absurd (parse_space_uint-returns-then-n-d-clause-refused p refl v next su)
+
+pub parse_space_uint-returns-clause-complete {𝓁} :
+    needs.parse_space_uint-returns-clause-complete-goal {𝓁}
+parse_space_uint-returns-clause-complete p v next su =
+    let pos_lt : p.args.pos + 1 < p.uint.i =
+        elim p.after-uint.branch [
+          | inl br ↦
+            let ne : ¬ (p.uint.i ≡ p.args.pos + 1) =
+                λ eq.
+                  let b_eq : p.element-buf-2.value ≡ br.element-buf-3.value =
+                      grind (p.i.is, eq, p.element-buf-2.is, br.element-buf-3.is) in
+                  elim br.after-if-b-lt48-2.branch [
+                    | inl l ↦ omega (b_eq, p.if-buf-lt48.is, l.if-b-lt48.is)
+                    | inr r ↦ omega (b_eq, p.if-buf-gt57.is, r.if-b-gt57.is)
+                  ] in
+            omega (p.uint.invariant.0, ne)
+          | inr ge ↦ omega (p.i.is, p.if-i-end.is, ge.uint-test.is)
+        ] in
+    let max : (b : ℕ) → p.uint.i < p.args.end → get_elem? p.args.buf.now p.uint.i ≡ Some b → (b < 48) ⊎ (57 < b) =
+        λ b lt at.
+          elim p.after-uint.branch [
+            | inl br ↦
+              let b_eq : b ≡ br.element-buf-3.value = grind (at, br.element-buf-3.is) in
+              elim br.after-if-b-lt48-2.branch [
+                | inl l ↦ inl (omega (b_eq, l.if-b-lt48.is))
+                | inr r ↦ inr (omega (b_eq, r.if-b-gt57.is))
+              ]
+            | inr ge ↦ absurd (omega (lt, ge.uint-test.is))
+          ] in
+    let here : SpaceUint p.args.buf.now p.args.pos p.args.end p.uint.n p.uint.i =
+        (pos_lt, p.uint.invariant.1, omega (p.ranges-uint.n, p.wide_words.address_space),
+         grind (p.element-buf.is, p.if-buf-ne32.is), p.uint.invariant.2, max) in
+    let eq = space_uint_unique here su in
+    grind (eq.0, eq.1)
+
+pub scan_ledger_cells-cells-init {𝓁} : needs.scan_ledger_cells-cells-init-goal {𝓁}
+scan_ledger_cells-cells-init p = (omega, omega, omega, omega, cell_begin)
+
+pub scan_ledger_cells-cells-preserved {𝓁} : needs.scan_ledger_cells-cells-preserved-goal {𝓁}
+scan_ledger_cells-cells-preserved p =
+    let s1 = p.parse_space_uint-c_start.ensures.sound p.in-Some.field-0.0 p.in-Some.field-0.1 p.in-Some.is in
+    let s2 = p.parse_space_uint-c_end.ensures.sound p.in-Some-parse_space_uint.field-0.0 p.in-Some-parse_space_uint.field-0.1 p.in-Some-parse_space_uint.is in
+    let s3 = p.parse_space_uint-policy.ensures.sound p.in-Some-parse_space_uint-2.field-0.0 p.in-Some-parse_space_uint-2.field-0.1 p.in-Some-parse_space_uint-2.is in
+    let s4 = p.parse_space_uint-verdict.ensures.sound p.in-Some-parse_space_uint-3.field-0.0 p.in-Some-parse_space_uint-3.field-0.1 p.in-Some-parse_space_uint-3.is in
+    (omega (s1.0, s2.0, s3.0, s4.0), omega s4.1,
+     elim p.if-verdict-ne0.branch [
+       | inl w ↦ omega (w.findings-is, w.findings.is)
+       | inr w ↦ omega w.findings-is
+     ],
+     omega (s1.0, s2.0, s3.0, s4.0),
+     elim p.if-verdict-ne0.branch [
+       | inl w ↦
+         let step = cell_fail p.cells.cur p.in-Some.field-0.1 p.in-Some-parse_space_uint.field-0.1
+             p.in-Some-parse_space_uint-2.field-0.1 p.in-Some-parse_space_uint-3.field-0.1
+             p.in-Some.field-0.0 p.in-Some-parse_space_uint.field-0.0
+             p.in-Some-parse_space_uint-2.field-0.0 p.in-Some-parse_space_uint-3.field-0.0
+             p.cells.slot p.cells.findings p.cells.out p.if-verdict-ne0.out
+             p.cells.invariant.4 s1 s2 s3 s4 omega
+             (elim w.if-emit_compact.branch [
+               | inl em ↦ inl (em.if-emit_compact.is, grind (w.out-is, em.out-is, em.emit_cell_finding.ensures.value))
+               | inr sk ↦ inr (sk.if-emit_compact.is, grind (w.out-is, sk.out-is))
+             ]) in
+         grind (w.findings-is, w.findings.is, p.slot.is, step)
+       | inr w ↦
+         let step = cell_pass p.cells.cur p.in-Some.field-0.1 p.in-Some-parse_space_uint.field-0.1
+             p.in-Some-parse_space_uint-2.field-0.1 p.in-Some-parse_space_uint-3.field-0.1
+             p.in-Some.field-0.0 p.in-Some-parse_space_uint.field-0.0
+             p.in-Some-parse_space_uint-2.field-0.0
+             p.cells.slot p.cells.findings p.cells.out
+             p.cells.invariant.4 s1 s2 s3 (grind (s4, w.if-verdict-ne0.is)) in
+         grind (w.findings-is, w.out-is, p.slot.is, step)
+     ])
+
+pub scan_ledger_row-returns {𝓁} : needs.scan_ledger_row-returns-goal {𝓁}
+scan_ledger_row-returns p =
+    let s1 = p.parse_space_uint-id.ensures.sound p.in-Some.field-0.0 p.in-Some.field-0.1 p.in-Some.is in
+    let s2 = p.parse_space_uint-idx.ensures.sound p.in-Some-parse_space_uint.field-0.0 p.in-Some-parse_space_uint.field-0.1 p.in-Some-parse_space_uint.is in
+    let s3 = p.parse_space_uint-arity.ensures.sound p.in-Some-parse_space_uint-2.field-0.0 p.in-Some-parse_space_uint-2.field-0.1 p.in-Some-parse_space_uint-2.is in
+    let s4 = p.parse_space_uint-status.ensures.sound p.in-Some-parse_space_uint-3.field-0.0 p.in-Some-parse_space_uint-3.field-0.1 p.in-Some-parse_space_uint-3.is in
+    (omega, omega (s1.0, s2.0, s3.0, s4.0, p.scan_ledger_cells-cell_findings.ensures.value.0),
+     omega, omega,
+     inr (
+        p.in-Some.field-0.0, p.in-Some-parse_space_uint.field-0.0,
+        p.in-Some-parse_space_uint-2.field-0.0, p.in-Some-parse_space_uint-3.field-0.0,
+        p.in-Some.field-0.1, p.in-Some-parse_space_uint.field-0.1,
+        p.in-Some-parse_space_uint-2.field-0.1, p.in-Some-parse_space_uint-3.field-0.1,
+        p.scan_ledger_cells-cell_findings.result.0, p.after-if-status-ne0.out,
+        (p.if-pos-end.is, grind (p.element-buf.is, p.if-buf-ne82.is), s1, s2, s3, s4),
+        elim p.after-if-status-ne0.branch [
+          | inl w ↦ inl (omega w.if-status-ne0.is, w.if-emit_compact.is, grind (w.out-is, w.emit_row_finding.ensures.value))
+          | inr w ↦ inr (elim w.not-then-status-ne0.branch [
+                           | inl z ↦ inl z.if-status-ne0.is
+                           | inr f ↦ inr f.if-emit_compact.is
+                         ], w.out-is)
+        ],
+        p.scan_ledger_cells-cell_findings.ensures.value.1,
+        grind default_tactic))
+
+pub scan_ledger-rows-init {𝓁} : needs.scan_ledger-rows-init-goal {𝓁}
+scan_ledger-rows-init p = (omega, omega, omega, omega, omega, ledger_start)
+
+pub scan_ledger-rows-preserved {𝓁} : needs.scan_ledger-rows-preserved-goal {𝓁}
+scan_ledger-rows-preserved p =
+    let next_pos : NextPos p.args.buf.now p.find_nl-end.result p.if-end-len.value =
+        elim p.if-end-len.branch [
+          | inl w ↦ inl (grind default_tactic, grind default_tactic)
+          | inr w ↦ inr (grind default_tactic, grind default_tactic)
+        ] in
+    let step = ledger_step p.rows.pos p.find_nl-end.result p.if-end-len.value
+        (p.rows.rows, p.rows.findings, p.rows.abstract_rows, p.rows.arity_errors)
+        p.scan_ledger_row-r.result.0
+        p.rows.out p.scan_ledger_row-r.result.1
+        p.rows.invariant.5 (grind default_tactic) p.find_nl-end.ensures.value next_pos
+        p.scan_ledger_row-r.ensures.value.4 in
+    (omega, omega, omega, omega, omega, grind step)
+
+-- ---- Local placement scan proofs ----
+
+pub scan_placements-places-init {𝓁} : needs.scan_placements-places-init-goal {𝓁}
+scan_placements-places-init p = (omega, omega, place_empty)
+
+pub scan_placements-places-preserved {𝓁} : needs.scan_placements-places-preserved-goal {𝓁}
+scan_placements-places-preserved p =
+    let row_step : PlaceRowStep p.args.bytes.now p.args.rows.now p.args.emit_rational
+            p.element-rows.value
+            (p.places.rational, p.places.irrational, p.places.error)
+            (p.if-is_local_placement.rational, p.if-is_local_placement.irrational, p.if-is_local_placement.error)
+            p.places.out p.if-is_local_placement.out =
+        elim p.if-is_local_placement.branch [
+          | inl w ↦
+            inr (p.is_local_placement.ensures.sound w.if-is_local_placement.is,
+              elim w.match-evaluate_loaded.branch [
+                | inl ok ↦
+                  elim ok.match-evaluate_loaded-in-Ok.branch [
+                    | inl rat ↦
+                      let ev = w.evaluate_loaded.ensures.rational rat.in-Ok-evaluate_loaded.field-0
+                          (grind (ok.in-Ok.is, rat.in-Ok-evaluate_loaded.is)) in
+                      inl (rat.in-Ok-evaluate_loaded.field-0,
+                           ev.0, ev.1, ev.2, ev.3, ev.4, ev.5, ev.6, ev.7, ev.8, ev.9, ev.10,
+                           grind (w.rational-is, w.irrational-is, w.error-is,
+                                  ok.rational-is, ok.irrational-is, ok.error-is,
+                                  rat.rational-is, rat.irrational-is, rat.rational.is),
+                           elim rat.if-emit_rational.branch [
+                             | inl em ↦ inl (em.if-emit_rational.is,
+                                             grind (w.out-is, ok.out-is, rat.out-is, em.out-is, em.emit_rational_line.ensures.value))
+                             | inr sk ↦ inr (sk.if-emit_rational.is, grind (w.out-is, ok.out-is, rat.out-is, sk.out-is))
+                           ])
+                    | inr irr ↦
+                      let ev = w.evaluate_loaded.ensures.irrational irr.in-Err.field-0
+                          (grind (ok.in-Ok.is, irr.in-Err.is)) in
+                      inr (inl (irr.in-Err.field-0,
+                                ev.0, ev.1, ev.2, ev.3, ev.4, ev.5, ev.6, ev.7, ev.8, ev.9, ev.10,
+                                grind (w.rational-is, w.irrational-is, w.error-is,
+                                       ok.rational-is, ok.irrational-is, ok.error-is,
+                                       irr.rational-is, irr.irrational-is, irr.irrational.is),
+                                grind (w.out-is, ok.out-is, irr.out-is, irr.emit_irrational_line.ensures.value)))
+                  ]
+                | inr err ↦
+                  let ev = w.evaluate_loaded.ensures.err err.in-Err-evaluate_loaded.field-0
+                      err.in-Err-evaluate_loaded.is in
+                  let no_unit : (links : List (ℕ × ℕ)) → ¬ UnitChain p.args.bytes.now p.args.rows.now p.element-rows.value.0 links =
+                      λ links uc.
+                        let ok = w.evaluate_loaded.ensures.complete_unit p.requires.0 p.requires.1 links uc in
+                        grind (ok.1, err.in-Err-evaluate_loaded.is) in
+                  inr (inr (err.in-Err-evaluate_loaded.field-0, ev.0, ev.1, no_unit,
+                            grind (w.rational-is, w.irrational-is, w.error-is,
+                                   err.rational-is, err.irrational-is, err.error-is, err.error.is),
+                            grind (w.out-is, err.out-is, err.emit_place_error_line.ensures.value)))
+              ])
+          | inr w ↦
+            inl (p.is_local_placement.ensures.refused w.if-is_local_placement.is,
+                 grind (w.rational-is, w.irrational-is, w.error-is),
+                 w.out-is)
+        ] in
+    let step = place_step p.places.i p.element-rows.value
+        (p.places.rational, p.places.irrational, p.places.error)
+        (p.if-is_local_placement.rational, p.if-is_local_placement.irrational, p.if-is_local_placement.error)
+        p.places.out p.if-is_local_placement.out
+        p.places.invariant.2 p.element-rows.is row_step in
+    (omega,
+     elim p.if-is_local_placement.branch [
+       | inl w ↦
+         elim w.match-evaluate_loaded.branch [
+           | inl ok ↦
+             elim ok.match-evaluate_loaded-in-Ok.branch [
+               | inl rat ↦ omega (w.rational-is, w.irrational-is, w.error-is,
+                                  ok.rational-is, ok.irrational-is, ok.error-is,
+                                  rat.rational-is, rat.irrational-is, rat.rational.is)
+               | inr irr ↦ omega (w.rational-is, w.irrational-is, w.error-is,
+                                  ok.rational-is, ok.irrational-is, ok.error-is,
+                                  irr.rational-is, irr.irrational-is, irr.irrational.is)
+             ]
+           | inr err ↦ omega (w.rational-is, w.irrational-is, w.error-is,
+                              err.rational-is, err.irrational-is, err.error-is, err.error.is)
+         ]
+       | inr w ↦ omega (w.rational-is, w.irrational-is, w.error-is)
+     ],
+     grind step)
+
+-- ---- ISO 10303-21 string escape proofs ----
+
+hex_unique : {bs : List ℕ} {i j s t : ℕ} → i ≡ j → HexWalk bs i s → HexWalk bs j t → s ≡ t
+hex_unique _ hex_begin hex_begin = refl
+hex_unique eq hex_begin (hex_step _ _ _ _ _ _) = absurd (omega eq)
+hex_unique eq (hex_step _ _ _ _ _ _) hex_begin = absurd (omega eq)
+hex_unique eq (hex_step i s b w at _) (hex_step j t c v at' _) =
+    let eq_i : i ≡ j = omega eq in
+    let eq_s : s ≡ t = hex_unique eq_i w v in
+    let eq_b : b ≡ c = grind (eq_i, at, at') in
+    grind (eq_s, eq_b)
+
+-- A walk that passes byte i read it in the one state that byte i has.
+hex_passes : {bs : List ℕ} {i n s t b : ℕ} →
+    i < n → HexWalk bs i s → At bs i b → HexWalk bs n t → lower_hex s b ≡ false
+hex_passes lt _ _ hex_begin = absurd (omega lt)
+hex_passes {i = i} {s = s} {b = b} lt here at (hex_step j t c w at' ok) =
+    let cases : (i < j) ⊎ (i ≡ j) = omega lt in
+    elim cases [
+      | inl l ↦ hex_passes l here at w
+      | inr eq ↦
+        let eq_s : s ≡ t = hex_unique eq here w in
+        let eq_b : b ≡ c = grind (eq, at, at') in
+        grind (eq_s, eq_b, ok)
+    ]
+
+pub upper_hex-hex-init {𝓁} : needs.upper_hex-hex-init-goal {𝓁}
+upper_hex-hex-init p = (omega, hex_begin)
+
+pub upper_hex-hex-preserved {𝓁} : needs.upper_hex-hex-preserved-goal {𝓁}
+upper_hex-hex-preserved p =
+    let step = hex_step p.hex.i p.hex.state p.element-raw.value p.hex.invariant.1 p.element-raw.is
+        (grind (p.lower_hex.ensures.value, p.if-lower_hex.is)) in
+    (omega, grind (step, p.next_state-state.ensures.value, p.i.is))
+
+pub upper_hex-returns-then-lower_hex-clause-refused {𝓁} : needs.upper_hex-returns-then-lower_hex-clause-refused-goal {𝓁}
+upper_hex-returns-then-lower_hex-clause-refused p _ up =
+    let ok = hex_passes (omega (p.hex-test.is, p.len.ensures.value)) p.hex.invariant.1 p.element-raw.is up.1 in
+    grind (ok, p.lower_hex.ensures.value, p.if-lower_hex.is)
+
+pub upper_hex-returns-clause-sound {𝓁} : needs.upper_hex-returns-clause-sound-goal {𝓁}
+upper_hex-returns-clause-sound p _ =
+    let eq : p.hex.i ≡ length p.args.raw.now = omega (p.hex.invariant.0, p.hex-test.is, p.len.ensures.value) in
+    (p.hex.state, subst (λ n. HexWalk p.args.raw.now n p.hex.state) eq p.hex.invariant.1)
+
+pub scan_strings-tokens-init {𝓁} : needs.scan_strings-tokens-init-goal {𝓁}
+scan_strings-tokens-init p = (omega, string_begin)
+
+pub scan_strings-returns-then-at-len {𝓁} : needs.scan_strings-returns-then-at-len-goal {𝓁}
+scan_strings-returns-then-at-len p =
+    (p.tokens.pos, p.tokens.invariant.1,
+     subst (Trivia p.args.text.now p.tokens.pos)
+       (omega (p.if-at-len.is, p.len-2.ensures.value)) p.trivia-at.ensures.sound)
+
+pub scan_strings-returns {𝓁} : needs.scan_strings-returns-goal {𝓁}
+scan_strings-returns p =
+    let eq : p.tokens.pos ≡ length p.args.text.now =
+        omega (p.tokens.invariant.0, p.tokens-test.is, p.len.ensures.value) in
+    (p.tokens.pos, p.tokens.invariant.1, subst (Trivia p.args.text.now p.tokens.pos) eq trivia_none)
+
+pub scan_strings-tokens-preserved {𝓁} : needs.scan_strings-tokens-preserved-goal {𝓁}
+scan_strings-tokens-preserved p =
+    let tok = p.token-end.ensures.value.2 in
+    let judged : TokenStep p.args.text.now p.args.base p.args.id p.args.emit
+            p.trivia-at.result p.token-end.result.0 p.tokens.bad p.after-if-quoted.bad
+            p.tokens.out p.after-if-quoted.out =
+        elim p.after-if-quoted.branch [
+          | inl w ↦
+            inr (inr (subst (Token p.args.text.now p.trivia-at.result p.token-end.result.0) w.if-quoted.is tok,
+              λ ok. w.strict_string.ensures.refused w.if-not-strict_string.is
+                (subst StrictString (grind (w.split_at.ensures.front, w.split_at-then-quoted.ensures.rest)) ok),
+              w.bad-is,
+              elim w.if-emit.branch [
+                | inl em ↦ inl (em.if-emit.is, grind (w.out-is, em.out-is, em.emit_string_finding.ensures.value))
+                | inr sk ↦ inr (sk.if-emit.is, grind (w.out-is, sk.out-is))
+              ]))
+          | inr w ↦
+            elim w.not-then-quoted.branch [
+              | inl other ↦
+                inl (subst (Token p.args.text.now p.trivia-at.result p.token-end.result.0) other.if-quoted.is tok,
+                     w.bad-is, w.out-is)
+              | inr good ↦
+                inr (inl (subst (Token p.args.text.now p.trivia-at.result p.token-end.result.0) good.if-quoted.is tok,
+                  subst StrictString (grind (good.split_at.ensures.front, good.split_at-then-quoted.ensures.rest))
+                    (good.strict_string.ensures.sound good.if-not-strict_string.is),
+                  w.bad-is, w.out-is))
+            ]
+        ] in
+    (p.token-end.ensures.value.1,
+     string_step p.tokens.pos p.trivia-at.result p.token-end.result.0 p.tokens.bad p.after-if-quoted.bad
+       p.tokens.out p.after-if-quoted.out p.tokens.invariant.1
+       p.trivia-at.ensures.sound p.trivia-at.ensures.ended judged)
+
+pub scan_all_strings-records-init {𝓁} : needs.scan_all_strings-records-init-goal {𝓁}
+scan_all_strings-records-init p = (omega, strings_begin)
+
+pub scan_all_strings-records-preserved {𝓁} : needs.scan_all_strings-records-preserved-goal {𝓁}
+scan_all_strings-records-preserved p =
+    let step = strings_step p.records.i p.element-rows.value p.records.bad p.scan_row_strings-b.result.0
+        p.records.out p.scan_row_strings-b.result.1
+        p.records.invariant.1 p.element-rows.is p.scan_row_strings-b.ensures.value in
+    let flag : (p.records.bad || p.scan_row_strings-b.result.0) ≡ p.after-if-bad.value = grind in
+    (omega, grind (step, flag, p.i.is))
+
+-- ---- Top-level pinned certification proofs ----
+
+pub certify_pinned-returns-clause-refused {𝓁} : needs.certify_pinned-returns-clause-refused-goal {𝓁}
+certify_pinned-returns-clause-refused p _ text viol cert =
+    elim p.after-if-mode-ne52-2.branch [
+      | inl led ↦
+        let eq = p.select-ledger_buf.ensures.complete cert.2 (grind (default_tactic, cert.6)) in
+        grind (led.in_err-ledger_buf.is, eq)
+      | inr w1 ↦
+        elim w1.after-if-mode-ne52-3.branch [
+          | inl inv ↦
+            let eq = w1.select-inv_buf.ensures.complete cert.3 (grind (default_tactic, cert.7)) in
+            grind (inv.in_err-inv_buf.is, eq)
+          | inr w2 ↦
+            elim w2.after-if-mode-ne52-4.branch [
+              | inl unq ↦
+                let eq = w2.select-uniq_buf.ensures.complete cert.4 (grind (default_tactic, cert.8)) in
+                grind (unq.in_err-uniq_buf.is, eq)
+              | inr rest ↦
+                elim rest [
+                  | inl p1 ↦
+                    let syn = p1.certify-proj.ensures.syntax p1.if-proj-eq1.is in
+                    let parsed_syn = p1.parse.ensures.complete syn.0 (Some syn.1) syn.2 in
+                    let parsed_ok = p1.parse.ensures.complete cert.11 None cert.12.1 in
+                    grind (parsed_syn, parsed_ok)
+                  | inr rest2 ↦
+                    elim rest2 [
+                      | inl p3 ↦
+                        let ge = p3.certify-proj.ensures.graph_error p3.if-proj-eq3.is in
+                        ge.1 (ge.0, checked_of_with {rows = cert.11} cert.12)
+                      | inr rnone ↦
+                        let eq = rnone.load-rows.ensures.complete cert.11 cert.12 in
+                        grind (rnone.in_err-rows.is, eq)
+                    ]
+                ]
+            ]
+        ]
+    ]
+
+pub certify_pinned-returns-clause-complete {𝓁} : needs.certify_pinned-returns-clause-complete-goal {𝓁}
+certify_pinned-returns-clause-complete p text viol cert =
+    absurd (certify_pinned-returns-clause-refused p refl text viol cert)
+
+pub certify_pinned-returns-2-clause-refused_graph {𝓁} : needs.certify_pinned-returns-2-clause-refused_graph-goal {𝓁}
+certify_pinned-returns-2-clause-refused_graph p bad =
+    let cw = p.load-rows.ensures.sound p.in_ok-rows.field-0 p.in_ok-rows.is in
+    absurd (bad (checked_of_with {rows = p.in_ok-rows.field-0} cw))
+
+pub certify_pinned-scan_placements-place_counts-requires {𝓁} :
+    needs.certify_pinned-scan_placements-place_counts-requires-goal {𝓁}
+certify_pinned-scan_placements-place_counts-requires p =
+    let rows_ok = p.load-rows.ensures.sound p.in_ok-rows.field-0 p.in_ok-rows.is in
+    (λ t. grind (p.deref-5.ensures.value, p.deref-9.ensures.value, p.is_sorted_rows-sorted.ensures.sound t),
+     grind (p.deref-9.ensures.value, unique_rows_of_checked_with rows_ok))
+
+pub certify_pinned-returns-2-clause-sound {𝓁} : needs.certify_pinned-returns-2-clause-sound-goal {𝓁}
+certify_pinned-returns-2-clause-sound p text viol eq =
+    let proj_cases : (p.certify-proj.result ≡ 0) ⊎ (p.certify-proj.result ≡ 2) =
+        omega (p.certify-proj.ensures.status, p.if-proj-eq1.is, p.if-proj-eq3.is) in
+    let proj_ok : ProjectStatus p.args.bytes.now p.certify-proj.result =
+        elim proj_cases [
+          | inl z ↦ inl (z, p.certify-proj.ensures.accepted z)
+          | inr t ↦ inr (t, p.certify-proj.ensures.violation t)
+        ] in
+    let rows_ok = p.load-rows.ensures.sound p.in_ok-rows.field-0 p.in_ok-rows.is in
+    let wr11_ok : Wr11Result p.args.bytes.now p.args.mode p.args.four.0 p.args.three.0
+            (not p.args.full) p.scan_flag_lines-uniq_counts.result.1
+            p.match-wr11_opt.value-field-0 p.match-wr11_opt.value-field-1 p.match-wr11_opt.value-field-2 =
+        elim p.match-wr11_opt.branch [
+          | inl sw ↦
+            inl (sw.in-Some.field-0,
+                 grind (default_tactic, p.deref-3.ensures.value, p.deref-4.ensures.value,
+                        p.select-wr11_opt.ensures.sound sw.in-Some.field-0 sw.in-Some.is),
+                 grind (default_tactic, p.compact.is, sw.deref-in-Some.ensures.value,
+                        sw.value-field-0-is, sw.value-field-1-is, sw.scan_flag_lines-wc.ensures.value),
+                 sw.value-field-2-is)
+          | inr nw ↦
+            inr (λ out sel.
+                   let eq_sel = p.select-wr11_opt.ensures.complete out
+                       (grind (default_tactic, p.deref-3.ensures.value, p.deref-4.ensures.value, sel)) in
+                   grind (nw.in-None.is, eq_sel),
+                 nw.value-field-0-is,
+                 grind (nw.value-field-2-is, nw.emit_wr11_err-raw.ensures.value),
+                 grind (default_tactic, nw.value-field-1-is, nw.deref-in-None.ensures.value,
+                        nw.emit_wr11_err-raw.ensures.value, nw.extend_from_slice.ensures.value))
+        ] in
+    (elim p.not-then-mode-ne52.branch [
+       | inl m4 ↦ inl m4.if-mode-ne52.is
+       | inr m3 ↦ inr m3.if-mode-ne51.is
+     ],
+     grind (p.x3.is, p.matches.ensures.sound p.if-not-matches.is),
+     p.in_ok-ledger_buf.field-0, p.in_ok-inv_buf.field-0, p.in_ok-uniq_buf.field-0, p.match-wr11_opt.value-field-2,
+     grind (default_tactic, p.select-ledger_buf.ensures.sound p.in_ok-ledger_buf.field-0 p.in_ok-ledger_buf.is),
+     grind (default_tactic, p.select-inv_buf.ensures.sound p.in_ok-inv_buf.field-0 p.in_ok-inv_buf.is),
+     grind (default_tactic, p.select-uniq_buf.ensures.sound p.in_ok-uniq_buf.field-0 p.in_ok-uniq_buf.is),
+     p.certify-proj.result, proj_ok,
+     p.in_ok-rows.field-0, rows_ok,
+     p.scan_ledger-ledger_counts.result.0,
+     p.scan_flag_lines-inv_counts.result.0,
+     p.scan_flag_lines-uniq_counts.result.0,
+     p.match-wr11_opt.value-field-0,
+     p.scan_placements-place_counts.result.0,
+     p.scan_ledger-ledger_counts.result.1,
+     p.scan_flag_lines-inv_counts.result.1,
+     p.scan_flag_lines-uniq_counts.result.1,
+     p.match-wr11_opt.value-field-1,
+     p.if-compact.body4,
+     p.scan_placements-place_counts.result.1,
+     p.write_header_summary-out.result,
+     grind (default_tactic, p.compact.is, p.deref-6.ensures.value, p.new.ensures.value, p.scan_ledger-ledger_counts.ensures.value),
+     grind (default_tactic, p.compact.is, p.deref-7.ensures.value, p.scan_flag_lines-inv_counts.ensures.value),
+     grind (default_tactic, p.compact.is, p.deref-8.ensures.value, p.scan_flag_lines-uniq_counts.ensures.value),
+     wr11_ok,
+     elim p.if-compact.branch [
+       | inl c ↦ inr (grind (p.compact.is, c.if-compact.is),
+                      grind (c.body4-is, c.emit_project_finding.ensures.value))
+       | inr f ↦ inl (grind (p.compact.is, f.if-compact.is), f.body4-is)
+     ],
+     grind (default_tactic, p.deref-9.ensures.value, p.new-2.ensures.value, p.scan_placements-place_counts.ensures.value),
+     p.write_header_summary-out.ensures.value,
+     p.scan_all_strings-bad_strings.result.0, p.scan_all_strings-bad_strings.result.1,
+     grind (default_tactic, p.compact.is, p.scan_all_strings-bad_strings.ensures.value),
+     grind only (eq, p.verdict-violated.ensures.value),
+     elim p.if-full.branch [
+       | inl fl ↦
+         inl (fl.if-full.is, fl.borrow-emit_project_finding-then-full.new,
+              grind only (default_tactic, fl.deref-then-full.ensures.value, fl.extend_from_slice-then-full.ensures.value,
+                          fl.deref-then-full-2.ensures.value, fl.extend_from_slice-then-full-2.ensures.value,
+                          fl.deref-then-full-3.ensures.value, fl.extend_from_slice-then-full-3.ensures.value,
+                          fl.deref-then-full-4.ensures.value, fl.extend_from_slice-then-full-4.ensures.value,
+                          fl.emit_project_finding-then-full.ensures.value),
+              grind (default_tactic, eq, fl.out-is, fl.deref-then-full-5.ensures.value,
+                     fl.extend_from_slice-then-full-5.ensures.value))
+       | inr cp ↦
+         inr (cp.if-full.is,
+              grind only (default_tactic, eq, cp.out-is, cp.deref-else-full.ensures.value,
+                     cp.extend_from_slice-else-full.ensures.value, cp.deref-else-full-2.ensures.value,
+                     cp.extend_from_slice-else-full-2.ensures.value,
+                     cp.deref-else-full-3.ensures.value, cp.extend_from_slice-else-full-3.ensures.value))
+     ])
+
+-- ---- Top-level dynamic (.exp) certification proofs ----
+
+pub certify_dynamic-returns-in_err-ledger_buf-clause-complete {𝓁} :
+    needs.certify_dynamic-returns-in_err-ledger_buf-clause-complete-goal {𝓁}
+certify_dynamic-returns-in_err-ledger_buf-clause-complete p text viol cert =
+    absurd (p.compile_and_render-ledger_buf.ensures.refused p.in_err-ledger_buf.is cert.0 cert.1)
+
+pub certify_dynamic-returns-in_err-ledger_buf-clause-refused {𝓁} :
+    needs.certify_dynamic-returns-in_err-ledger_buf-clause-refused-goal {𝓁}
+certify_dynamic-returns-in_err-ledger_buf-clause-refused p _ text viol cert =
+    p.compile_and_render-ledger_buf.ensures.refused p.in_err-ledger_buf.is cert.0 cert.1
+
+pub certify_dynamic-returns-then-proj-eq1-clause-complete {𝓁} :
+    needs.certify_dynamic-returns-then-proj-eq1-clause-complete-goal {𝓁}
+certify_dynamic-returns-then-proj-eq1-clause-complete p text viol cert =
+    let syn = p.certify-proj.ensures.syntax p.if-proj-eq1.is in
+    let parsed_syn = p.parse.ensures.complete syn.0 (Some syn.1) syn.2 in
+    let parsed_ok = p.parse.ensures.complete cert.4 None cert.5.1 in
+    absurd (grind (parsed_syn, parsed_ok))
+
+pub certify_dynamic-returns-then-proj-eq1-clause-refused {𝓁} :
+    needs.certify_dynamic-returns-then-proj-eq1-clause-refused-goal {𝓁}
+certify_dynamic-returns-then-proj-eq1-clause-refused p _ text viol cert =
+    let syn = p.certify-proj.ensures.syntax p.if-proj-eq1.is in
+    let parsed_syn = p.parse.ensures.complete syn.0 (Some syn.1) syn.2 in
+    let parsed_ok = p.parse.ensures.complete cert.4 None cert.5.1 in
+    grind (parsed_syn, parsed_ok)
+
+pub certify_dynamic-returns-clause-refused_schema {𝓁} :
+    needs.certify_dynamic-returns-clause-refused_schema-goal {𝓁}
+certify_dynamic-returns-clause-refused_schema p bad =
+    absurd (bad p.in_ok-ledger_buf.field-0
+        (p.compile_and_render-ledger_buf.ensures.sound p.in_ok-ledger_buf.field-0 p.in_ok-ledger_buf.is))
+
+pub certify_dynamic-scan_placements-place_counts-requires {𝓁} :
+    needs.certify_dynamic-scan_placements-place_counts-requires-goal {𝓁}
+certify_dynamic-scan_placements-place_counts-requires p =
+    let rows_ok = p.load-rows.ensures.sound p.in_ok-rows.field-0 p.in_ok-rows.is in
+    (λ t. grind (p.deref.ensures.value, p.deref-3.ensures.value, p.is_sorted_rows-sorted.ensures.sound t),
+     grind (p.deref-3.ensures.value, unique_rows_of_checked_with rows_ok))
+
+pub certify_dynamic-returns-clause-sound {𝓁} :
+    needs.certify_dynamic-returns-clause-sound-goal {𝓁}
+certify_dynamic-returns-clause-sound p text viol eq =
+    let led_ok = p.compile_and_render-ledger_buf.ensures.sound p.in_ok-ledger_buf.field-0 p.in_ok-ledger_buf.is in
+    let proj_cases : (p.certify-proj.result ≡ 0) ⊎ (p.certify-proj.result ≡ 2) =
+        omega (p.certify-proj.ensures.status, p.if-proj-eq1.is, p.if-proj-eq3.is) in
+    let proj_ok : ProjectStatus p.args.ifc_bytes.now p.certify-proj.result =
+        elim proj_cases [
+          | inl z ↦ inl (z, p.certify-proj.ensures.accepted z)
+          | inr t ↦ inr (t, p.certify-proj.ensures.violation t)
+        ] in
+    let rows_ok = p.load-rows.ensures.sound p.in_ok-rows.field-0 p.in_ok-rows.is in
+    (p.in_ok-ledger_buf.field-0, led_ok,
+     p.certify-proj.result, proj_ok,
+     p.in_ok-rows.field-0, rows_ok,
+     p.scan_ledger-ledger_counts.result.0,
+     p.scan_placements-place_counts.result.0,
+     p.scan_ledger-ledger_counts.result.1,
+     p.borrow-emit_project_finding.new,
+     p.scan_placements-place_counts.result.1,
+     p.write_header_summary-out.result,
+     grind (default_tactic, p.deref-2.ensures.value, p.new.ensures.value, p.scan_ledger-ledger_counts.ensures.value),
+     p.emit_project_finding.ensures.value,
+     grind (default_tactic, p.deref-3.ensures.value, p.new-2.ensures.value, p.scan_placements-place_counts.ensures.value),
+     p.write_header_summary-out.ensures.value,
+     p.scan_all_strings-bad_strings.result.0, p.scan_all_strings-bad_strings.result.1,
+     grind (default_tactic, p.scan_all_strings-bad_strings.ensures.value),
+     grind only (eq, p.verdict-violated.ensures.value),
+     grind only (default_tactic, eq, p.deref-5.ensures.value, p.extend_from_slice.ensures.value,
+            p.deref-6.ensures.value, p.extend_from_slice-2.ensures.value,
+            p.deref-7.ensures.value, p.extend_from_slice-3.ensures.value))

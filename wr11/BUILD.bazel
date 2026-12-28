@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "wr11",
+    visibility = ["//visibility:public"],
+    deps = ["//ids", "//sources", "//roles", "//parser", "//profile", "//binding", "//dispatch", "//wire", "@rattle//library/std"],
+)

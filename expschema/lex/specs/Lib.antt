@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, leb, eqb, cond, Option, Some, None, drop
+from native.List use get_elem?
+pub from Rattle.scanner.specs use digit, letter, space
+pub from Rattle.kinds.specs use upper
+
+abbrev pub Word : Type 0
+Word = List ℕ
+abbrev pub Statement : Type 0
+Statement = List Word
+abbrev pub Buffer : Type 0
+Buffer = List Statement × Statement
+abbrev pub State : Type 0
+State = ℕ × ℕ × Word × Buffer
+
+abbrev emit : Buffer → Word → Buffer
+emit o w = (o.0, o.1 ++ [ w ])
+
+abbrev pub normal : Buffer → ℕ → State
+normal o b =
+    cond (space b) (0, 0, [], o)
+   (cond (eqb b 59) (0, 0, [], (o.0 ++ [ o.1 ], []))
+   (cond (eqb b 39) (8, 0, [], emit o [ 39 ])
+   (cond (eqb b 40) (4, 0, [], o)
+   (cond (eqb b 45) (3, 0, [], o)
+   (cond (letter b) (1, 0, [ upper b ], o)
+   (cond (digit b) (2, 0, [ b ], o) (0, 0, [], emit o [ b ])))))))
+
+abbrev pub word : ℕ → Word → Buffer → ℕ → State
+word m w o b =
+    cond (digit b || (eqb m 1 && (letter b || eqb b 95)) || (eqb m 2 && eqb b 46))
+        (m, 0, w ++ [ upper b ], o) (normal (emit o w) b)
+
+abbrev pub comment : ℕ → ℕ → ℕ → ℕ × ℕ
+comment m d b =
+    cond (eqb m 10)
+        (cond (eqb b 42) (cond (leb 4294967295 d) (11, d) (5, d + 1))
+        (cond (eqb b 40) (10, d) (5, d)))
+   (cond (eqb m 6)
+        (cond (eqb b 41) (cond (leb d 1) (0, 0) (5, d - 1))
+        (cond (eqb b 42) (6, d) (cond (eqb b 40) (10, d) (5, d))))
+        (cond (eqb b 42) (6, d) (cond (eqb b 40) (10, d) (5, d))))
+
+abbrev pub hidden : ℕ → ℕ → ℕ → ℕ × ℕ
+hidden m d b =
+    cond (eqb m 7) (cond (eqb b 10) 0 7, 0)
+   (cond (eqb m 8) (cond (eqb b 39) 9 8, 0)
+   (cond (eqb m 11) (11, d) (comment m d b)))
+
+abbrev pub step : State → ℕ → State
+step s b =
+    let m = s.0 in let d = s.1 in let w = s.2 in let o = s.3 in
+    cond (eqb m 1 || eqb m 2) (word m w o b)
+   (cond (eqb m 3) (cond (eqb b 45) (7, 0, w, o) (normal (emit o [ 45 ]) b))
+   (cond (eqb m 4) (cond (eqb b 42) (5, 1, w, o) (normal (emit o [ 40 ]) b))
+   (cond (eqb m 9 && eqb b 39) (8, 0, w, o)
+   (cond ((leb 5 m && leb m 8) || eqb m 10 || eqb m 11)
+        (let r = hidden m d b in (r.0, r.1, w, o))
+        (normal o b)))))
+
+abbrev pub run : State → Word → State
+run s [] = s
+run s (b ∷ bs) = run (step s b) bs
+
+abbrev pub start : State
+start = (0, 0, [], ([], []))
+
+abbrev pub scan : Word → Option (List Statement)
+scan bs = let s = run start bs in
+    cond ((eqb s.0 0 || eqb s.0 7) && eqb s.1 0 && eqb (length s.3.1) 0) (Some s.3.0) None
+
+abbrev byte : Option ℕ → ℕ
+byte None = 0
+byte (Some b) = b
+
+abbrev bom : Word → Bool
+bom bs = leb 3 (length bs) && eqb (byte (get_elem? bs 0)) 239 && eqb (byte (get_elem? bs 1)) 187 && eqb (byte (get_elem? bs 2)) 191
+
+abbrev pub lex : Word → Option (List Statement)
+lex bs = cond (bom bs) (scan (drop 3 bs)) (scan bs)

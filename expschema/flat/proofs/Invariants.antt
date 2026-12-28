@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, ◌-◌, length, ◌+◌
+from RattleGenerated.Prelude use ◌++◌, []
+from Rattle.expflat.crate.given use locate-given, parents-given, well_founded-given, alias-given, resolve-size-type, inherited-given, distinct-given, policy-given, inherited_all-given, explicit-given, apply-given, flatten-size-type, encode-given, table-given, validate-given, references-given, ordered-given
+use Rattle.expflat.specs as S
+
+abbrev pub locate {𝓁} : locate-given {𝓁, _}
+locate = record {
+  loop-e = λ p. (p.i + length p.e-iterator ≡ length p.es.now)
+    × (S.find p.e-iterator p.key.now p.i ≡ S.find p.es.now p.key.now 0);
+}
+
+abbrev pub parents {𝓁} : parents-given {𝓁, _}
+parents = record {
+  loop-e = λ p. (S.pointers p.es.now p.e-iterator p.ps ≡ S.parents p.es.now)
+      × (length p.ps + length p.e-iterator ≡ length p.es.now + 1);
+}
+
+abbrev pub well_founded {𝓁} : well_founded-given {𝓁, _}
+well_founded = record {
+  loop-i = λ p. (p.i ≤ length p.ps.now) × S.Forest p.ps.now p.i × (1 ≤ p.i);
+  loop-i-measure = λ p. length p.ps - p.i;
+}
+
+abbrev pub alias {𝓁} : alias-given {𝓁, _}
+alias = record { loop-a = λ p. S.alias p.a-iterator p.key.now ≡ S.alias p.aliases.now p.key.now; }
+
+abbrev pub resolve-size {𝓁} : resolve-size-type {𝓁}
+resolve-size db key fuel = fuel
+
+abbrev pub inherited {𝓁} : inherited-given {𝓁, _}
+inherited = record { loop-slot = λ p. S.inherited p.slot-iterator p.pair.now ≡ S.inherited p.slots.now p.pair.now; }
+
+abbrev pub distinct {𝓁} : distinct-given {𝓁, _}
+distinct = record { loop-slot = λ p. S.distinct p.slot-iterator p.key.now ≡ S.distinct p.slots.now p.key.now; }
+
+abbrev pub policy {𝓁} : policy-given {𝓁, _}
+policy = record {
+  loop-pair = λ p. S.policy p.slot.now p.pair-iterator p.rules.now ≡ S.policy p.slot.now p.overrides.now p.rules.now;
+  loop-rule = λ p. S.signs p.slot.now p.rule-iterator ≡ S.policy p.slot.now p.overrides.now p.rules.now;
+}
+
+abbrev pub inherited_all {𝓁} : inherited_all-given {𝓁, _}
+inherited_all = record { loop-pair = λ p. S.inherited_all p.slots.now p.pair-iterator ≡ S.inherited_all p.slots.now p.pairs.now; }
+
+abbrev pub explicit {𝓁} : explicit-given {𝓁, _}
+explicit = record {
+  loop-f = λ p. S.explicit p.db.now p.owner.now p.f-iterator p.slots
+      ≡ S.explicit p.db.now p.owner.now p.fields.now p.args.slots;
+}
+
+abbrev pub apply {𝓁} : apply-given {𝓁, _}
+apply = record { loop-slot = λ p. S.apply p.e.now p.slot-iterator p.out ≡ S.apply p.e.now p.slots.now []; }
+
+abbrev pub flatten-size {𝓁} : flatten-size-type {𝓁}
+flatten-size db ps id fuel = fuel
+
+abbrev pub encode {𝓁} : encode-given {𝓁, _}
+encode = record { loop-slot = λ p. p.out ++ S.encode p.slot-iterator ≡ S.encode p.slots.now; }
+
+abbrev pub table {𝓁} : table-given {𝓁, _}
+table = record {
+  loop-e = λ p. (S.table p.db.now p.ps.now p.e-iterator p.out ≡ S.table p.db.now p.ps.now p.db.now.0 [])
+      × (length p.out + length p.e-iterator ≡ length p.db.now.0);
+}
+
+abbrev pub validate {𝓁} : validate-given {𝓁, _}
+validate = record { loop-a = λ p. S.validate p.db.now p.a-iterator ≡ S.validate p.db.now p.db.now.1; }
+
+abbrev pub references {𝓁} : references-given {𝓁, _}
+references = record { loop-word = λ p. S.references p.db.now p.word-iterator ≡ S.references p.db.now p.words.now; }
+
+abbrev pub ordered {𝓁} : ordered-given {𝓁, _}
+ordered = record {
+  loop-i = λ p. (1 ≤ p.i) × (p.i ≤ length p.es.now) × S.AdjOrdered p.es.now p.i;
+  loop-i-measure = λ p. length p.es - p.i;
+}

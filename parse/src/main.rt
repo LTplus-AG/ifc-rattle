@@ -1,0 +1,32 @@
+//! Keep the platform adapter outside the total byte-to-byte transformation.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+ghost { from Rattle.parser.specs use File, Row };
+ghost { from Rattle.wire.specs use Wire };
+
+#[total]
+fn trace(bytes: &[u8]) -> Vec<u8>
+    ensures { (rows : List Row) × (status : Option ℕ) × File bytes.now rows status × Wire rows status result }
+    ensures complete {
+        (rows : List Row) (status : Option ℕ) → File bytes.now rows status → Wire rows status result
+    }
+    ensures exact {
+        (rows : List Row) (status : Option ℕ) (out : List ℕ) →
+            File bytes.now rows status → Wire rows status out → result ≡ out
+    }
+{
+    let (rows, status) = parser::parse(bytes);
+    wire::encode(&rows, status)
+}
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 1;
+    }
+    let output = trace(&bytes);
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 1 } else { 0 }
+}

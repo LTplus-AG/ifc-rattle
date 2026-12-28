@@ -1,0 +1,58 @@
+from Prim.Native.Nat use suc, ◌^◌
+from native.Nat use mul_assoc, mul-one, pow-suc, pow-zero
+from std.Path use ap, sym, ◌∙◌
+from RattleGenerated.Prelude use
+    List, ℕ, Bool, true, false, length, cond, ◌+◌, ◌-◌, ◌*◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+pub from Rattle.fixed.specs use Sign
+pub from Rattle.scanner.specs use At, Away, NotClass, digit
+
+-- Decimal concatenation over unbounded naturals. The fractional run starts
+-- with the whole digits as its prefix, so no division or rounding occurs.
+pub data Decimal (bs : List ℕ) (start prefix : ℕ) : ℕ → ℕ → Type 0 where
+  begin : Decimal bs start prefix start prefix
+  append : (i v b : ℕ) → Decimal bs start prefix i v
+      → At bs i b → digit b ≡ true
+      → Decimal bs start prefix (i + 1) (v * 10 + (b - 48))
+
+abbrev pub Run : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Run bs s prefix j v =
+    (s ≤ j) × (j ≤ length bs) × Decimal bs s prefix j v × NotClass digit bs j
+
+-- At least one digit in total, allowing a leading or trailing dot.
+abbrev pub Mantissa : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Mantissa bs s end raw places =
+    ((s < end) × (places ≡ 0) × Run bs s 0 end raw × Away bs end 46)
+    ⊎ ((j w : ℕ) × Run bs s 0 j w × At bs j 46 × Run bs (j + 1) w end raw
+        × ((s < j) ⊎ (j + 1 < end)) × (places ≡ end - (j + 1)))
+
+-- No exponent, or exactly e-/E- followed by one digit.
+abbrev pub Exponent : List ℕ → ℕ → ℕ → Type 0
+Exponent bs i e =
+    ((i ≡ length bs) × (e ≡ 0)) ⊎
+    ((i + 3 ≡ length bs) × (At bs i 69 ⊎ At bs i 101) × At bs (i + 1) 45
+      × (e ≤ 9) × At bs (i + 2) (48 + e))
+
+-- Padded n k m represents m = n times ten to the power k.
+pub data Padded (n : ℕ) : ℕ → ℕ → Type 0 where
+  initial : Padded n 0 n
+  add_zero : (k m : ℕ) → Padded n k m → Padded n (k + 1) (m * 10)
+
+abbrev pub Magnitude : List ℕ → ℕ → ℕ → Type 0
+Magnitude bs s m =
+    (end raw places e : ℕ) × Mantissa bs s end raw places × Exponent bs end e
+    × (places + e ≤ 18) × Padded raw (18 - (places + e)) m × (m ≤ 1000000000000000000000)
+
+-- Coordinates are scaled by 10^18 and biased by 1000 times that scale.
+abbrev pub Wide : List ℕ → ℕ → Type 0
+Wide bs v = (s : ℕ) × (neg : Bool) × (m : ℕ) × Sign bs s neg × Magnitude bs s m
+    × (v ≡ cond neg (1000000000000000000000 - m) (1000000000000000000000 + m))
+
+-- Each accepted scale factor has the ordinary base-ten interpretation.
+pub padding_exact : {n k m : ℕ} → Padded n k m → m ≡ n * 10 ^ k
+padding_exact {n} Padded.initial =
+    sym (ap (λ it. n * it) (pow-zero 10) ∙ mul-one n)
+padding_exact {n} (Padded.add_zero k m prev) =
+    let step : 10 ^ (k + 1) ≡ 10 ^ k * 10 =
+        ap (λ it. 10 ^ it) (let eq : k + 1 ≡ suc k = omega in eq) ∙ pow-suc 10 k in
+    ap (λ it. it * 10) (padding_exact prev)
+      ∙ mul_assoc n (10 ^ k) 10 ∙ ap (λ it. n * it) (sym step)

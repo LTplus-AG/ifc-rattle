@@ -1,0 +1,120 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs.Grammar use Literal, Text, At, Pair, Away, PageDir, NotPageDir, printable
+from Rattle.scanner.specs.Grammar.Text use initial, ordinary, doubled, escaped_bs, page_dir
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Path use subst
+
+pub text-forward : {bs : List ℕ} {s i : ℕ} → Text bs s i → s ≤ i
+text-forward initial = omega
+text-forward (ordinary i b path _ _ _) = omega (text-forward path)
+text-forward (doubled i path _) = omega (text-forward path)
+text-forward (escaped_bs i path _) = omega (text-forward path)
+text-forward (page_dir i path _) = omega (text-forward path)
+
+pub literal-progress : {bs : List ℕ} {s i : ℕ} → Literal bs s i → s < i
+literal-progress {bs} {s} {i} lit =
+    let bound = at_bound bs (i - 1) lit.1 in
+    let pos : 0 < i = grind in
+    omega (text-forward lit.0)
+
+-- Forward step relation for Text: every reachable boundary has at most one legal step.
+abbrev TextStep : List ℕ → ℕ → ℕ → Type 0
+TextStep bs i j =
+    ((b : ℕ) × (j ≡ i + 1) × At bs i b × (b ≢ 39) × (b ≡ 92 → Away bs (i + 1) 92 × NotPageDir bs i))
+    ⊎ ((j ≡ i + 2) × Pair bs i 39 39)
+    ⊎ ((j ≡ i + 2) × Pair bs i 92 92)
+    ⊎ ((j ≡ i + 4) × PageDir bs i)
+
+away_clash : {bs : List ℕ} {i b : ℕ} → Away bs i b → At bs i b → ⊥
+away_clash {bs} {i} away a = grind (at_bound bs i a)
+
+not_page_clash : {bs : List ℕ} {i : ℕ} → NotPageDir bs i → PageDir bs i → ⊥
+not_page_clash (inl bad) p = away_clash bad p.1
+not_page_clash (inr (inl bad)) p = away_clash bad p.2
+not_page_clash {bs} {i} (inr (inr (inl eof))) p =
+    omega (at_bound bs (i + 3) p.3.1)
+not_page_clash (inr (inr (inr bad))) p = grind
+
+text_step_forward : {bs : List ℕ} {i j : ℕ} → TextStep bs i j → i < j
+text_step_forward (inl a) = omega
+text_step_forward (inr (inl a)) = omega
+text_step_forward (inr (inr (inl a))) = omega
+text_step_forward (inr (inr (inr a))) = omega
+
+text_step_unique : {bs : List ℕ} {i j k : ℕ}
+    → TextStep bs i j → TextStep bs i k → j ≡ k
+text_step_unique (inl a) (inl b) = omega
+text_step_unique (inl a) (inr (inl b)) = absurd (a.3 (grind))
+text_step_unique (inl a) (inr (inr (inl b))) =
+    absurd (away_clash (a.4 (grind)).0 b.1.1)
+text_step_unique (inl a) (inr (inr (inr b))) =
+    absurd (not_page_clash (a.4 (grind)).1 b.1)
+text_step_unique (inr (inl a)) (inl b) = absurd (b.3 (grind))
+text_step_unique (inr (inl a)) (inr (inl b)) = omega
+text_step_unique (inr (inl a)) (inr (inr (inl b))) = absurd grind
+text_step_unique (inr (inl a)) (inr (inr (inr b))) = absurd grind
+text_step_unique (inr (inr (inl a))) (inl b) =
+    absurd (away_clash (b.4 (grind)).0 a.1.1)
+text_step_unique (inr (inr (inl a))) (inr (inl b)) = absurd grind
+text_step_unique (inr (inr (inl a))) (inr (inr (inl b))) = omega
+text_step_unique (inr (inr (inl a))) (inr (inr (inr b))) = absurd grind
+text_step_unique (inr (inr (inr a))) (inl b) =
+    absurd (not_page_clash (b.4 (grind)).1 a.1)
+text_step_unique (inr (inr (inr a))) (inr (inl b)) = absurd grind
+text_step_unique (inr (inr (inr a))) (inr (inr (inl b))) = absurd grind
+text_step_unique (inr (inr (inr a))) (inr (inr (inr b))) = omega
+
+text_step_not_close : {bs : List ℕ} {i j : ℕ}
+    → TextStep bs i j → At bs i 39 → Away bs (i + 1) 39 → ⊥
+text_step_not_close (inl a) q away = a.3 (grind)
+text_step_not_close (inr (inl a)) q away = away_clash away a.1.1
+text_step_not_close (inr (inr (inl a))) q away = grind
+text_step_not_close (inr (inr (inr a))) q away = grind
+
+data TextWalk (bs : List ℕ) (end : ℕ) : ℕ → Type 0 where
+  text_done : TextWalk bs end end
+  text_cons : (i j : ℕ) → TextStep bs i j → TextWalk bs end j → TextWalk bs end i
+
+text_before : {bs : List ℕ} {s i end : ℕ}
+    → Text bs s i → TextWalk bs end i → TextWalk bs end s
+text_before initial tail = tail
+text_before (ordinary i b prev at neq not_bs) tail =
+    text_before prev (text_cons i (i + 1) (inl (b, refl, at, neq, not_bs)) tail)
+text_before (doubled i prev pair) tail =
+    text_before prev (text_cons i (i + 2) (inr (inl (refl, pair))) tail)
+text_before (escaped_bs i prev pair) tail =
+    text_before prev (text_cons i (i + 2) (inr (inr (inl (refl, pair)))) tail)
+text_before (page_dir i prev p) tail =
+    text_before prev (text_cons i (i + 4) (inr (inr (inr (refl, p)))) tail)
+
+text_walk_forward : {bs : List ℕ} {end i : ℕ} → TextWalk bs end i → i ≤ end
+text_walk_forward text_done = omega
+text_walk_forward (text_cons _ _ step tail) =
+    omega (text_step_forward step, text_walk_forward tail)
+
+text_walk_before_close : {bs : List ℕ} {i j k : ℕ}
+    → TextWalk bs i k → At bs i 39 → Away bs (i + 1) 39 → TextWalk bs j k → j ≤ i
+text_walk_before_close text_done q away text_done = omega
+text_walk_before_close text_done q away (text_cons _ _ step _) =
+    absurd (text_step_not_close step q away)
+text_walk_before_close (text_cons _ _ step tail) q away text_done =
+    omega (text_step_forward step, text_walk_forward tail)
+text_walk_before_close {bs} {j = j} (text_cons _ _ step tail) q away (text_cons _ _ step2 tail2) =
+    let eq = text_step_unique step step2 in
+    text_walk_before_close tail q away (subst (TextWalk bs j) (grind eq) tail2)
+
+-- A Text derivation can never cross an unpaired closing apostrophe.
+pub text-before-close : {bs : List ℕ} {s i j : ℕ} → Literal bs s i → Text bs s j → j < i
+text-before-close {bs} {s} {i} {j} lit path =
+    let bound = at_bound bs (i - 1) lit.1 in
+    let pos : 0 < i = grind in
+    let le = text_walk_before_close
+        (text_before lit.0 text_done) lit.1 (grind lit.2) (text_before path text_done) in
+    omega
+
+pub literal-unique : {bs : List ℕ} {s i j : ℕ} → Literal bs s i → Literal bs s j → i ≡ j
+literal-unique a b = omega (text-before-close a b.0, text-before-close b a.0)
+
+pub literal-unclosed : {bs : List ℕ} {s i : ℕ} → Literal bs s i → Text bs s (length bs) → ⊥
+literal-unclosed {bs} {s} {i} lit path =
+    omega (at_bound bs (i - 1) lit.1, text-before-close lit path)

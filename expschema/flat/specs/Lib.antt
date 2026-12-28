@@ -1,0 +1,357 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false
+from native.List use get_elem?
+pub from Rattle.explex.specs use Word, Statement
+from Rattle.conformance.specs use Accepts, Path
+from Rattle.conformance.specs.Path use here, follow
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use ◌≤◌, ◌<◌, refl
+from std.Bool use not
+from Rattle.expsign.specs use same, name
+from Rattle.expdecl.specs use Schema, Entity, Field, Alias, Pair, Rule
+from RattleGenerated.Prelude use ◌⊎◌, inl, inr
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.core.specs.Lemmas.Traits.Cmp use text_total, list_partial, equals_itself
+
+abbrev pub Table : Type 0
+Table = List (Word × Word × Bool)
+abbrev pub Slot : Type 0
+Slot = Word × Word × ℕ × Bool
+
+abbrev pub NameLt : Word → Word → Type 0
+NameLt a b = cmp.text_cmp a b ≡ cmp.Less
+
+abbrev pub AdjOrdered : List Entity → ℕ → Type 0
+AdjOrdered es n = (k : ℕ) (a b : Entity) → k + 1 < n → get_elem? es k ≡ Some a
+    → get_elem? es (k + 1) ≡ Some b → NameLt a.0 b.0
+
+abbrev pub OrderedEntities : List Entity → Type 0
+OrderedEntities es = (i j : ℕ) (a b : Entity) → i < j → get_elem? es i ≡ Some a
+    → get_elem? es j ≡ Some b → NameLt a.0 b.0
+
+abbrev pub StrictlySorted : Table → Type 0
+StrictlySorted t = (i j : ℕ) (a b : Word × Word × Bool) → i < j
+    → get_elem? t i ≡ Some a → get_elem? t j ≡ Some b → NameLt a.0 b.0
+
+abbrev pub UniqueNames : Table → Type 0
+UniqueNames t = (i j : ℕ) (a b : Word × Word × Bool)
+    → get_elem? t i ≡ Some a → get_elem? t j ≡ Some b → a.0 ≡ b.0 → i ≡ j
+
+abbrev pub ValidPolicy : Word → Type 0
+ValidPolicy ws = (k b : ℕ) → get_elem? ws k ≡ Some b → (48 ≤ b) × (b ≤ 56)
+
+abbrev pub ValidPolicies : Table → Type 0
+ValidPolicies t = (i : ℕ) (e : Word × Word × Bool) → get_elem? t i ≡ Some e → ValidPolicy e.1
+
+pub lt_to_name_lt : (a b : Word) → cmp.is_lt (cmp.list_partial_cmp (λ x y. Some (cmp.nat_cmp x y)) a b) ≡ true → NameLt a b
+lt_to_name_lt a b eq =
+    let p = list_partial {cmp = cmp.nat_cmp} (λ _ _. refl) a b in
+    grind (p, eq)
+
+pub name_lt_to_lt : (a b : Word) → NameLt a b → cmp.is_lt (cmp.list_partial_cmp (λ x y. Some (cmp.nat_cmp x y)) a b) ≡ true
+name_lt_to_lt a b eq =
+    let p = list_partial {cmp = cmp.nat_cmp} (λ _ _. refl) a b in
+    grind (p, eq)
+
+elem_at : {A : Type 0} (xs : List A) (k : ℕ) → k < length xs → (x : A) × (get_elem? xs k ≡ Some x)
+elem_at [] _ lt = absurd omega
+elem_at (x ∷ _) zero _ = (x, refl)
+elem_at (_ ∷ xs) (suc k) lt = elem_at xs k omega
+
+pub elem_lt : {A : Type 0} (xs : List A) (k : ℕ) {x : A} → get_elem? xs k ≡ Some x → k < length xs
+elem_lt [] _ eq = absurd (grind eq)
+elem_lt (_ ∷ _) zero _ = omega
+elem_lt (_ ∷ xs) (suc k) eq = let h = elem_lt xs k eq in omega
+
+adj_chain : {es : List Entity} {n : ℕ} → AdjOrdered es n → (d i : ℕ) (a b : Entity)
+    → i + d + 1 < n → get_elem? es i ≡ Some a → get_elem? es (i + d + 1) ≡ Some b → NameLt a.0 b.0
+adj_chain adj zero i a b lt at_a at_b = adj i a b (grind lt) at_a (grind at_b)
+adj_chain {es = es} adj (suc k) i a b lt at_a at_b =
+    let bound = elem_lt es (i + suc k + 1) at_b in
+    let mid = elem_at es (i + k + 1) omega in
+    text_total.trans a.0 mid.0.0 b.0
+        (adj_chain adj k i a mid.0 omega at_a mid.1)
+        (adj (i + k + 1) mid.0 b (grind lt) mid.1 (grind at_b))
+
+pub adj_to_ordered : {es : List Entity} → AdjOrdered es (length es) → OrderedEntities es
+adj_to_ordered {es = es} adj i j a b lt at_a at_b =
+    let bound = elem_lt es j at_b in
+    adj_chain adj (j - i - 1) i a b omega at_a (grind at_b)
+
+pub strictly_sorted_unique : {t : Table} → StrictlySorted t → UniqueNames t
+strictly_sorted_unique sorted i j a b at_a at_b same_name =
+    let cases : (i < j) ⊎ (j < i) ⊎ (i ≡ j) = omega in
+    elim cases [
+      | inl lt ↦ let bad = sorted i j a b lt at_a at_b in
+          absurd (grind (bad, same_name, equals_itself text_total a.0))
+      | inr rest ↦ elim rest [
+          | inl gt ↦ let bad = sorted j i b a gt at_b at_a in
+              absurd (grind (bad, same_name, equals_itself text_total a.0))
+          | inr eq ↦ eq
+        ]
+    ]
+
+pub data Forest (ps : List ℕ) : ℕ → Type 0 where
+  root : get_elem? ps 0 ≡ Some 0 → Forest ps 1
+  grow : (i : ℕ) → Forest ps i → Accepts ps i [ i ] → Forest ps (i + 1)
+
+abbrev pub combine : ℕ → ℕ → Option ℕ
+combine c s = cond (eqb s 0 || eqb c 0 || eqb c 2 || eqb c 7 || eqb c 10) (Some c)
+    (cond (eqb c 9 || eqb c s) (Some s) None)
+
+abbrev pub code : ℕ → Bool → ℕ
+code k opt = cond (eqb k 2) 50 (cond (eqb k 3) (cond opt 52 51)
+    (cond (eqb k 5) (cond opt 54 53) (cond (eqb k 7) (cond opt 56 55) (cond opt 49 48))))
+
+abbrev pub encode : List Slot → Word
+encode [] = []
+encode (s ∷ ss) = code s.2 s.3 ∷ encode ss
+
+pub code_range : (k : ℕ) (opt : Bool) → (48 ≤ code k opt) × (code k opt ≤ 56)
+code_range k opt = grind
+
+pub encode_valid : (ss : List Slot) → ValidPolicy (encode ss)
+encode_valid [] k b eq = absurd (grind eq)
+encode_valid (s ∷ ss) zero b eq = grind (eq, code_range s.2 s.3)
+encode_valid (s ∷ ss) (suc k) b eq = encode_valid ss k b eq
+
+get_append : {A : Type 0} (xs : List A) (y : A) (k : ℕ) {z : A}
+    → get_elem? (xs ++ [ y ]) k ≡ Some z
+    → ((k < length xs) × (get_elem? xs k ≡ Some z)) ⊎ ((k ≡ length xs) × (z ≡ y))
+get_append [] y zero eq = inr (refl, grind eq)
+get_append [] y (suc k) eq = absurd (grind eq)
+get_append (x ∷ xs) y zero eq = inl (omega, eq)
+get_append (x ∷ xs) y (suc k) eq =
+    elim (get_append xs y k eq) [
+      | inl h ↦ inl (omega, h.1)
+      | inr h ↦ inr (omega, h.1)
+    ]
+
+-- A successful relation supplies a finite path to the sentinel for each ID.
+abbrev pub Valid : Word → Type 0
+Valid ps = (0 < length ps) × (length ps ≤ 4294967295) × (get_elem? ps 0 ≡ Some 0)
+    × Forest ps (length ps)
+
+pub member : {ps : Word} {n : ℕ} → Forest ps n → (j : ℕ) → 0 < j → j < n → Accepts ps j [ j ]
+member (root z) j pos lt = absurd omega
+member (grow i prev ok) j pos lt =
+    let cases : (j < i) ⊎ (j ≡ i) = omega in
+    elim cases [ inl before ↦ member prev j pos before | inr equal ↦ rw equal ok ]
+
+-- Keys are canonical uppercase byte strings. Empty denotes an absent parent.
+abbrev pub find : List Entity → Word → ℕ → Option ℕ
+find [] k i = None
+find (e ∷ es) k i = cond (same e.0 k) (cond (ltb i 4294967295) (Some (i + 1)) None)
+    (find es k (i + 1))
+
+abbrev pub locate : List Entity → Word → Option ℕ
+locate es k = cond (eqb (length k) 0) (Some 0) (find es k 0)
+
+abbrev pub pointers : List Entity → List Entity → Word → Option Word
+pointers es [] ps = Some ps
+pointers es (e ∷ more) ps = elim (locate es e.1) [
+    | None ↦ None
+    | Some parent ↦ pointers es more (ps ++ [ parent ])
+    ]
+
+abbrev pub parents : List Entity → Option Word
+parents es = pointers es es [ 0 ]
+
+abbrev pub builtin : Word → Option ℕ
+builtin w = cond (same w [ 73, 78, 84, 69, 71, 69, 82 ] || same w [ 82, 69, 65, 76 ] || same w [ 78, 85, 77, 66, 69, 82 ]) (Some 9)
+    (cond (same w [ 83, 84, 82, 73, 78, 71 ]) (Some 10)
+    (cond (eqb (length w) 0 || same w [ 66, 79, 79, 76, 69, 65, 78 ] || same w [ 76, 79, 71, 73, 67, 65, 76 ] || same w [ 66, 73, 78, 65, 82, 89 ])
+        (Some 0) None))
+
+abbrev pub alias : List Alias → Word → Option (Word × ℕ)
+alias [] k = None
+alias (a ∷ rest) k = cond (same a.0 k) (Some (a.1, a.2)) (alias rest k)
+
+abbrev pub resolve : Schema → Word → ℕ → Option ℕ
+resolve db k zero = builtin k
+resolve db k (suc fuel) = elim (builtin k) [
+    | Some n ↦ Some n
+    | None ↦ elim (alias db.1 k) [
+        | None ↦ elim (locate db.0 k) [ Some _ ↦ Some 0 | None ↦ None ]
+        | Some a ↦ elim (resolve db a.0 fuel) [
+            | None ↦ None
+            | Some n ↦ cond (same k [ 73, 70, 67, 71, 76, 79, 66, 65, 76, 76, 89, 85, 78, 73, 81, 85, 69, 73, 68 ] && eqb n 10) (Some 7) (combine n a.1)
+            ]
+        ]
+    ]
+
+abbrev pub references : Schema → Statement → Bool
+references db [] = true
+references db (w ∷ ws) =
+    (elim (resolve db w 128) [ Some _ ↦ true | None ↦ false ]) && references db ws
+
+abbrev pub inherited : List Slot → Pair → Bool
+inherited [] p = false
+inherited (s ∷ ss) p = (same s.0 p.0 && same s.1 p.1) || inherited ss p
+
+abbrev pub inherited_all : List Slot → List Pair → Bool
+inherited_all ss [] = true
+inherited_all ss (p ∷ ps) = inherited ss p && inherited_all ss ps
+
+abbrev pub distinct : List Slot → Word → Bool
+distinct [] k = true
+distinct (s ∷ ss) k = not (same s.1 k) && distinct ss k
+
+abbrev pub signs : Slot → List Rule → Option ℕ
+signs s [] = Some s.2
+signs s (r ∷ rs) = cond (same s.1 r.0) (combine s.2 r.1) (signs s rs)
+
+abbrev pub policy : Slot → List Pair → List Rule → Option ℕ
+policy s [] rs = signs s rs
+policy s (p ∷ ps) rs = cond (same s.0 p.0 && same s.1 p.1) (Some 2) (policy s ps rs)
+
+abbrev pub explicit : Schema → Word → List Field → List Slot → Option (List Slot)
+explicit db k [] ss = Some ss
+explicit db k (f ∷ fs) ss = cond (distinct ss f.0 && references db f.3)
+    (elim (resolve db f.1 128) [
+        | None ↦ None
+        | Some n ↦ explicit db k fs (ss ++ [ (k, f.0, n, f.2) ])
+    ]) None
+
+abbrev pub apply : Entity → List Slot → List Slot → Option (List Slot)
+apply e [] out = Some out
+apply e (s ∷ ss) out = elim (policy s e.3.1 e.3.2) [
+    | None ↦ None
+    | Some n ↦ apply e ss (out ++ [ (s.0, s.1, n, s.3) ])
+    ]
+
+-- Overrides must name an *inherited* slot, even when the entity adds new slots.
+abbrev pub extend : Schema → Entity → List Slot → Option (List Slot)
+extend db e ss = cond (inherited_all ss e.3.1 && references db e.3.4)
+    (elim (explicit db e.0 e.3.0 ss) [ Some fields ↦ apply e fields [] | None ↦ None ]) None
+
+abbrev pub flatten : Schema → Word → ℕ → ℕ → Option (List Slot)
+flatten db ps id zero = cond (eqb id 0) (Some []) None
+flatten db ps id (suc fuel) = cond (eqb id 0) (Some [])
+    (cond (ltb id (length ps) && leb id (length db.0))
+      (elim (get_elem? ps id) [
+        | None ↦ None
+        | Some parent ↦ elim (flatten db ps parent fuel) [
+            | None ↦ None
+            | Some ss ↦ elim (get_elem? db.0 (id - 1)) [ Some e ↦ extend db e ss | None ↦ None ]
+            ]
+        ]) None)
+
+abbrev pub table : Schema → Word → List Entity → Table → Option Table
+table db ps [] acc = Some acc
+table db ps (e ∷ es) acc = cond (ltb (length acc) 4294967295)
+    (elim (flatten db ps (length acc + 1) 128) [
+        | None ↦ None
+        | Some ss ↦ table db ps es (acc ++ [ (e.0, encode ss, e.2) ])
+    ]) None
+
+abbrev pub validate : Schema → List Alias → Bool
+validate db [] = true
+validate db (a ∷ rest) = references db a.3 && (elim (resolve db a.0 128) [ Some _ ↦ validate db rest | None ↦ false ])
+
+abbrev pub Compiled : Schema → Table → Word → Type 0
+Compiled db t ps = OrderedEntities db.0 × (validate db db.1 ≡ true) × (parents db.0 ≡ Some ps) × Valid ps
+    × (table db ps db.0 [] ≡ Some t)
+
+table_valid : {db : Schema} {ps : Word} (es : List Entity) (acc : Table)
+    → ValidPolicies acc → (t : Table) → table db ps es acc ≡ Some t → ValidPolicies t
+table_valid [] acc ok t eq = grind (eq, ok)
+table_valid {db = db} {ps = ps} (e ∷ es) acc ok t eq =
+    let step : (x : Option (List Slot)) → flatten db ps (length acc + 1) 128 ≡ x
+            → table db ps (e ∷ es) acc ≡ Some t → ValidPolicies t =
+          λ x. elim x as (λ v. flatten db ps (length acc + 1) 128 ≡ v
+                  → table db ps (e ∷ es) acc ≡ Some t → ValidPolicies t) [
+            | None ↦ λ h e1. absurd (grind (h, e1))
+            | Some ss ↦ λ h e1.
+                let next_ok : ValidPolicies (acc ++ [ (e.0, encode ss, e.2) ]) =
+                      λ i entry at_e. elim (get_append acc (e.0, encode ss, e.2) i at_e) [
+                        | inl prev ↦ ok i entry prev.1
+                        | inr last ↦ grind (last.1, encode_valid ss)
+                      ] in
+                table_valid {db = db} {ps = ps} es (acc ++ [ (e.0, encode ss, e.2) ]) next_ok t (grind (h, e1))
+          ] in step (flatten db ps (length acc + 1) 128) refl eq
+
+pub compiled_policies : {db : Schema} {t : Table} {ps : Word} → Compiled db t ps → ValidPolicies t
+compiled_policies {db = db} {t = t} {ps = ps} ok =
+    table_valid {db = db} {ps = ps} db.0 [] (λ i e eq. absurd (grind eq)) t ok.4
+
+abbrev NamesMatch : List Entity → Table → Type 0
+NamesMatch all t = (k : ℕ) (entry : Word × Word × Bool)
+    → get_elem? t k ≡ Some entry → (e : Entity) × (get_elem? all k ≡ Some e) × (entry.0 ≡ e.0)
+
+abbrev MatchAt : List Entity → ℕ → List Entity → Type 0
+MatchAt all off es = (k : ℕ) (e : Entity) → get_elem? es k ≡ Some e → get_elem? all (off + k) ≡ Some e
+
+len_snoc : {A : Type 0} (xs : List A) (y : A) → length (xs ++ [ y ]) ≡ length xs + 1
+len_snoc [] _ = refl
+len_snoc (_ ∷ xs) y = let h = len_snoc xs y in omega
+
+table_names : {db : Schema} {ps : Word} (all es : List Entity) (acc : Table)
+    → NamesMatch all acc → MatchAt all (length acc) es
+    → (t : Table) → table db ps es acc ≡ Some t → NamesMatch all t
+table_names all [] acc ok _ t eq = grind (eq, ok)
+table_names {db = db} {ps = ps} all (e ∷ es) acc ok at_es t eq =
+    let step : (x : Option (List Slot)) → flatten db ps (length acc + 1) 128 ≡ x
+            → table db ps (e ∷ es) acc ≡ Some t → NamesMatch all t =
+          λ x. elim x as (λ v. flatten db ps (length acc + 1) 128 ≡ v
+                  → table db ps (e ∷ es) acc ≡ Some t → NamesMatch all t) [
+            | None ↦ λ h e1. absurd (grind (h, e1))
+            | Some ss ↦ λ h e1.
+                let row : Word × Word × Bool = (e.0, encode ss, e.2) in
+                let next_ok : NamesMatch all (acc ++ [ row ]) =
+                      λ k entry at_k. elim (get_append acc row k at_k) [
+                        | inl prev ↦ ok k entry prev.1
+                        | inr last ↦ (e, grind (last.0, at_es 0 e refl), grind last.1)
+                      ] in
+                let next_at : MatchAt all (length (acc ++ [ row ])) es =
+                      λ k e' at_e'. grind (len_snoc acc row, at_es (suc k) e' at_e') in
+                table_names {db = db} {ps = ps} all es (acc ++ [ row ]) next_ok next_at t (grind (h, e1))
+          ] in step (flatten db ps (length acc + 1) 128) refl eq
+
+pub compiled_sorted : {db : Schema} {t : Table} {ps : Word} → Compiled db t ps → StrictlySorted t
+compiled_sorted {db = db} {t = t} {ps = ps} ok i j a b lt at_a at_b =
+    let matched = table_names {db = db} {ps = ps} db.0 db.0 [] (λ k entry eq. absurd (grind eq)) (λ k e eq. grind eq) t ok.4 in
+    let ma = matched i a at_a in
+    let mb = matched j b at_b in
+    grind (ma.2, mb.2, ok.0 i j ma.0 mb.0 lt ma.1 mb.1)
+
+pub compiled_unique : {db : Schema} {t : Table} {ps : Word} → Compiled db t ps → UniqueNames t
+compiled_unique {db = db} ok = strictly_sorted_unique (compiled_sorted {db = db} ok)
+
+pub unique : {db : Schema} {t u : Table} {ps qs : Word} →
+    Compiled db t ps → Compiled db u qs → (t ≡ u) × (ps ≡ qs)
+unique a b = grind (a.2, b.2, a.4, b.4)
+
+-- Every cycle gives a nonempty set closed under the parent step and
+-- excluding zero. Such a set cannot contain any accepted nonzero ID.
+abbrev pub Closed : Word → (ℕ → Bool) → Type 0
+Closed ps inside = (a p : ℕ) → inside a ≡ true → get_elem? ps a ≡ Some p → inside p ≡ true
+
+stay : {ps : Word} {a b n : ℕ} {inside : ℕ → Bool} →
+    Closed ps inside → Path ps a b n → inside a ≡ true → inside b ≡ true
+stay closed (here a) in_set = in_set
+stay closed (follow a p b n pos lt at rest) in_set = stay closed rest (closed a p in_set at)
+
+pub cycle_refused : {ps : Word} {j : ℕ} (inside : ℕ → Bool) →
+    0 < j → j < length ps → inside j ≡ true → inside 0 ≡ false → Closed ps inside → ¬ Valid ps
+cycle_refused {j = j} inside pos lt in_set out_set closed valid =
+    let path = (member valid.3 j pos lt).4.2 in
+    let impossible = stay closed path in_set in grind (impossible, out_set)
+
+-- The presence of one unresolved parent anywhere invalidates the whole
+-- table, including when its entity is unused in the model.
+pub data Missing (es : List Entity) : List Entity → Type 0 where
+  absent : (e : Entity) (tail : List Entity) → locate es e.1 ≡ None → Missing es (e ∷ tail)
+  later : (e : Entity) (tail : List Entity) → Missing es tail → Missing es (e ∷ tail)
+
+no_pointers : {es more : List Entity} → Missing es more → (acc : Word) → pointers es more acc ≡ None
+no_pointers (absent e tail bad) acc = grind bad
+no_pointers {es = es} (later e tail bad) acc =
+    let inspect : (x : Option ℕ) → locate es e.1 ≡ x → pointers es (e ∷ tail) acc ≡ None =
+          λ x. elim x as (λ k. locate es e.1 ≡ k → pointers es (e ∷ tail) acc ≡ None) [
+            | None ↦ λ eq. grind eq
+            | Some p ↦ λ eq. grind (eq, no_pointers bad (acc ++ [ p ]))
+          ] in inspect (locate es e.1) refl
+
+pub unknown_parent : {db : Schema} {ps : Word} {t : Table} →
+    Missing db.0 db.0 → ¬ Compiled db t ps
+unknown_parent bad ok = grind (ok.2, no_pointers bad [ 0 ])

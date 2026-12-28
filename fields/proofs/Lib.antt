@@ -1,0 +1,193 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.fields.crate.needs as needs
+from RattleGenerated.Prelude use
+    ℕ, List, length, Some, None, [], ◌∷◌, ◌≡◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, inl, inr, refl
+from Rattle.fields.specs use Spans, Opening, Entry, Closing, Rest, Fields, Cursor
+from Rattle.fields.specs.Rest use last, more
+from Rattle.scanner.specs use At, Ended, Trivia
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.scanner.specs.Records use clash, ended_at
+from Rattle.values.specs use Parse, Arguments, complete
+from Rattle.values.specs.Grammar.Kind use pending
+from Rattle.values.specs.Grammar.Parse use empty as empty_group, begin, comma as separator, finish
+from RattleGenerated.Prelude use false
+from Rattle.values.specs.Scalars use atom_starts
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+first : {bs : List ℕ} {out xs : Spans} {i : ℕ}
+    → Rest bs out i xs → (end sep : ℕ) × Entry bs i end sep
+first (last i end sep xs e done eq) = (end, sep, e)
+first (more i end sep next xs e comma gap stop tail) = (end, sep, e)
+
+nonempty : {bs : List ℕ} {out xs : Spans} {i : ℕ} → Rest bs out i xs → Closing bs i → ⊥
+nonempty rest close = clash (atom_starts (first rest).2.0).1 close.0
+
+consume : {bs : List ℕ} {out xs : Spans} {i end sep next : ℕ}
+    → ((j k : ℕ) → Entry bs i j k → (j ≡ end) × (k ≡ sep))
+    → At bs sep 44 → Trivia bs (sep + 1) next → Ended bs next
+    → Rest bs out i xs → Rest bs out next (xs ++ [ (i, end) ])
+consume exact comma gap stop (last _ j k _ e done eq) = absurd (grind (exact j k e))
+consume exact comma gap stop (more _ j k n _ e a t u tail) =
+    let same = exact j k e in
+    let cursor = trivia_unique gap stop (grind same) u in
+    grind (same, cursor)
+
+terminal : {bs : List ℕ} {out xs : Spans} {i end sep : ℕ}
+    → ((j k : ℕ) → Entry bs i j k → (j ≡ end) × (k ≡ sep))
+    → (At bs sep 44 → ⊥) → Rest bs out i xs
+    → Closing bs sep × (out ≡ xs ++ [ (i, end) ])
+terminal exact stop (last _ j k _ e done eq) = grind (exact j k e)
+terminal exact stop (more _ j k n _ e a t u tail) = absurd (stop (grind (exact j k e)))
+
+progress : {bs : List ℕ} {start i end sep next : ℕ} {xs : Spans}
+    → Cursor bs start i xs → Entry bs i end sep
+    → ((j k : ℕ) → Entry bs i j k → (j ≡ end) × (k ≡ sep))
+    → At bs sep 44 → Trivia bs (sep + 1) next → Ended bs next
+    → Cursor bs start next (xs ++ [ (i, end) ])
+progress before e exact comma gap stop out =
+    (λ shape. consume exact comma gap stop ((before out).0 shape),
+     λ rest. (before out).1 (more _ _ _ _ _ e comma gap stop rest))
+
+pub opening-returns-then-bytes-ne40-clause-complete {𝓁} : needs.opening-returns-then-bytes-ne40-clause-complete-goal {𝓁}
+opening-returns-then-bytes-ne40-clause-complete p i m =
+    let t = p.trivia-k.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub opening-returns-clause-complete {𝓁} : needs.opening-returns-clause-complete-goal {𝓁}
+opening-returns-clause-complete p i m =
+    let t = p.trivia-k.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    let u = p.trivia.ensures in
+    grind (trivia_unique u.sound u.ended (grind same) m.5)
+
+pub closing-returns-then-bytes-ne41-clause-complete {𝓁} : needs.closing-returns-then-bytes-ne41-clause-complete-goal {𝓁}
+closing-returns-then-bytes-ne41-clause-complete p m =
+    absurd (grind (at_bound p.args.bytes.now p.args.i m.0))
+
+pub closing-returns-clause-complete {𝓁} : needs.closing-returns-clause-complete-goal {𝓁}
+closing-returns-clause-complete p m =
+    let t = p.trivia.ensures in
+    grind (trivia_unique t.sound t.ended m.1 (inl refl))
+
+pub field-returns-clause-complete {𝓁} : needs.field-returns-clause-complete-goal {𝓁}
+field-returns-clause-complete p end sep m =
+    let eq = p.value-end.ensures.complete end m.0 in
+    let t = p.trivia-sep.ensures in
+    grind (eq, trivia_unique t.sound t.ended (grind eq) m.2)
+
+pub items-scan-preserved {𝓁} : needs.items-scan-preserved-goal {𝓁}
+items-scan-preserved p =
+    let n = p.in_ok-end.field-0 in
+    let e = p.field-end.ensures.sound n.0 n.1 p.in_ok-end.is in
+    let t = p.trivia-pos.ensures in
+    let cursor = progress p.scan.invariant.1 e (λ j k m. grind (p.field-end.ensures.complete j k m)) grind t.sound t.ended in
+    (grind, λ out. grind (cursor out))
+
+pub items-returns-then-not-closing-clause-complete {𝓁} : needs.items-returns-then-not-closing-clause-complete-goal {𝓁}
+items-returns-then-not-closing-clause-complete p out shape =
+    let n = p.in_ok-end.field-0 in
+    let rest = (p.scan.invariant.1 out).0 shape in
+    let done = terminal {end = n.0} {sep = n.1}
+           (λ j k m. grind (p.field-end.ensures.complete j k m))
+           (λ comma. grind (at_bound p.args.bytes.now n.1 comma)) rest in
+    absurd (grind (p.closing.ensures.complete done.0))
+
+pub items-returns-clause-sound {𝓁} : needs.items-returns-clause-sound-goal {𝓁}
+items-returns-clause-sound p out returned =
+    let n = p.in_ok-end.field-0 in
+    let e = p.field-end.ensures.sound n.0 n.1 p.in_ok-end.is in
+    let done = p.closing.ensures.sound p.if-not-closing.is in
+    (p.scan.invariant.1 out).1 (last _ _ _ _ e done grind)
+
+pub items-returns-clause-complete {𝓁} : needs.items-returns-clause-complete-goal {𝓁}
+items-returns-clause-complete p out shape =
+    let n = p.in_ok-end.field-0 in
+    let rest = (p.scan.invariant.1 out).0 shape in
+    let done = terminal {end = n.0} {sep = n.1}
+           (λ j k m. grind (p.field-end.ensures.complete j k m))
+           (λ comma. grind (at_bound p.args.bytes.now n.1 comma)) rest in
+    grind done
+
+pub items-returns-in_err-end-clause-complete {𝓁} : needs.items-returns-in_err-end-clause-complete-goal {𝓁}
+items-returns-in_err-end-clause-complete p out shape =
+    let e = first ((p.scan.invariant.1 out).0 shape) in
+    absurd (grind (p.field-end.ensures.complete e.0 e.1 e.2))
+
+pub split-returns-in_err-i-clause-complete {𝓁} : needs.split-returns-in_err-i-clause-complete-goal {𝓁}
+split-returns-in_err-i-clause-complete p out shape =
+    absurd (grind (p.opening-i.ensures.complete shape.0 shape.1))
+
+pub split-returns-then-closing-clause-complete {𝓁} : needs.split-returns-then-closing-clause-complete-goal {𝓁}
+split-returns-then-closing-clause-complete p out shape =
+    let eq = p.opening-i.ensures.complete shape.0 shape.1 in
+    let done = p.closing.ensures.sound p.if-closing.is in
+    elim shape.2 [
+      | inl empty ↦ grind
+      | inr rest ↦ absurd (nonempty rest (grind eq))
+    ]
+
+pub split-returns-in_err-spans-clause-complete {𝓁} : needs.split-returns-in_err-spans-clause-complete-goal {𝓁}
+split-returns-in_err-spans-clause-complete p out shape =
+    let eq = p.opening-i.ensures.complete shape.0 shape.1 in
+    elim shape.2 [
+      | inl empty ↦ absurd (grind (p.closing.ensures.complete (grind eq)))
+      | inr rest ↦ absurd (grind (p.items-spans.ensures.complete out (grind eq)))
+    ]
+
+pub split-returns-clause-complete {𝓁} : needs.split-returns-clause-complete-goal {𝓁}
+split-returns-clause-complete p out shape =
+    let eq = p.opening-i.ensures.complete shape.0 shape.1 in
+    elim shape.2 [
+      | inl empty ↦ absurd (grind (p.closing.ensures.complete (grind eq)))
+      | inr rest ↦ grind (p.items-spans.ensures.complete out (grind eq))
+    ]
+
+-- Reconstruct a complete list from the argument grammar's left-recursive
+-- prefix. The continuation appends the remaining spans to any prefix.
+prefix : {bs : List ℕ} {i j : ℕ} → Parse bs 127 (pending false) i j
+    → Trivia bs 0 i → Ended bs j
+    → ((xs : Spans) → (out : Spans) × Rest bs out j xs)
+    → (out : Spans) × Fields bs out
+prefix (begin _ i j _ op gap) lead stop k =
+    let tail = k [] in
+    (tail.0, (j, (i, lead, ended_at op grind grind, op, gap, stop), inr tail.1))
+prefix (separator _ _ j end sep next prev item gap at spaces) lead stop k =
+    prefix prev lead (inr (atom_starts item).0) (λ xs.
+        let tail = k (xs ++ [ (j, end) ]) in
+        (tail.0, more j end sep next xs (item, gap, ended_at at grind grind) at spaces stop tail.1))
+
+group : {bs : List ℕ} {i j : ℕ} → Parse bs 127 (complete false) i j
+    → Trivia bs 0 i → Trivia bs j (length bs) → (out : Spans) × Fields bs out
+group (empty_group _ i j op gap close) lead trail =
+    ([], (j, (i, lead, ended_at op grind grind, op, gap, ended_at close grind grind),
+        inl ((close, trail), refl)))
+group (finish _ _ j end sep _ prev item gap at) lead trail =
+    prefix prev lead (inr (atom_starts item).0) (λ xs.
+        (xs ++ [ (j, end) ], last j end sep xs (item, gap, ended_at at grind grind) (at, trail) refl))
+
+all_fields : {bs : List ℕ} → Arguments bs (length bs) → (out : Spans) × Fields bs out
+all_fields args = group args.3 args.2 args.4
+
+pub split-returns-in_err-i-clause-accepts {𝓁} : needs.split-returns-in_err-i-clause-accepts-goal {𝓁}
+split-returns-in_err-i-clause-accepts p args =
+    let xs = all_fields args in
+    (xs.0, split-returns-in_err-i-clause-complete p xs.0 xs.1)
+
+pub split-returns-then-closing-clause-accepts {𝓁} : needs.split-returns-then-closing-clause-accepts-goal {𝓁}
+split-returns-then-closing-clause-accepts p args =
+    let xs = all_fields args in
+    (xs.0, split-returns-then-closing-clause-complete p xs.0 xs.1)
+
+pub split-returns-in_err-spans-clause-accepts {𝓁} : needs.split-returns-in_err-spans-clause-accepts-goal {𝓁}
+split-returns-in_err-spans-clause-accepts p args =
+    let xs = all_fields args in
+    (xs.0, split-returns-in_err-spans-clause-complete p xs.0 xs.1)
+
+pub split-returns-clause-accepts {𝓁} : needs.split-returns-clause-accepts-goal {𝓁}
+split-returns-clause-accepts p args =
+    let xs = all_fields args in
+    (xs.0, split-returns-clause-complete p xs.0 xs.1)

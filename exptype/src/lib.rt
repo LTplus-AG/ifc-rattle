@@ -1,0 +1,767 @@
+//! Compile EXPRESS bytes to the slot-domain tables of `reftypes`.
+#![total]
+#![targets("x86_64-linux")]
+
+use binding::Entry;
+use explex::{Word, Statement};
+use expsign::{at, copy, has};
+use reftypes::{NamedDomain, RowReport, SlotDomain};
+
+/// A declared name and the tokens of its type.
+type Def = (Word, Statement);
+/// `SELF\OWNER.FIELD : TYPE := ...`
+type Change = (Word, Word, Statement);
+/// An entity's own explicit attributes and redeclared slots.
+type Own = (Word, Vec<Def>, Vec<Change>);
+/// The declared types, and the WHERE rules with the names of their types.
+type Types = (Vec<Def>, Vec<Def>);
+type Source = (Types, Vec<Own>);
+/// Owner, field and type tokens.
+type Slot = (Word, Word, Statement);
+type Memo = Vec<(Statement, u32)>;
+type State = (Vec<SlotDomain>, Memo);
+type Limits = (u32, u32, bool);
+/// Classes, parents, domains and one domain index per slot.
+pub type CompiledSchema = (Vec<Entry>, Vec<u32>, Vec<SlotDomain>, Vec<Vec<u32>>);
+
+/// The bound on alias chains, nested SELECT types, domains and ancestors.
+fn depth() -> usize
+    ensures { result ≡ specs.depth }
+{
+    128
+}
+
+fn tokens(s: &[Word]) -> Statement
+    ensures { result ≡ s.now }
+{
+    let mut out = Vec::new();
+    for w in s { out.push(copy(w)); }
+    out
+}
+
+fn tail(s: &[Word], n: usize) -> Statement
+    ensures { result ≡ specs.tail s.now n }
+{
+    if n > s.len() { return Vec::new(); }
+    tokens(s.split_at(n).1)
+}
+
+// ---- Declarations with their type tokens. expdecl has already checked the framing.
+
+fn section(s: &[Word], old: u8) -> u8
+    ensures { result ≡ specs.section s.now old }
+{
+    if has(s, 0, b"DERIVE") { return 1; }
+    if has(s, 0, b"INVERSE") || has(s, 0, b"UNIQUE") || has(s, 0, b"WHERE") { return 2; }
+    old
+}
+
+fn member(mut own: Own, sec: u8, s: &[Word]) -> Own
+    ensures { result ≡ specs.member own sec s.now }
+{
+    if sec == 0 {
+        own.1.push((at(s, 0), tail(s, if has(s, 2, b"OPTIONAL") { 3 } else { 2 })));
+        return own;
+    }
+    if sec == 1 {
+        let i = if has(s, 0, b"DERIVE") { 1 } else { 0 };
+        if has(s, i, b"SELF") {
+            let mut t = Vec::new();
+            t.push(at(s, i + 6));
+            own.2.push((at(s, i + 2), at(s, i + 4), t));
+        }
+    }
+    own
+}
+
+fn fresh(key: Word) -> Own
+    ensures { result ≡ (key, [], []) }
+{
+    (key, Vec::new(), Vec::new())
+}
+
+/// A rule without WHERE and its label. expdecl refuses a rule without a label.
+fn condition(s: &[Word]) -> Statement
+    ensures { result ≡ specs.condition s.now }
+{
+    tail(s, if has(s, 0, b"WHERE") { 3 } else { 2 })
+}
+
+fn open(mut src: Source, own: Own, s: &[Word]) -> (u8, u8, Own, Source)
+    ensures { result ≡ specs.start src own s.now }
+{
+    if has(s, 0, b"TYPE") {
+        src.0.0.push((at(s, 1), tail(s, 3)));
+        return (1, 0, fresh(at(s, 1)), src);
+    }
+    if has(s, 0, b"ENTITY") { return (2, 0, fresh(at(s, 1)), src); }
+    if has(s, 0, b"FUNCTION") { return (3, 0, own, src); }
+    if has(s, 0, b"RULE") { return (4, 0, own, src); }
+    (0, 0, own, src)
+}
+
+/// Mode 0 is between declarations, 1 TYPE, 2 ENTITY, 3 FUNCTION and 4 RULE.
+fn step(state: (u8, u8, Own, Source), s: &[Word]) -> (u8, u8, Own, Source)
+    ensures { result ≡ specs.step state s.now }
+{
+    let (mode, sec, own, mut src) = state;
+    if mode == 0 { return open(src, own, s); }
+    if mode == 2 {
+        if s.len() == 1 && has(s, 0, b"END_ENTITY") {
+            src.1.push(own);
+            return (0, 0, fresh(Vec::new()), src);
+        }
+        let next = section(s, sec);
+        return (2, next, member(own, next, s), src);
+    }
+    if s.len() == 1 && ((mode == 1 && has(s, 0, b"END_TYPE")) || (mode == 3 && has(s, 0, b"END_FUNCTION"))
+        || (mode == 4 && has(s, 0, b"END_RULE"))) {
+        return (0, 0, own, src);
+    }
+    if mode == 1 { src.0.1.push((copy(&own.0), condition(s))); }
+    (mode, sec, own, src)
+}
+
+fn collect(lines: &[Statement]) -> Source
+    ensures { result ≡ specs.collect lines.now }
+{
+    let mut state = (0u8, 0u8, fresh(Vec::new()), ((Vec::new(), Vec::new()), Vec::new()));
+    for s in lines { state = step(state, s); }
+    state.3
+}
+
+// ---- Names
+
+/// The one-based class ID, or 0.
+fn class(table: &[Entry], key: &Word) -> u32
+    ensures { result ≡ specs.class table.now key.now }
+{
+    let mut i = 0usize;
+    for e in table {
+        if i >= 4294967295 { return 0; }
+        if e.0 == *key { return (i + 1) as u32; }
+        i += 1;
+    }
+    0
+}
+
+fn find(defs: &[Def], key: &Word) -> Option<Statement>
+    ensures { result ≡ specs.find defs.now key.now }
+{
+    for d in defs {
+        if d.0 == *key { return Some(tokens(&d.1)); }
+    }
+    None
+}
+
+/// Follow aliases to the first type that isn't a declared name.
+fn unwrap(defs: &[Def], e: &[Word], fuel: usize) -> Option<Statement>
+    ensures { result ≡ specs.unwrap defs.now e.now fuel }
+{
+    if e.len() != 1 { return Some(tokens(e)); }
+    let Some(rhs) = find(defs, &at(e, 0)) else { return Some(tokens(e)); };
+    if fuel == 0 { return None; }
+    unwrap(defs, &rhs, fuel - 1)
+}
+
+/// Drop the commas and the closing parenthesis.
+fn listed(s: &[Word]) -> Statement
+    ensures { result ≡ specs.listed s.now }
+{
+    let mut out = Vec::new();
+    for w in s {
+        let t: &[u8] = w;
+        if t != b"," && t != b")" { out.push(copy(w)); }
+    }
+    out
+}
+
+/// Where to insert a name into a sorted list, unless it is already there.
+fn slot(names: &[Word], key: &Word) -> Option<usize>
+    ensures { result ≡ specs.slot names.now key.now 0 }
+    ensures bound { (i : ℕ) → result ≡ Some i → i ≤ length names.now }
+{
+    let mut i = 0;
+    for w in names {
+        if *w == *key { return None; }
+        if *w > *key { return Some(i); }
+        i += 1;
+    }
+    Some(i)
+}
+
+fn insert(mut names: Statement, key: Word) -> Statement
+    ensures { result ≡ specs.insert names key }
+{
+    if let Some(i) = slot(&names, &key) { names.insert(i, key); }
+    names
+}
+
+/// The sorted members of a SELECT, with nested SELECT types replaced by theirs.
+fn gather(defs: &[Def], words: &[Word], acc: Statement, fuel: usize) -> Option<Statement>
+    ensures { result ≡ specs.gather defs.now fuel words.now acc }
+{
+    if fuel == 0 { return None; }
+    let mut acc = acc;
+    for w in words {
+        let mut one = Vec::new();
+        one.push(copy(w));
+        let base = unwrap(defs, &one, depth())?;
+        if has(&base, 0, b"SELECT") {
+            acc = gather(defs, &listed(&tail(&base, 2)), acc, fuel - 1)?;
+        } else {
+            acc = insert(acc, copy(w));
+        }
+    }
+    Some(acc)
+}
+
+// ---- Domains
+
+fn number(w: &[u8]) -> Option<u32>
+    ensures { result ≡ specs.number w.now 0 }
+{
+    let mut n = 0u32;
+    for &b in w {
+        if b < 48 || b > 57 { return None; }
+        let d = (b - 48) as u32;
+        if n > 429496728 { return None; }
+        n = n * 10 + d;
+    }
+    Some(n)
+}
+
+/// `?` is no upper bound. An ARRAY has one length, so it has to have one.
+fn limits(s: &[Word]) -> Option<Limits>
+    ensures { result ≡ specs.limits s.now }
+{
+    let lo = number(&at(s, 2))?;
+    let hi = if has(s, 4, b"?") { 4294967295 } else { number(&at(s, 4))? };
+    if hi < lo { return None; }
+    let unique = has(s, 0, b"SET") || has(s, 7, b"UNIQUE");
+    if has(s, 0, b"ARRAY") {
+        if has(s, 4, b"?") || hi - lo >= 4294967295 { return None; }
+        return Some((hi - lo + 1, hi - lo + 1, unique));
+    }
+    Some((lo, hi, unique))
+}
+
+fn scalar(w: &[u8]) -> Option<u8>
+    ensures { result ≡ specs.scalar w.now }
+{
+    if w == b"BOOLEAN" { return Some(5); }
+    if w == b"LOGICAL" { return Some(6); }
+    if w == b"STRING" { return Some(7); }
+    if w == b"INTEGER" { return Some(8); }
+    if w == b"REAL" { return Some(9); }
+    if w == b"BINARY" { return Some(10); }
+    if w == b"NUMBER" { return Some(11); }
+    None
+}
+
+/// A natural number, such as 3, 60. or 1.0, that leaves two bits for a relation.
+fn literal(w: &[u8]) -> Option<u32>
+    ensures { result ≡ specs.literal w.now 0 false }
+    ensures bound { (n : ℕ) → result ≡ Some n → n ≤ 1073741823 }
+{
+    let mut n = 0u32;
+    let mut dot = false;
+    for &b in w {
+        if dot {
+            if b != 48 { return None; }
+            continue;
+        }
+        if b == 46 {
+            dot = true;
+            continue;
+        }
+        if b < 48 || b > 57 || n > 107374181 { return None; }
+        n = n * 10 + (b - 48) as u32;
+    }
+    Some(n)
+}
+
+/// The code that `reftypes` has for a relation, and the index after it.
+fn relation(s: &[Word], i: usize) -> Option<(u32, usize)>
+    requires { i ≤ 5 }
+    ensures { result ≡ specs.relation s.now i }
+    ensures bound { (r : ℕ × ℕ) → result ≡ Some r → (r.0 ≤ 3) × (r.1 ≤ i + 2) }
+{
+    if has(s, i, b">") {
+        if has(s, i + 1, b"=") { return Some((1, i + 2)); }
+        return Some((0, i + 1));
+    }
+    if has(s, i, b"<") {
+        if has(s, i + 1, b"=") { return Some((3, i + 2)); }
+        return Some((2, i + 1));
+    }
+    None
+}
+
+/// `SELF > 0.`
+fn comparison(s: &[Word]) -> Option<u32>
+    ensures { result ≡ specs.comparison s.now }
+{
+    if !has(s, 0, b"SELF") { return None; }
+    let (op, i) = relation(s, 1)?;
+    if s.len() != i + 1 { return None; }
+    Some(literal(&at(s, i))? * 4 + op)
+}
+
+/// `{ 0. <= SELF < 60. }`
+fn interval(s: &[Word]) -> Option<(u32, u32)>
+    ensures { result ≡ specs.interval s.now }
+{
+    if !has(s, 0, b"{") { return None; }
+    let lo = literal(&at(s, 1))?;
+    let (p, i) = relation(s, 2)?;
+    if p < 2 || !has(s, i, b"SELF") { return None; }
+    let (q, j) = relation(s, i + 1)?;
+    if q < 2 || !has(s, j + 1, b"}") || s.len() != j + 2 { return None; }
+    // lo < SELF is SELF > lo.
+    Some((lo * 4 + (p - 2), literal(&at(s, j))? * 4 + q))
+}
+
+/// Add the bounds that a rule states. A rule of another form adds none.
+fn bound(mut out: Vec<u32>, s: &[Word]) -> Vec<u32>
+    ensures { result ≡ out ++ specs.bound s.now }
+{
+    if let Some(c) = comparison(s) {
+        out.push(c);
+        return out;
+    }
+    if let Some((a, b)) = interval(s) {
+        out.push(a);
+        out.push(b);
+    }
+    out
+}
+
+fn stated(mut out: Vec<u32>, rules: &[Def], key: &Word) -> Vec<u32>
+    ensures { result ≡ out ++ specs.stated rules.now key.now }
+{
+    for r in rules {
+        if r.0 == *key { out = bound(out, &r.1); }
+    }
+    out
+}
+
+/// The bounds of a type and of all types that it is defined by.
+fn bounds(types: &Types, out: Vec<u32>, e: &[Word], fuel: usize) -> Vec<u32>
+    ensures { result ≡ out ++ specs.bounds types.now e.now fuel }
+{
+    if e.len() != 1 { return out; }
+    let Some(rhs) = find(&types.0, &at(e, 0)) else { return out; };
+    let out = stated(out, &types.1, &at(e, 0));
+    if fuel == 0 { return out; }
+    bounds(types, out, &rhs, fuel - 1)
+}
+
+fn spellings(words: &[Word]) -> Vec<NamedDomain>
+    ensures { result ≡ specs.spellings words.now }
+{
+    let mut out = Vec::new();
+    for w in words {
+        let mut t = Vec::new();
+        t.push(b'.');
+        t.extend_from_bytes(w);
+        t.push(b'.');
+        out.push((t, 0));
+    }
+    out
+}
+
+fn known(memo: &[(Statement, u32)], e: &Statement) -> Option<u32>
+    ensures { result ≡ specs.known memo.now e.now }
+{
+    for m in memo {
+        if m.0 == *e { return Some(m.1); }
+    }
+    None
+}
+
+fn store(mut st: State, e: &[Word], d: SlotDomain) -> Option<(State, u32)>
+    ensures { result ≡ specs.store st e.now d }
+{
+    let n = st.0.len();
+    if n >= 4294967295 { return None; }
+    st.0.push(d);
+    st.1.push((tokens(e), n as u32));
+    Some((st, n as u32))
+}
+
+fn is_aggregate(s: &[Word]) -> bool
+    ensures { result ≡ specs.is_aggregate s.now }
+{
+    has(s, 0, b"SET") || has(s, 0, b"LIST") || has(s, 0, b"ARRAY") || has(s, 0, b"BAG")
+}
+
+/// A domain without children.
+fn leaf(table: &[Entry], s: &[Word]) -> Option<SlotDomain>
+    ensures { result ≡ specs.leaf table.now s.now }
+{
+    let id = class(table, &at(s, 0));
+    if id != 0 {
+        let mut ids = Vec::new();
+        ids.push(id);
+        return Some((1, ids, Vec::new(), (0, 0, false)));
+    }
+    if has(s, 0, b"ENUMERATION") {
+        return Some((4, Vec::new(), spellings(&listed(&tail(s, 3))), (0, 0, false)));
+    }
+    Some((scalar(&at(s, 0))?, Vec::new(), Vec::new(), (0, 0, false)))
+}
+
+/// The domain of a type `e` whose alias chain ends at `base`, with its bounds.
+fn limited(types: &Types, table: &[Entry], e: &[Word], base: &[Word]) -> Option<SlotDomain>
+    ensures { result ≡ specs.limited types.now table.now e.now base.now }
+{
+    let d = leaf(table, base)?;
+    if d.0 < 5 { return Some(d); }
+    Some((d.0, bounds(types, Vec::new(), e, depth()), d.2, d.3))
+}
+
+/// Return the index of the domain of type `e`, after those that it uses.
+fn lower(types: &Types, table: &[Entry], e: &Statement, st: State, fuel: usize) -> Option<(State, u32)>
+    ensures { result ≡ specs.lower types.now table.now fuel e.now st }
+{
+    if fuel == 0 { return None; }
+    if let Some(id) = known(&st.1, e) { return Some((st, id)); }
+    let base = unwrap(&types.0, e, depth())?;
+    if is_aggregate(&base) {
+        let bounds = limits(&base)?;
+        let child = tail(&base, if has(&base, 7, b"UNIQUE") { 8 } else { 7 });
+        let (next, id) = lower(types, table, &child, st, fuel - 1)?;
+        let mut ids = Vec::new();
+        ids.push(id);
+        return store(next, e, (2, ids, Vec::new(), bounds));
+    }
+    if has(&base, 0, b"SELECT") {
+        let members = gather(&types.0, &listed(&tail(&base, 2)), Vec::new(), depth())?;
+        let mut st = st;
+        let mut ids = Vec::new();
+        let mut names = Vec::new();
+        for w in &members {
+            let id = class(table, w);
+            if id != 0 {
+                ids.push(id);
+            } else {
+                let mut one = Vec::new();
+                one.push(copy(w));
+                let (next, id) = lower(types, table, &one, st, fuel - 1)?;
+                st = next;
+                names.push((copy(w), id));
+            }
+        }
+        // Without wrappers this is a plain entity reference.
+        let kind = if names.len() == 0 { 1 } else { 3 };
+        return store(st, e, (kind, ids, names, (0, 0, false)));
+    }
+    store(st, e, limited(types, table, e, &base)?)
+}
+
+// ---- Slots
+
+fn own_of(owns: &[Own], key: &Word) -> Option<Own>
+    ensures { result ≡ specs.own_of owns.now key.now }
+{
+    for own in owns {
+        if own.0 == *key { return Some((copy(&own.0), definitions(&own.1), changes(&own.2))); }
+    }
+    None
+}
+
+fn definitions(ds: &[Def]) -> Vec<Def>
+    ensures { result ≡ ds.now }
+{
+    let mut out = Vec::new();
+    for d in ds { out.push((copy(&d.0), tokens(&d.1))); }
+    out
+}
+
+fn changes(cs: &[Change]) -> Vec<Change>
+    ensures { result ≡ cs.now }
+{
+    let mut out = Vec::new();
+    for c in cs { out.push((copy(&c.0), copy(&c.1), tokens(&c.2))); }
+    out
+}
+
+fn retype(slot: Slot, cs: &[Change]) -> Slot
+    ensures { result ≡ specs.retype slot cs.now }
+{
+    for c in cs {
+        if slot.0 == c.0 && slot.1 == c.1 { return (slot.0, slot.1, tokens(&c.2)); }
+    }
+    slot
+}
+
+fn extend(slots: Vec<Slot>, own: &Own) -> Vec<Slot>
+    ensures { result ≡ specs.extend slots own.now }
+{
+    let mut out = Vec::new();
+    for slot in slots { out.push(retype(slot, &own.2)); }
+    for d in &own.1 { out.push((copy(&own.0), copy(&d.0), tokens(&d.1))); }
+    out
+}
+
+/// All slots of a class, those of its root first.
+fn flatten(owns: &[Own], table: &[Entry], ps: &[u32], id: usize, fuel: usize) -> Option<Vec<Slot>>
+    ensures { result ≡ specs.flatten owns.now table.now ps.now fuel id }
+{
+    if id == 0 { return Some(Vec::new()); }
+    if fuel == 0 || id >= ps.len() || id > table.len() { return None; }
+    let slots = flatten(owns, table, ps, ps[id] as usize, fuel - 1)?;
+    let own = own_of(owns, &table[id - 1].0)?;
+    Some(extend(slots, &own))
+}
+
+fn row(types: &Types, table: &[Entry], slots: &[Slot], st: State) -> Option<(State, Vec<u32>)>
+    ensures { result ≡ specs.row types.now table.now slots.now st [] }
+{
+    let mut st = st;
+    let mut ids = Vec::new();
+    for slot in slots {
+        let (next, id) = lower(types, table, &slot.2, st, depth())?;
+        st = next;
+        ids.push(id);
+    }
+    Some((st, ids))
+}
+
+/// The slot domains of one class.
+fn entry(src: &Source, table: &[Entry], ps: &[u32], id: usize, st: State) -> Option<(State, Vec<u32>)>
+    ensures { result ≡ specs.entry src.now table.now ps.now id st }
+{
+    let slots = flatten(&src.1, table, ps, id, depth())?;
+    row(&src.0, table, &slots, st)
+}
+
+fn rows(src: &Source, table: &[Entry], ps: &[u32]) -> Option<(State, Vec<Vec<u32>>)>
+    ensures { result ≡ specs.rows src.now table.now ps.now }
+{
+    let mut st = (Vec::new(), Vec::new());
+    let mut layout = Vec::new();
+    for _e in table {
+        let (next, ids) = entry(src, table, ps, layout.len() + 1, st)?;
+        st = next;
+        layout.push(ids);
+    }
+    Some((st, layout))
+}
+
+// ---- Composition
+
+fn read(exp_bytes: &[u8]) -> Option<(Vec<Statement>, expdecl::Schema)>
+    ensures { result ≡ specs.read exp_bytes.now }
+{
+    let lines = explex::lex(exp_bytes)?;
+    let db = expdecl::parse(&lines)?;
+    Some((lines, db))
+}
+
+fn build(lines: &[Statement], db: &expdecl::Schema) -> Option<CompiledSchema>
+    ensures sound { (c : specs.Schema) → result ≡ Some c → specs.Built lines.now db.now c }
+    ensures complete { (c : specs.Schema) → specs.Built lines.now db.now c → result ≡ Some c }
+    ensures faithful { (c : specs.Schema) → result ≡ Some c → specs.Laid (specs.collect lines.now) c.0 c.1 c.2 c.3 }
+{
+    let (table, parents) = expflat::compile(db)?;
+    let (st, layout) = rows(&collect(lines), &table, &parents)?;
+    let domains = st.0;
+    if !reftypes::valid(&table, &parents, &domains, &layout) { return None; }
+    Some((table, parents, domains, layout))
+}
+
+/// Compile a schema to tables that satisfy `reftypes::specs.Tables`.
+pub fn compile(exp_bytes: &[u8]) -> Option<CompiledSchema>
+    ensures tables { (c : specs.Schema) → result ≡ Some c → specs.Tables c.0 c.1 c.2 c.3 }
+    ensures sound { (c : specs.Schema) → result ≡ Some c → specs.Compiled exp_bytes.now c }
+    ensures complete { (c : specs.Schema) → specs.Compiled exp_bytes.now c → result ≡ Some c }
+    ensures refused { result ≡ None → (c : specs.Schema) → ¬ specs.Compiled exp_bytes.now c }
+    ensures faithful { (c : specs.Schema) → result ≡ Some c → specs.Faithful exp_bytes.now c }
+{
+    let (lines, db) = read(exp_bytes)?;
+    build(&lines, &db)
+}
+
+// ---- The schema prefix that typecli reads
+
+fn word32(mut out: Vec<u8>, n: usize) -> Vec<u8>
+    ensures { result ≡ out ++ specs.word32 n }
+{
+    out.push((n % 256) as u8);
+    out.push((n / 256 % 256) as u8);
+    out.push((n / 65536 % 256) as u8);
+    out.push((n / 16777216 % 256) as u8);
+    out
+}
+
+fn text(out: Vec<u8>, w: &[u8]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.text w.now }
+{
+    let mut out = word32(out, w.len());
+    out.extend_from_bytes(w);
+    out
+}
+
+fn words32(mut out: Vec<u8>, ns: &[u32]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.words32 ns.now }
+{
+    for &n in ns { out = word32(out, n as usize); }
+    out
+}
+
+fn flag(b: bool) -> u8
+    ensures { result ≡ specs.flag b }
+{
+    if b { 1 } else { 0 }
+}
+
+fn wire_names(mut out: Vec<u8>, names: &[NamedDomain]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.wire_names names.now }
+{
+    for n in names { out = word32(text(out, &n.0), n.1 as usize); }
+    out
+}
+
+fn wire_domain(mut out: Vec<u8>, d: &SlotDomain) -> Vec<u8>
+    ensures { result ≡ out ++ specs.wire_domain d.now }
+{
+    out.push(d.0);
+    out = words32(word32(out, d.1.len()), &d.1);
+    out = wire_names(word32(out, d.2.len()), &d.2);
+    out = word32(word32(out, d.3.0 as usize), d.3.1 as usize);
+    out.push(flag(d.3.2));
+    out
+}
+
+fn wire_domains(mut out: Vec<u8>, ds: &[SlotDomain]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.wire_domains ds.now }
+{
+    for d in ds { out = wire_domain(out, d); }
+    out
+}
+
+fn wire_class(out: Vec<u8>, e: &Entry, parent: u32, slots: &[u32]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.wire_class e.now parent slots.now }
+{
+    let mut out = text(text(out, &e.0), &e.1);
+    out.push(flag(e.2));
+    words32(word32(out, parent as usize), slots)
+}
+
+fn wire_classes(mut out: Vec<u8>, table: &[Entry], parents: &[u32], layout: &[Vec<u32>]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.wire_classes table.now parents.now layout.now 0 out }
+{
+    let mut i = 0usize;
+    for e in table {
+        if i >= layout.len() { return None; }
+        i += 1;
+        if i >= parents.len() { return None; }
+        out = wire_class(out, e, parents[i], &layout[i - 1]);
+    }
+    Some(out)
+}
+
+fn payload(x3: bool, c: &CompiledSchema) -> Option<Vec<u8>>
+    ensures { result ≡ specs.payload x3 c.now }
+{
+    let mut out = Vec::new();
+    out.push(flag(x3));
+    let out = wire_classes(word32(out, c.0.len()), &c.0, &c.1, &c.3)?;
+    Some(wire_domains(word32(out, c.2.len()), &c.2))
+}
+
+/// The length-prefixed schema of `typecli`. Every count is at most the
+/// length of the payload, so they all fit once that does.
+pub fn render_typebin(x3: bool, c: &CompiledSchema) -> Option<Vec<u8>>
+    ensures { result ≡ specs.typebin x3 c.now }
+{
+    let body = payload(x3, c)?;
+    if body.len() >= 4294967296 { return None; }
+    Some(text(Vec::new(), &body))
+}
+
+/// The family selector of `typecli`: 1 for IFC4X3 and 0 for any other schema.
+fn is_x3(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_x3 name.now }
+{
+    if name.len() < 6 { return false; }
+    if name.split_at(6).0 != b"IFC4X3" { return false; }
+    name.len() == 6 || name[6] == b'_'
+}
+
+/// Compile a schema to the prefix that `typecli` reads.
+pub fn compile_typebin(exp_bytes: &[u8]) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Typebin exp_bytes.now out }
+    ensures complete { (out : List ℕ) → specs.Typebin exp_bytes.now out → result ≡ Some out }
+    ensures refused { result ≡ None → (out : List ℕ) → ¬ specs.Typebin exp_bytes.now out }
+{
+    let (lines, db) = read(exp_bytes)?;
+    let c = build(&lines, &db)?;
+    render_typebin(is_x3(&db.2), &c)
+}
+
+// ---- The report
+
+fn cell(out: &mut Vec<u8>, c: (usize, usize, u8, bool))
+    ensures { specs.Item out.old c out.new }
+{
+    wire::field(out, c.0);
+    wire::field(out, c.1);
+    wire::field(out, c.2 as usize);
+    wire::field(out, flag(c.3) as usize);
+}
+
+fn cells(mut out: Vec<u8>, cs: &[(usize, usize, u8, bool)]) -> Vec<u8>
+    ensures { specs.Items out cs.now (length cs.now) result }
+{
+    let mut i = 0;
+    while i < cs.len() {
+        cell(&mut out, cs[i]);
+        i += 1;
+    }
+    out
+}
+
+fn line(mut out: Vec<u8>, r: &RowReport) -> Vec<u8>
+    ensures { specs.Line out r.now result }
+{
+    out.push(b'R');
+    wire::field(&mut out, r.0 as usize);
+    wire::field(&mut out, r.1);
+    wire::field(&mut out, r.2 as usize);
+    out = cells(out, &r.3);
+    out.push(b'\n');
+    out
+}
+
+fn render(rs: &[RowReport]) -> Vec<u8>
+    ensures { specs.Lines rs.now (length rs.now) result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < rs.len() {
+        out = line(out, &rs[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Compile the schema, check that it is the one that the model names, and
+/// return the report of `reftypes::check` in the format of `typecli`.
+pub fn compile_and_check(exp_bytes: &[u8], ifc_bytes: &[u8]) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Reported exp_bytes.now ifc_bytes.now out }
+    ensures complete { (out : List ℕ) → specs.Reported exp_bytes.now ifc_bytes.now out → result ≡ Some out }
+    ensures refused { result ≡ None → (out : List ℕ) → ¬ specs.Reported exp_bytes.now ifc_bytes.now out }
+    ensures faithful {
+        (out : List ℕ) → result ≡ Some out → (ok : specs.Reported exp_bytes.now ifc_bytes.now out)
+        × specs.Laid (specs.collect ok.0) ok.2.0 ok.2.1 ok.2.2 ok.2.3
+    }
+{
+    let (lines, db) = read(exp_bytes)?;
+    if !expheader::matches(&db.2, ifc_bytes) { return None; }
+    let (table, parents, domains, layout) = build(&lines, &db)?;
+    let report = reftypes::check(ifc_bytes, &table, &parents, &domains, &layout)?;
+    Some(render(&report))
+}

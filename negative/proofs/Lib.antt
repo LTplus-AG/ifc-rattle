@@ -1,0 +1,55 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.negative.crate.needs as needs
+from RattleGenerated.Prelude use None
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, refl
+from Rattle.values.specs.Numbers use decimal_clash, decimal_unique
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub inspect-returns-in_err-spans-clause-complete {𝓁} : needs.inspect-returns-in_err-spans-clause-complete-goal {𝓁}
+inspect-returns-in_err-spans-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub inspect-returns-then-field-len-clause-complete {𝓁} : needs.inspect-returns-then-field-len-clause-complete-goal {𝓁}
+inspect-returns-then-field-len-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub inspect-returns-then-b-end-clause-complete {𝓁} : needs.inspect-returns-then-b-end-clause-complete-goal {𝓁}
+inspect-returns-then-b-end-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub locate-returns-then-row_index-len-clause-complete {𝓁} : needs.locate-returns-then-row_index-len-clause-complete-goal {𝓁}
+locate-returns-then-row_index-len-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind parsed
+
+pub locate-returns-in_err-at-clause-complete {𝓁} : needs.locate-returns-in_err-at-clause-complete-goal {𝓁}
+locate-returns-in_err-at-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))
+
+pub locate-returns-clause-complete {𝓁} : needs.locate-returns-clause-complete-goal {𝓁}
+locate-returns-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))
+
+
+pub inspect-returns-in_err-at-clause-complete {𝓁} : needs.inspect-returns-in_err-at-clause-complete-goal {𝓁}
+inspect-returns-in_err-at-clause-complete p at m =
+    let spans = p.split-spans.ensures.complete m.4 (grind m.5) in
+    grind (p.negative-at.ensures.complete at (grind spans))
+
+pub inspect-returns-clause-complete {𝓁} : needs.inspect-returns-clause-complete-goal {𝓁}
+inspect-returns-clause-complete p at m =
+    let spans = p.split-spans.ensures.complete m.4 (grind m.5) in
+    grind (p.negative-at.ensures.complete at (grind spans))
+
+
+pub negative-returns-in_err-stop-clause-complete {𝓁} : needs.negative-returns-in_err-stop-clause-complete-goal {𝓁}
+negative-returns-in_err-stop-clause-complete p at m =
+    absurd (decimal_clash m.2 (p.decimal-stop.ensures.refused p.in_err-stop.is))
+
+pub negative-returns-then-stop-end-clause-complete {𝓁} : needs.negative-returns-then-stop-end-clause-complete-goal {𝓁}
+negative-returns-then-stop-end-clause-complete p at m =
+    let dec = p.decimal-stop.ensures.sound _ p.in_ok-stop.is in
+    grind (decimal_unique dec m.2)

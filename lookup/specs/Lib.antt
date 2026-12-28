@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use List, ℕ, length, Some, ◌≡◌, ◌<◌
+from native.List use get_elem?
+from Rattle.dimensions.specs use Node
+
+abbrev pub Found : List Node → ℕ → ℕ → Type 0
+Found ns id i = (i < length ns) × (n : Node) × (get_elem? ns i ≡ Some n) × (n.0 ≡ id)
+
+-- No preceding row has this ID. This also describes a failed search at EOF.
+abbrev pub Before : List Node → ℕ → ℕ → Type 0
+Before ns id end = (j : ℕ) → j < end → Found ns id j → ⊥

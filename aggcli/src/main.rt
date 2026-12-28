@@ -1,0 +1,57 @@
+//! Batch adapter for decimal equality-class IDs. The aggregate contract
+//! starts at the decoded bounds, uniqueness flag and vector of classes.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn bound(bytes: &[u8], start: usize) -> Option<(u32, usize)> {
+    if start >= bytes.len() { return None; }
+    let (n, end) = scanner::number(bytes, start)?;
+    if end >= bytes.len() || bytes[end] != b' ' {
+        return None;
+    }
+    Some((n, end + 1))
+}
+
+fn row(bytes: &[u8]) -> Option<bool> {
+    let (lo, a) = bound(bytes, 0)?;
+    let (hi, b) = bound(bytes, a)?;
+    if b >= bytes.len() || (bytes[b] != b'0' && bytes[b] != b'1') {
+        return None;
+    }
+    let unique = bytes[b] == b'1';
+    let mut i = b + 1;
+    let mut classes = Vec::new();
+    while i < bytes.len() {
+        if bytes[i] != b' ' {
+            return None;
+        }
+        let (id, end) = scanner::number(bytes, i + 1)?;
+        classes.push(id);
+        i = end;
+    }
+    Some(aggregate::valid(lo, hi, unique, classes))
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 1; }
+    let mut output = Vec::new();
+    let mut start = 0;
+    let mut i = 0;
+    while i < input.len() {
+        if input[i] == b'\n' {
+            let ok = match row(&input[start..i]) {
+                Some(v) => v,
+                None => return 2,
+            };
+            output.push(if ok { b'0' } else { b'1' });
+            output.push(b'\n');
+            start = i + 1;
+        }
+        i += 1;
+    }
+    if start < input.len() { return 2; }
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 1 } else { 0 }
+}

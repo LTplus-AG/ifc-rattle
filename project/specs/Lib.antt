@@ -1,0 +1,32 @@
+from Rattle.graph.specs use Checked
+from RattleGenerated.Prelude use List, [], ◌∷◌, ℕ, length, Some, None, take, drop, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌
+from native.List use get_elem?
+from Rattle.kinds.specs use Exact
+from Rattle.parser.specs use File, Row
+
+-- IFCPROJECT. The row's keyword must cover exactly these folded bytes.
+abbrev pub Project : List ℕ → Row → Type 0
+Project bs r = (r.1 ≤ r.2) × (r.2 ≤ length bs)
+    × Exact (drop r.1 (take r.2 bs)) [ 73, 70, 67, 80, 82, 79, 74, 69, 67, 84 ]
+
+abbrev pub At : List ℕ → List Row → ℕ → Type 0
+At bs rows i = (i < length rows) × (r : Row) × (get_elem? rows i ≡ Some r) × Project bs r
+
+abbrev pub Clear : List ℕ → List Row → ℕ → ℕ → Type 0
+Clear bs rows start stop = (j : ℕ) → start ≤ j → j < stop → At bs rows j → ⊥
+
+abbrev pub Pair : List ℕ → List Row → Type 0
+Pair bs rows = (i j : ℕ) × (i < j) × At bs rows i × At bs rows j
+
+abbrev pub Valid : List ℕ → Type 0
+Valid bs = (rows : List Row) × File bs rows None × ¬ Pair bs rows
+
+abbrev pub Violation : List ℕ → Type 0
+Violation bs = (rows : List Row) × File bs rows None × Pair bs rows
+
+abbrev pub Syntax : List ℕ → Type 0
+Syntax bs = (rows : List Row) × (offset : ℕ) × File bs rows (Some offset)
+
+
+abbrev pub Accepted : List ℕ → Type 0
+Accepted bs = Valid bs × Checked bs

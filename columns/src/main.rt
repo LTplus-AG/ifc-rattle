@@ -1,0 +1,57 @@
+//! Emit parser rows followed by absolute field spans in source order.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+use parser::Row;
+
+ghost { from Rattle.fields.specs use Spans, Fields };
+
+#[total]
+fn columns(bytes: &[u8], row: Row) -> Option<Vec<(usize, usize)>>
+    ensures sound {
+        (xs : Spans) → result ≡ Some xs →
+            (row.2 < row.4) × (row.4 ≤ length bytes.now) ×
+            Fields (drop row.2 (take (row.4 - 1) bytes.now)) xs
+    }
+    ensures complete {
+        (xs : Spans) → row.2 < row.4 → row.4 ≤ length bytes.now →
+            Fields (drop row.2 (take (row.4 - 1) bytes.now)) xs → result ≡ Some xs
+    }
+{
+    if row.2 >= row.4 || row.4 > bytes.len() {
+        return None;
+    }
+    fields::split(bytes.split_at(row.4 - 1).0.split_at(row.2).1)
+}
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 4;
+    }
+    let (rows, error) = parser::parse(&bytes);
+    let mut output = Vec::new();
+    for &row in &rows {
+        let Some(spans) = columns(&bytes, row) else {
+            return 1;
+        };
+        output.push(b'R');
+        wire::field(&mut output, row.0 as usize);
+        wire::field(&mut output, row.1);
+        wire::field(&mut output, row.2);
+        wire::field(&mut output, row.3);
+        wire::field(&mut output, row.4);
+        for &(start, end) in &spans {
+            wire::field(&mut output, row.2 + start);
+            wire::field(&mut output, row.2 + end);
+        }
+        output.push(b'\n');
+    }
+    if let Some(at) = error {
+        output.push(b'E');
+        wire::field(&mut output, at);
+        output.push(b'\n');
+    }
+    let mut out = io::stdout().lock();
+    if out.write_all(&output).is_err() || out.flush().is_err() { 4 } else { 0 }
+}

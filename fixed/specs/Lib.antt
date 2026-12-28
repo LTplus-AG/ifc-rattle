@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use
+    List, ℕ, Bool, true, false, length, cond, ◌+◌, ◌-◌, ◌*◌, ◌≡◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.scanner.specs use Digits, At, Away
+
+-- The optional sign occupies exactly the first byte when present.
+abbrev pub Sign : List ℕ → ℕ → Bool → Type 0
+Sign bs s neg =
+     ((s ≡ 0) × (neg ≡ false) × Away bs 0 43 × Away bs 0 45)
+   ⊎ ((s ≡ 1) × (neg ≡ false) × At bs 0 43)
+   ⊎ ((s ≡ 1) × (neg ≡ true) × At bs 0 45)
+
+-- A base-ten digit sequence ending at the decimal point or end of input.
+abbrev pub Run : List ℕ → ℕ → ℕ → ℕ → Type 0
+Run bs s j n = (s ≤ j) × (j ≤ length bs) × Digits bs s j n × ((j ≡ length bs) ⊎ At bs j 46)
+
+-- Exactly six decimal places after right-padding with zeroes.
+abbrev pub Padded : ℕ → ℕ → ℕ → Type 0
+Padded count raw f =
+    (f < 1000000) × (
+        ((count ≡ 0) × (raw ≡ 0) × (f ≡ 0))
+      ⊎ ((count ≡ 1) × (f ≡ raw * 100000))
+      ⊎ ((count ≡ 2) × (f ≡ raw * 10000))
+      ⊎ ((count ≡ 3) × (f ≡ raw * 1000))
+      ⊎ ((count ≡ 4) × (f ≡ raw * 100))
+      ⊎ ((count ≡ 5) × (f ≡ raw * 10))
+      ⊎ ((count ≡ 6) × (f ≡ raw)))
+
+abbrev pub Fraction : List ℕ → ℕ → ℕ → Type 0
+Fraction bs j f =
+    ((j ≡ length bs) × (f ≡ 0)) ⊎
+    ((raw : ℕ) × At bs j 46 × Run bs (j + 1) (length bs) raw × Padded (length bs - (j + 1)) raw f)
+
+abbrev pub Magnitude : List ℕ → ℕ → ℕ → Type 0
+Magnitude bs s m = (j w f : ℕ) × Run bs s j w × ((s < j) ⊎ (j + 1 < length bs))
+    × Fraction bs j f × (m ≡ w * 1000000 + f) × (m ≤ 1000000000)
+
+-- Biased microunits. Both signs of zero have the same encoding.
+abbrev pub Fixed : List ℕ → ℕ → Type 0
+Fixed bs v = (s : ℕ) × (neg : Bool) × (m : ℕ) × Sign bs s neg × Magnitude bs s m
+    × (v ≡ cond neg (1000000000 - m) (1000000000 + m))

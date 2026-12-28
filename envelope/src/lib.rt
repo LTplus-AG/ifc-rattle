@@ -1,0 +1,387 @@
+//! Locate an ordinary IFC-SPF DATA section without interpreting its records.
+#![total]
+#![targets("x86_64-linux")]
+
+ghost { from native.List use get_elem? };
+
+fn upper(b: u8) -> u8
+    ensures { result ≡ specs.upper b }
+{
+    if b >= b'a' && b <= b'z' { b - 32 } else { b }
+}
+
+fn word(bytes: &[u8], start: usize, tag: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (end : ℕ) → result ≡ Some end →
+            (end ≡ start + length tag.now) × (end ≤ length bytes.now)
+            × specs.Matched bytes.now start tag.now (length tag.now)
+    }
+    ensures refused { result ≡ None → specs.Mismatch bytes.now start tag.now }
+{
+    let mut k = 0;
+    while k < tag.len() {
+        if start + k == bytes.len() || upper(bytes[start + k]) != tag[k] {
+            return None;
+        }
+        k += 1;
+    }
+    Some(start + k)
+}
+
+fn semi(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (end : ℕ) → result ≡ Some end →
+            (start < end) × (end ≤ length bytes.now) × (get_elem? bytes.now (end - 1) ≡ Some 59)
+    }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Semicolon bytes.now start end }
+    ensures refused { result ≡ None → specs.NoSemi bytes.now start }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b';' {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn lead(bytes: &[u8], start: usize, tag: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (end : ℕ) → result ≡ Some end →
+            (start < end) × (end ≤ length bytes.now) × (get_elem? bytes.now (end - 1) ≡ Some 59)
+    }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Lead bytes.now start tag.now end }
+    ensures refused { result ≡ None → specs.NoLead bytes.now start tag.now }
+{
+    let i = scanner::trivia(bytes, start);
+    let after = word(bytes, i, tag)?;
+    let end = semi(bytes, after)?;
+    Some(end)
+}
+
+fn different(bytes: &[u8], start: usize, end: usize, tag: &[u8]) -> bool
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures { result ≡ true → specs.Different bytes.now start end tag.now }
+    ensures reserved {
+        result ≡ false → (end ≡ start + length tag.now)
+            × specs.Matched bytes.now start tag.now (length tag.now)
+    }
+{
+    if end - start != tag.len() {
+        return true;
+    }
+    word(bytes, start, tag).is_none()
+}
+
+fn field(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Field bytes.now start end }
+    ensures refused { result ≡ None → specs.NoField bytes.now start }
+{
+    let name = scanner::trivia(bytes, start);
+    let after = scanner::keyword(bytes, name)?;
+    if !different(bytes, name, after, b"ENDSEC") || !different(bytes, name, after, b"HEADER")
+        || !different(bytes, name, after, b"DATA") {
+        return None;
+    }
+    let opening = scanner::trivia(bytes, after);
+    let close = scanner::group(bytes, opening)?;
+    let args = bytes.split_at(close).0.split_at(opening).1;
+    if !values::valid(args) {
+        return None;
+    }
+    let end = semi(bytes, close)?;
+    Some(end)
+}
+
+// Look for ENDSEC only between complete header statements.
+fn header(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Header bytes.now start end }
+    ensures refused { result ≡ None → specs.NoHeader bytes.now start }
+{
+    let mut i = start;
+    while i < bytes.len() {
+        match lead(bytes, i, b"ENDSEC") {
+            Some(end) => return Some(end),
+            None => i = field(bytes, i)?,
+        }
+    }
+    None
+}
+
+fn trim(bytes: &[u8], stop: usize) -> usize
+    requires { stop ≤ length bytes.now }
+    ensures { (result ≤ stop) × specs.Blanks bytes.now stop result }
+    ensures maximal { specs.Trimmed bytes.now result }
+{
+    let mut i = stop;
+    while i > 0 {
+        let b = bytes[i - 1];
+        if b != b' ' && (b < 9 || b > 13) {
+            break;
+        }
+        i -= 1;
+    }
+    i
+}
+
+// Walk back from the physical end. Markers in quoted DATA values are irrelevant.
+fn tail(bytes: &[u8], stop: usize, tag: &[u8]) -> Option<usize>
+    requires { stop ≤ length bytes.now }
+    ensures {
+        (start : ℕ) → result ≡ Some start →
+            (start + length tag.now < stop) × specs.Matched bytes.now start tag.now (length tag.now)
+    }
+    ensures sound { (start : ℕ) → result ≡ Some start → specs.Tail bytes.now start tag.now stop }
+    ensures refused { result ≡ None → specs.NoTail bytes.now stop tag.now }
+{
+    let end = trim(bytes, stop);
+    if end == 0 || bytes[end - 1] != b';' {
+        return None;
+    }
+    let after = trim(bytes, end - 1);
+    if after < tag.len() {
+        return None;
+    }
+    let start = after - tag.len();
+    word(bytes, start, tag)?;
+    Some(start)
+}
+
+fn beginning(bytes: &[u8]) -> usize
+    ensures { (result ≤ length bytes.now) × specs.Beginning bytes.now result }
+{
+    if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+        return 3;
+    }
+    0
+}
+
+fn locate(bytes: &[u8]) -> Option<(usize, usize)>
+    ensures {
+        (start stop : ℕ) → result ≡ Some (start, stop) →
+            (0 < start) × (start ≤ stop) × (stop < length bytes.now)
+            × (get_elem? bytes.now (start - 1) ≡ Some 59)
+    }
+    ensures sound { (start stop : ℕ) → result ≡ Some (start, stop) → specs.Envelope bytes.now start stop }
+    ensures refused { result ≡ None → specs.NoEnvelope bytes.now }
+{
+    let first = beginning(bytes);
+    let magic = lead(bytes, first, b"ISO-10303-21")?;
+    let head = lead(bytes, magic, b"HEADER")?;
+    let fields = header(bytes, head)?;
+    let start = lead(bytes, fields, b"DATA")?;
+    let trailer = tail(bytes, bytes.len(), b"END-ISO-10303-21")?;
+    let stop = tail(bytes, trailer, b"ENDSEC")?;
+    if start > stop {
+        return None;
+    }
+    Some((start, stop))
+}
+
+/// Returns half-open body offsets in the original file. Validate the body separately.
+pub fn section(bytes: &[u8]) -> Option<(usize, usize)>
+    ensures {
+        (start stop : ℕ) → result ≡ Some (start, stop) →
+            (0 < start) × (start ≤ stop) × (stop < length bytes.now)
+            × (get_elem? bytes.now (start - 1) ≡ Some 59)
+    }
+    ensures sound { (start stop : ℕ) → result ≡ Some (start, stop) → specs.Envelope bytes.now start stop }
+    ensures refused { result ≡ None → specs.NoEnvelope bytes.now }
+    ensures complete {
+        (start stop : ℕ) → specs.Envelope bytes.now start stop → result ≡ Some (start, stop)
+    }
+{
+    locate(bytes)
+}
+
+fn preamble_scan(bytes: &[u8]) -> Option<usize>
+    ensures { (end : ℕ) → result ≡ Some end → (0 < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Preamble bytes.now end }
+    ensures refused { result ≡ None → specs.NoPreamble bytes.now }
+{
+    let first = beginning(bytes);
+    let magic = lead(bytes, first, b"ISO-10303-21")?;
+    let head = lead(bytes, magic, b"HEADER")?;
+    let fields = header(bytes, head)?;
+    Some(fields)
+}
+
+/// Locate the end of `[BOM] ISO-10303-21; HEADER; ... ENDSEC;`.
+pub fn preamble(bytes: &[u8]) -> Option<usize>
+    ensures { (end : ℕ) → result ≡ Some end → (0 < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Preamble bytes.now end }
+    ensures refused { result ≡ None → specs.NoPreamble bytes.now }
+    ensures complete { (end : ℕ) → specs.Preamble bytes.now end → result ≡ Some end }
+{
+    preamble_scan(bytes)
+}
+
+fn data_open_scan(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.DataOpen bytes.now start end }
+    ensures refused { result ≡ None → specs.NoDataOpen bytes.now start }
+{
+    let i = scanner::trivia(bytes, start);
+    let after = word(bytes, i, b"DATA")?;
+    let j = scanner::trivia(bytes, after);
+    if j == bytes.len() {
+        return None;
+    }
+    if bytes[j] == b';' {
+        return Some(j + 1);
+    }
+    if bytes[j] != b'(' {
+        return None;
+    }
+    let close = scanner::group(bytes, j)?;
+    let args = bytes.split_at(close).0.split_at(j).1;
+    if !values::valid(args) {
+        return None;
+    }
+    let end = semi(bytes, close)?;
+    Some(end)
+}
+
+/// Parse `DATA;` or parameterized `DATA('name',('IFC4'));` at `start`.
+pub fn data_open(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.DataOpen bytes.now start end }
+    ensures refused { result ≡ None → specs.NoDataOpen bytes.now start }
+    ensures complete { (end : ℕ) → specs.DataOpen bytes.now start end → result ≡ Some end }
+{
+    data_open_scan(bytes, start)
+}
+
+fn data_body(bytes: &[u8], start: usize) -> Option<(usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (stop end : ℕ) → result ≡ Some (stop, end) →
+            (start ≤ stop) × (stop < end) × (end ≤ length bytes.now)
+    }
+    ensures sound { (stop end : ℕ) → result ≡ Some (stop, end) → specs.DataBody bytes.now start stop end }
+    ensures refused { result ≡ None → specs.NoDataBody bytes.now start }
+{
+    let mut i = start;
+    'body: loop {
+        match scanner::next_any(bytes, i) {
+            Ok(Some((_id, _k, _h, _s, next_i))) => {
+                i = next_i;
+            }
+            Ok(None) => return None,
+            Err(at) => {
+                let after = word(bytes, at, b"ENDSEC")?;
+                let end = semi(bytes, after)?;
+                return Some((at, end));
+            }
+        }
+    }
+}
+
+fn next_section_scan(bytes: &[u8], start: usize) -> Option<(usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (body_start stop end : ℕ) → result ≡ Some (body_start, stop, end) →
+            (start < body_start) × (body_start ≤ stop) × (stop < end) × (end ≤ length bytes.now)
+    }
+    ensures sound {
+        (body_start stop end : ℕ) → result ≡ Some (body_start, stop, end) →
+            specs.DataSection bytes.now start body_start stop end
+    }
+    ensures refused { result ≡ None → specs.NoDataSection bytes.now start }
+{
+    let body_start = data_open(bytes, start)?;
+    let (stop, end) = data_body(bytes, body_start)?;
+    Some((body_start, stop, end))
+}
+
+/// Parse one complete DATA section starting at `start`:
+/// returns `(body_start, body_stop, after_endsec)`.
+pub fn next_section(bytes: &[u8], start: usize) -> Option<(usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (body_start stop end : ℕ) → result ≡ Some (body_start, stop, end) →
+            (start < body_start) × (body_start ≤ stop) × (stop < end) × (end ≤ length bytes.now)
+    }
+    ensures sound {
+        (body_start stop end : ℕ) → result ≡ Some (body_start, stop, end) →
+            specs.DataSection bytes.now start body_start stop end
+    }
+    ensures refused { result ≡ None → specs.NoDataSection bytes.now start }
+    ensures complete {
+        (body_start stop end : ℕ) → specs.DataSection bytes.now start body_start stop end →
+            result ≡ Some (body_start, stop, end)
+    }
+{
+    next_section_scan(bytes, start)
+}
+
+fn trailer_end_scan(bytes: &[u8], start: usize) -> bool
+    requires { start ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.TrailerEnd bytes.now start }
+    ensures refused { result ≡ false → specs.NoTrailerEnd bytes.now start }
+{
+    let Some(end) = lead(bytes, start, b"END-ISO-10303-21") else {
+        return false;
+    };
+    let at = scanner::trivia(bytes, end);
+    at == bytes.len()
+}
+
+/// Parse closing `END-ISO-10303-21;` followed only by trivia to EOF.
+pub fn trailer_end(bytes: &[u8], start: usize) -> bool
+    requires { start ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.TrailerEnd bytes.now start }
+    ensures refused { result ≡ false → specs.NoTrailerEnd bytes.now start }
+    ensures complete { specs.TrailerEnd bytes.now start → result ≡ true }
+{
+    trailer_end_scan(bytes, start)
+}
+
+fn locate_multi_scan(bytes: &[u8]) -> Option<usize>
+    ensures {
+        (n : ℕ) → result ≡ Some n →
+            (0 < n) × ((sections : List (ℕ × ℕ)) × specs.EnvelopeMulti bytes.now sections × (length sections ≡ n))
+    }
+    ensures refused { result ≡ None → specs.NoEnvelopeMulti bytes.now }
+{
+    let fields = preamble(bytes)?;
+    let (_b0, _s0, first_end) = next_section(bytes, fields)?;
+    let mut pos = first_end;
+    let mut count: usize = 1;
+    'sections: loop {
+        match next_section(bytes, pos) {
+            Some((_b, _s, next_pos)) => {
+                pos = next_pos;
+                count += 1;
+            }
+            None => {
+                if trailer_end(bytes, pos) {
+                    return Some(count);
+                }
+                return None;
+            }
+        }
+    }
+}
+
+/// Allocation-free multi-DATA-section envelope check returning the section count (>= 1).
+pub fn locate_multi(bytes: &[u8]) -> Option<usize>
+    ensures {
+        (n : ℕ) → result ≡ Some n →
+            (0 < n) × ((sections : List (ℕ × ℕ)) × specs.EnvelopeMulti bytes.now sections × (length sections ≡ n))
+    }
+    ensures refused { result ≡ None → specs.NoEnvelopeMulti bytes.now }
+    ensures complete {
+        (sections : List (ℕ × ℕ)) → specs.EnvelopeMulti bytes.now sections →
+            result ≡ Some (length sections)
+    }
+{
+    locate_multi_scan(bytes)
+}

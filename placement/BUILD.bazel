@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "placement",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//chain",
+        "//compose",
+        "//fields",
+        "//frame",
+        "//graph",
+        "//ids",
+        "//kinds",
+        "//parser",
+        "//scanner",
+        "//values",
+        "//wide",
+        "@rattle//library/std",
+    ],
+)

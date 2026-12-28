@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, List, length, take, min, ◌≤◌, ◌-◌, ◌<◌, ◌≡◌, ◌+◌
+from native.List use get_elem?
+from Rattle.inverses.specs use
+    Mask, Decides, Rooted, Named, Cursor, Sorted, occ, arrivals, Lines, Blocks
+from Rattle.conformance.specs use Accepts
+from Rattle.inverses.crate.given use
+    mask-given, lineage-given, named-given, sources-given, distinct-given, gather-given, lower-given,
+    count-given, block-given, blocks-given
+from RattleGenerated.Prelude use Bool, Some, [], ◌∷◌
+
+abbrev pub mask {𝓁} : mask-given {𝓁, _}
+mask = record {
+  loop-c = λ p. (p.c ≤ length p.parents.now) × (length p.out ≡ p.c)
+      × ((c : ℕ) (b : Bool) → get_elem? p.out c ≡ Some b → Decides b (Accepts p.parents.now c [ p.owner ]));
+  loop-c-measure = λ p. length p.parents - p.c;
+}
+
+abbrev pub lineage {𝓁} : lineage-given {𝓁, _}
+lineage = record {
+  loop-c = λ p. (0 < p.c) × (p.c ≤ length p.parents.now) × Rooted p.parents.now p.c;
+  loop-c-measure = λ p. length p.parents - p.c;
+}
+
+abbrev pub named {𝓁} : named-given {𝓁, _}
+named = record {
+  loop-i = λ p. (p.i ≤ length p.rules.now) × Named p.rules.now p.table.now p.i;
+  loop-i-measure = λ p. length p.rules - p.i;
+}
+
+abbrev pub sources {𝓁} : sources-given {𝓁, _}
+sources = record {
+  loop-node = λ p. Cursor p.bytes.now p.parents.now p.rule p.nodes.now p.groups p.node-iterator;
+}
+
+abbrev pub distinct {𝓁} : distinct-given {𝓁, _}
+distinct = record {
+  loop-i = λ p. (p.i ≤ length p.all) × Sorted p.all × ((t : ℕ) → occ t p.all ≡ occ t p.ids.now)
+      × ((t : ℕ) → occ t p.out ≡ min 1 (occ t (take p.i p.all)));
+  loop-i-measure = λ p. length p.all - p.i;
+}
+
+abbrev pub gather {𝓁} : gather-given {𝓁, _}
+gather = record {
+  loop-ids = λ p. (t : ℕ) → occ t p.out + arrivals p.set t p.ids-iterator ≡ arrivals p.set t p.groups.now;
+}
+
+abbrev pub lower {𝓁} : lower-given {𝓁, _}
+lower = record {
+  loop-lo = λ p. (p.lo ≤ p.hi) × (p.hi ≤ length p.ids.now)
+      × ((j x : ℕ) → j < p.lo → get_elem? p.ids.now j ≡ Some x → x < p.target)
+      × ((j x : ℕ) → p.hi ≤ j → get_elem? p.ids.now j ≡ Some x → p.target ≤ x);
+  loop-lo-measure = λ p. p.hi - p.lo;
+}
+
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record {
+  loop-i = λ p. (p.start ≤ p.i) × (p.i ≤ length p.ids.now)
+      × (occ p.target (take p.i p.ids.now) ≡ p.i - p.start);
+  loop-i-measure = λ p. length p.ids - p.i;
+}
+
+abbrev pub block {𝓁} : block-given {𝓁, _}
+block = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × Mask p.parents.now p.rule.0 p.owners × Sorted p.hits
+      × ((t : ℕ) → occ t p.hits ≡ arrivals p.rule.5 t p.groups.now)
+      × Lines p.parents.now p.rule p.k p.groups.now p.nodes.now p.args.out p.i p.out;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}
+
+abbrev pub blocks {𝓁} : blocks-given {𝓁, _}
+blocks = record {
+  loop-k = λ p. (p.k ≤ length p.rules.now)
+      × Blocks p.bytes.now p.parents.now p.rules.now p.nodes.now p.k p.out
+      × ((other : List ℕ) → Blocks p.bytes.now p.parents.now p.rules.now p.nodes.now p.k other → p.out ≡ other);
+  loop-k-measure = λ p. length p.rules - p.k;
+}

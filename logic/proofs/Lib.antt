@@ -1,0 +1,128 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.logic.crate.needs as needs
+from RattleGenerated.Prelude use ℕ, List, length, ◌≡◌, ◌<◌, ◌+◌, ◌-◌, true, false, refl, ◌⊎◌, inl, inr
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.logic.specs use Expr, literal, binary, complement, combine
+from Rattle.logic.specs.Expr use leaf, unary, pair
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Inverting each constructor isolates the operand derivations required
+-- to prove that the evaluator accepts every derivable expression.
+present : {bs : List ℕ} {d i j v : ℕ} → Expr bs d i j v → i < length bs
+present {bs} (leaf _ i _ at _) = at_bound bs i at
+present {bs} (unary _ i _ _ at _ _) = at_bound bs i at
+present {bs} (pair _ i _ _ _ _ _ at _ _ _ _) = at_bound bs i at
+
+as_leaf : {bs : List ℕ} {d i j v op : ℕ}
+    → HasAt bs i op → literal op ≡ true → Expr bs d i j v → (j ≡ i + 1) × (v ≡ op)
+as_leaf hit lit (leaf _ _ _ at valid) = (refl, grind)
+as_leaf hit lit (unary _ _ _ _ at _ _) = absurd (grind)
+as_leaf hit lit (pair _ _ _ _ _ _ _ at valid _ _ _) = absurd (grind)
+
+as_gate : {bs : List ℕ} {d i j v op : ℕ}
+    → HasAt bs i op → literal op ≡ false → Expr bs d i j v
+    → (0 < d) × ((op ≡ 33) ⊎ (binary op ≡ true))
+as_gate hit nonlit (leaf _ _ _ at valid) = absurd (grind)
+as_gate hit nonlit (unary _ _ _ _ at depth _) = (depth, inl (grind))
+as_gate hit nonlit (pair _ _ _ _ _ _ _ at valid depth _ _) = (depth, inr (grind))
+
+as_unary : {bs : List ℕ} {d i j v : ℕ}
+    → HasAt bs i 33 → Expr bs d i j v
+    → (x : ℕ) × Expr bs (d - 1) (i + 1) j x × (v ≡ complement x)
+as_unary hit (leaf _ _ _ at valid) = absurd (grind)
+as_unary hit (unary _ _ _ x _ _ sub) = (x, sub, refl)
+as_unary hit (pair _ _ _ _ _ _ _ at valid _ _ _) = absurd (grind)
+
+as_pair : {bs : List ℕ} {d i j v op : ℕ}
+    → HasAt bs i op → binary op ≡ true → Expr bs d i j v
+    → (k x y : ℕ) × Expr bs (d - 1) (i + 1) k x × Expr bs (d - 1) k j y × (v ≡ combine op x y)
+as_pair hit bin (leaf _ _ _ at valid) = absurd (grind)
+as_pair hit bin (unary _ _ _ _ at _ _) = absurd (grind)
+as_pair hit bin (pair _ _ k _ _ x y at _ _ a b) = (k, x, y, a, b, grind)
+
+pub prefix-returns-then-i-len-clause-complete {𝓁} : needs.prefix-returns-then-i-len-clause-complete-goal {𝓁}
+prefix-returns-then-i-len-clause-complete p j v exp =
+    absurd (omega (present exp))
+
+pub prefix-returns-then-literal-clause-complete {𝓁} : needs.prefix-returns-then-literal-clause-complete-goal {𝓁}
+prefix-returns-then-literal-clause-complete p j v exp =
+    grind (as_leaf p.element-bytes.is (grind) exp)
+
+pub prefix-returns-then-literal-clause-sound {𝓁} : needs.prefix-returns-then-literal-clause-sound-goal {𝓁}
+prefix-returns-then-literal-clause-sound p j v eq =
+    let fact = leaf p.args.depth p.args.i p.element-bytes.value p.element-bytes.is (grind) in
+    grind fact
+
+pub prefix-returns-then-depth-eq0-clause-complete {𝓁} : needs.prefix-returns-then-depth-eq0-clause-complete-goal {𝓁}
+prefix-returns-then-depth-eq0-clause-complete p j v exp =
+    absurd (omega (as_gate p.element-bytes.is (grind) exp).0)
+
+pub prefix-returns-in_err-end-clause-complete {𝓁} : needs.prefix-returns-in_err-end-clause-complete-goal {𝓁}
+prefix-returns-in_err-end-clause-complete p j v exp =
+    let sub = as_unary (grind) exp in
+    grind (p.prefix-end.ensures.complete j sub.0 sub.1)
+
+pub prefix-returns-then-op-eq33-clause-complete {𝓁} : needs.prefix-returns-then-op-eq33-clause-complete-goal {𝓁}
+prefix-returns-then-op-eq33-clause-complete p j v exp =
+    let sub = as_unary (grind) exp in
+    grind (p.prefix-end.ensures.complete j sub.0 sub.1, sub.2)
+
+pub prefix-returns-then-op-eq33-clause-sound {𝓁} : needs.prefix-returns-then-op-eq33-clause-sound-goal {𝓁}
+prefix-returns-then-op-eq33-clause-sound p j v eq =
+    let a = p.in_ok-end.field-0 in
+    let arg = p.prefix-end.ensures.sound a.0 a.1 p.in_ok-end.is in
+    let fact = unary p.args.depth p.args.i a.0 a.1 (grind) (grind) arg in
+    grind fact
+
+pub prefix-returns-then-not-binary-clause-complete {𝓁} : needs.prefix-returns-then-not-binary-clause-complete-goal {𝓁}
+prefix-returns-then-not-binary-clause-complete p j v exp =
+    absurd (grind (as_gate p.element-bytes.is (grind) exp))
+
+pub prefix-returns-in_err-mid-clause-complete {𝓁} : needs.prefix-returns-in_err-mid-clause-complete-goal {𝓁}
+prefix-returns-in_err-mid-clause-complete p j v exp =
+    let sub = as_pair p.element-bytes.is (grind) exp in
+    grind (p.prefix-mid.ensures.complete sub.0 sub.1 sub.3)
+
+pub prefix-returns-in_err-stop-clause-complete {𝓁} : needs.prefix-returns-in_err-stop-clause-complete-goal {𝓁}
+prefix-returns-in_err-stop-clause-complete p j v exp =
+    let sub = as_pair p.element-bytes.is (grind) exp in
+    let mid = p.prefix-mid.ensures.complete sub.0 sub.1 sub.3 in
+    let stop = p.prefix-stop.ensures.complete j sub.2 (grind mid) in
+    grind (mid, stop, sub.5)
+
+pub prefix-returns-clause-complete {𝓁} : needs.prefix-returns-clause-complete-goal {𝓁}
+prefix-returns-clause-complete p j v exp =
+    let sub = as_pair p.element-bytes.is (grind) exp in
+    let mid = p.prefix-mid.ensures.complete sub.0 sub.1 sub.3 in
+    let stop = p.prefix-stop.ensures.complete j sub.2 (grind mid) in
+    grind (mid, stop, sub.5)
+
+pub prefix-returns-clause-sound {𝓁} : needs.prefix-returns-clause-sound-goal {𝓁}
+prefix-returns-clause-sound p j v eq =
+    let a = p.in_ok-mid.field-0 in
+    let b = p.in_ok-stop.field-0 in
+    let lhs = p.prefix-mid.ensures.sound a.0 a.1 p.in_ok-mid.is in
+    let rhs = p.prefix-stop.ensures.sound b.0 b.1 p.in_ok-stop.is in
+    let fact = pair p.args.depth p.args.i a.0 b.0 p.element-bytes.value a.1 b.1
+        p.element-bytes.is (grind) (grind) lhs rhs in
+    grind fact
+
+pub evaluate-returns-in_err-end-clause-complete {𝓁} : needs.evaluate-returns-in_err-end-clause-complete-goal {𝓁}
+evaluate-returns-in_err-end-clause-complete p v exp =
+    grind (p.prefix-end.ensures.complete _ v exp)
+
+pub evaluate-returns-then-end-len-clause-complete {𝓁} : needs.evaluate-returns-then-end-len-clause-complete-goal {𝓁}
+evaluate-returns-then-end-len-clause-complete p v exp =
+    grind (p.prefix-end.ensures.complete _ v exp)
+
+pub evaluate-returns-clause-complete {𝓁} : needs.evaluate-returns-clause-complete-goal {𝓁}
+evaluate-returns-clause-complete p v exp =
+    grind (p.prefix-end.ensures.complete _ v exp)
+
+pub evaluate-returns-clause-sound {𝓁} : needs.evaluate-returns-clause-sound-goal {𝓁}
+evaluate-returns-clause-sound p v eq =
+    let a = p.in_ok-end.field-0 in
+    grind (p.prefix-end.ensures.sound a.0 a.1 p.in_ok-end.is)

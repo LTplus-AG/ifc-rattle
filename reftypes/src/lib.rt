@@ -1,0 +1,784 @@
+//! Check slot domains against the source spans of a schema-bound DATA model.
+#![total]
+#![targets("x86_64-linux")]
+
+use binding::{Entry, Node};
+ghost { from RattleOwnership.References use RefValue };
+
+pub type NamedDomain = (Vec<u8>, u32);
+pub type SlotDomain = (u8, Vec<u32>, Vec<NamedDomain>, (u32, u32, bool));
+pub type Target = (u32, usize);
+pub type RowReport = (u32, usize, u8, Vec<(usize, usize, u8, bool)>);
+
+fn targets(nodes: &[Node]) -> Vec<Target>
+    ensures { specs.Index nodes.now result }
+{
+    let mut index = Vec::new();
+    for node in nodes {
+        index.push((node.0, node.1));
+    }
+    index.sort_unstable_by_key(|target: &Target| -> u32
+        ensures { result ≡ target.now.0 }
+    { target.0 });
+    index
+}
+
+fn prefix(bytes: &[u8]) -> u8
+    ensures { result ≡ specs.head bytes.now }
+{
+    if bytes.len() == 0 { 0 } else { bytes[0] }
+}
+
+fn marker(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Marker bytes.now }
+    ensures complete { specs.Marker bytes.now → result ≡ true }
+{
+    let b = prefix(bytes);
+    bytes.len() == 1 && (b == b'$' || b == b'*')
+}
+
+fn instance(bytes: &[u8]) -> Option<u32>
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.Instance bytes.now id }
+    ensures complete { (id : ℕ) → specs.Instance bytes.now id → result ≡ Some id }
+{
+    if prefix(bytes) != b'#' || bytes.len() == 0 { return None; }
+    let (id, end) = scanner::number(bytes, 1)?;
+    if end != bytes.len() { return None; }
+    Some(id)
+}
+
+fn target(index: &[Target], id: u32) -> Option<usize>
+    requires { specs.Sorted index.now }
+    ensures sound { (c : ℕ) → result ≡ Some c → specs.Class index.now id c }
+    ensures complete { (c : ℕ) → specs.Class index.now id c → result ≡ Some c }
+{
+    let found = index.binary_search_by_key(&id, |pair: &Target| -> u32
+        ensures { result ≡ pair.now.0 }
+    { pair.0 });
+    prove! { specs.Search index.now id found };
+    match found {
+        Ok(i) => Some(index[i].1),
+        Err(_) => None,
+    }
+}
+
+fn reference_id(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32]) -> Option<u32>
+    requires { specs.Sorted index.now }
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.ReferenceID bytes.now index.now parents.now choices.now id }
+    ensures complete { (id : ℕ) → specs.ReferenceID bytes.now index.now parents.now choices.now id → result ≡ Some id }
+{
+    let id = instance(bytes)?;
+    let class = target(index, id)?;
+    if class >= u32::MAX as usize { return None; }
+    if !conformance::accepts(parents, class as u32 + 1, choices) { return None; }
+    Some(id)
+}
+
+fn reference(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32]) -> bool
+    requires { specs.Sorted index.now }
+    ensures sound { result ≡ true → specs.Reference bytes.now index.now parents.now choices.now }
+    ensures complete { specs.Reference bytes.now index.now parents.now choices.now → result ≡ true }
+{
+    reference_id(bytes, index, parents, choices).is_some()
+}
+
+fn ref_at(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32], span: (usize, usize)) -> Option<u32>
+    requires { specs.Sorted index.now }
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.RefAt bytes.now index.now parents.now choices.now span id }
+    ensures complete { (id : ℕ) → specs.RefAt bytes.now index.now parents.now choices.now span id → result ≡ Some id }
+{
+    let (a, b) = span;
+    if a >= b || b > bytes.len() { return None; }
+    reference_id(bytes.split_at(b).0.split_at(a).1, index, parents, choices)
+}
+
+fn ref_members(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32],
+    spans: &[(usize, usize)]) -> Option<Vec<u32>>
+    requires { specs.Sorted index.now }
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.RefMembers bytes.now index.now parents.now choices.now spans.now ids }
+    ensures complete { (ids : List ℕ) → specs.RefMembers bytes.now index.now parents.now choices.now spans.now ids → result ≡ Some ids }
+{
+    let mut ids = Vec::new();
+    for &span in spans {
+        ids.push(ref_at(bytes, index, parents, choices, span)?);
+    }
+    Some(ids)
+}
+
+fn ref_list(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32],
+    bounds: (u32, u32, bool), spans: &[(usize, usize)]) -> bool
+    requires { specs.Sorted index.now }
+    ensures sound { result ≡ true → specs.RefList bytes.now index.now parents.now choices.now bounds spans.now }
+    ensures complete { specs.RefList bytes.now index.now parents.now choices.now bounds spans.now → result ≡ true }
+{
+    let Some(ids) = ref_members(bytes, index, parents, choices, spans) else { return false; };
+    aggregate::valid(bounds.0, bounds.1, bounds.2, ids)
+}
+
+fn ref_group(bytes: &[u8], index: &[Target], parents: &[u32], choices: &[u32],
+    bounds: (u32, u32, bool)) -> bool
+    requires { specs.Sorted index.now }
+    ensures sound { result ≡ true → specs.RefGroup bytes.now index.now parents.now choices.now bounds }
+    ensures complete { specs.RefGroup bytes.now index.now parents.now choices.now bounds → result ≡ true }
+{
+    if prefix(bytes) != b'(' { return false; }
+    let Some(spans) = fields::split(bytes) else { return false; };
+    ref_list(bytes, index, parents, choices, bounds, &spans)
+}
+
+fn named(bytes: &[u8], names: &[NamedDomain]) -> Option<u32>
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.Named bytes.now names.now id }
+    ensures complete { (id : ℕ) → specs.Named bytes.now names.now id → result ≡ Some id }
+{
+    for name in names {
+        if kinds::same(bytes, &name.0) { return Some(name.1); }
+    }
+    None
+}
+
+fn whole(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Atom bytes.now }
+    ensures complete { specs.Atom bytes.now → result ≡ true }
+{
+    match values::value(bytes, 0, 127) {
+        Some(end) => end == bytes.len(),
+        None => false,
+    }
+}
+
+fn digits(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.DigitsOnly bytes.now }
+    ensures complete { specs.DigitsOnly bytes.now → result ≡ true }
+{
+    for &b in bytes {
+        if b < b'0' || b > b'9' { return false; }
+    }
+    true
+}
+
+fn integer(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Integer bytes.now }
+    ensures complete { specs.Integer bytes.now → result ≡ true }
+{
+    if bytes.len() == 0 { return false; }
+    let b = prefix(bytes);
+    if b == b'+' || b == b'-' {
+        return bytes.len() > 1 && digits(bytes.split_at(1).1);
+    }
+    digits(bytes)
+}
+
+fn number(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Number bytes.now }
+    ensures complete { specs.Number bytes.now → result ≡ true }
+{
+    precision::parse(bytes).is_some()
+}
+
+fn scalar(bytes: &[u8], kind: u8, names: &[NamedDomain]) -> bool
+    ensures sound { result ≡ true → specs.Scalar bytes.now kind names.now }
+    ensures complete { specs.Scalar bytes.now kind names.now → result ≡ true }
+{
+    let b = prefix(bytes);
+    match kind {
+        4 => b == b'.' && named(bytes, names).is_some() && whole(bytes),
+        5 => kinds::same(bytes, b".T.") || kinds::same(bytes, b".F."),
+        6 => kinds::same(bytes, b".T.") || kinds::same(bytes, b".F.") || kinds::same(bytes, b".U."),
+        7 => b == 39 && whole(bytes),
+        8 => integer(bytes),
+        9 => number(bytes) && !integer(bytes),
+        10 => b == b'"' && whole(bytes),
+        11 => number(bytes),
+        _ => false,
+    }
+}
+
+/// The tens exponent of a decimal, split at its sign: the token is
+/// ± coefficient * 10^(raise - lower).
+fn raise(x: &precision::Number) -> Vec<u8>
+    requires { specs.Digits10 x.now.4 }
+    ensures { specs.Digits10 result × (specs.value result ≡ specs.up x.now) }
+{
+    if x.3 { return Vec::new(); }
+    bignat::add(&x.4, &Vec::new())
+}
+
+fn lower(x: &precision::Number) -> Vec<u8>
+    requires { specs.Digits10 x.now.4 }
+    ensures { specs.Digits10 result × (specs.value result ≡ specs.down x.now) }
+{
+    let places = as_digits(x.2);
+    if !x.3 { return places; }
+    bignat::add(&x.4, &places)
+}
+
+/// Put `zeros` zeros at the units end.
+fn pad(zeros: usize, digits: &[u8]) -> Vec<u8>
+    requires { specs.Digits10 digits.now }
+    ensures { specs.Digits10 result × (specs.value result ≡ specs.value digits.now * 10 ^ zeros) }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < zeros {
+        out.push(0);
+        i += 1;
+    }
+    for &d in digits { out.push(d); }
+    out
+}
+
+/// Decide a * 10^x < b * 10^y without computing either power. Two numbers of
+/// different magnitude are ordered by it, and otherwise x and y are close.
+fn below_scaled(a: &[u8], x: &[u8], b: &[u8], y: &[u8]) -> bool
+    requires { specs.Digits10 a.now × specs.Digits10 x.now × specs.Digits10 b.now × specs.Digits10 y.now }
+    ensures { result ≡ true → specs.Scaled a.now x.now b.now y.now }
+    ensures complete { specs.Scaled a.now x.now b.now y.now → result ≡ true }
+{
+    let m = high(a, 0);
+    let n = high(b, 0);
+    if n == 0 { return false; }
+    if m == 0 { return true; }
+    let left = bignat::add(x, &as_digits(m));
+    let right = bignat::add(y, &as_digits(n));
+    if bignat::lt(&left, &right) { return true; }
+    if bignat::lt(&right, &left) { return false; }
+    if m <= n { return bignat::lt(&pad(n - m, a), b); }
+    bignat::lt(a, &pad(m - n, b))
+}
+
+fn is_zero(digits: &[u8]) -> bool
+    ensures { result ≡ true → specs.value digits.now ≡ 0 }
+    ensures complete { specs.value digits.now ≡ 0 → result ≡ true }
+{
+    high(digits, 0) == 0
+}
+
+fn greater(x: &precision::Number, n: usize) -> bool
+    requires { specs.Digits10 x.now.1 × specs.Digits10 x.now.4 }
+    ensures sound { result ≡ true → specs.GreaterThan x.now n }
+    ensures complete { specs.GreaterThan x.now n → result ≡ true }
+{
+    !x.0 && below_scaled(&as_digits(n), &lower(x), &x.1, &raise(x))
+}
+
+fn less(x: &precision::Number, n: usize) -> bool
+    requires { specs.Digits10 x.now.1 × specs.Digits10 x.now.4 }
+    ensures sound { result ≡ true → specs.LessThan x.now n }
+    ensures complete { specs.LessThan x.now n → result ≡ true }
+{
+    if x.0 && !is_zero(&x.1) { return true; }
+    below_scaled(&x.1, &raise(x), &as_digits(n), &lower(x))
+}
+
+/// Compare with the bound `code / 4` by the relation `code % 4`: >, >=, < or <=.
+fn meets(x: &precision::Number, code: u32) -> bool
+    requires { specs.Digits10 x.now.1 × specs.Digits10 x.now.4 }
+    ensures sound { result ≡ true → specs.Holds x.now (code % 4) (code / 4) }
+    ensures complete { specs.Holds x.now (code % 4) (code / 4) → result ≡ true }
+{
+    let op = code % 4;
+    let n = (code / 4) as usize;
+    if op == 0 { return greater(x, n); }
+    if op == 1 { return !less(x, n); }
+    if op == 2 { return less(x, n); }
+    !greater(x, n)
+}
+
+fn bounded(bytes: &[u8], code: u32) -> bool
+    ensures sound { result ≡ true → specs.Bounded bytes.now code }
+    ensures complete { specs.Bounded bytes.now code → result ≡ true }
+{
+    let Some(x) = precision::parse(bytes) else { return false; };
+    meets(&x, code)
+}
+
+/// The WHERE bounds of a numeric defined type, such as SELF > 0.
+fn within(bytes: &[u8], codes: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.Every (specs.Bounded bytes.now) codes.now }
+    ensures complete { specs.Every (specs.Bounded bytes.now) codes.now → result ≡ true }
+{
+    for &code in codes {
+        if !bounded(bytes, code) { return false; }
+    }
+    true
+}
+
+/// Check the form of a scalar, and the bounds of its type.
+fn valued(bytes: &[u8], domain: &SlotDomain) -> bool
+    ensures sound { result ≡ true → specs.Scalar bytes.now domain.now.0 domain.now.2 × specs.Every (specs.Bounded bytes.now) domain.now.1 }
+    ensures complete { specs.Scalar bytes.now domain.now.0 domain.now.2 × specs.Every (specs.Bounded bytes.now) domain.now.1 → result ≡ true }
+{
+    scalar(bytes, domain.0, &domain.2) && within(bytes, &domain.1)
+}
+
+fn wrapped(bytes: &[u8], wrappers: &[NamedDomain]) -> Option<(u32, usize, usize)>
+    ensures sound { (id a b : ℕ) → result ≡ Some (id, a, b) → specs.Wrapped bytes.now wrappers.now id a b }
+    ensures complete { (id a b : ℕ) → specs.Wrapped bytes.now wrappers.now id a b → result ≡ Some (id, a, b) }
+{
+    let end = scanner::keyword(bytes, 0)?;
+    prove! { (h : ℕ) → specs.Word bytes.now h → end ≡ h };
+    let child = named(bytes.split_at(end).0, wrappers)?;
+    let args = fields::split(bytes.split_at(end).1)?;
+    if args.len() != 1 { return None; }
+    let (a, b) = args[0];
+    if a >= b || b > bytes.len() - end { return None; }
+    Some((child, end + a, end + b))
+}
+
+fn exact(bytes: &[u8], prior: &[u8]) -> bool
+    ensures sound { result ≡ true → bytes.now ≡ prior.now }
+    ensures complete { bytes.now ≡ prior.now → result ≡ true }
+{
+    if bytes.len() != prior.len() { return false; }
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != prior[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn upper(b: u8) -> u8
+    ensures { result ≡ specs.upper b }
+{
+    if b >= b'a' && b <= b'z' { b - 32 } else { b }
+}
+
+fn folded(bytes: &[u8], other: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Folded bytes.now other.now }
+    ensures complete { specs.Folded bytes.now other.now → result ≡ true }
+{
+    if bytes.len() != other.len() { return false; }
+    let mut i = 0;
+    while i < bytes.len() {
+        if upper(bytes[i]) != upper(other[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn as_digits(n: usize) -> Vec<u8>
+    ensures { specs.Digits10 result × (specs.value result ≡ n) }
+{
+    let mut n = n;
+    let mut out = Vec::new();
+    while n != 0 {
+        out.push((n % 10) as u8);
+        n /= 10;
+    }
+    out
+}
+
+/// Skip the zeros at the units end.
+fn low(digits: &[u8]) -> usize
+    ensures { (result ≤ length digits.now) × (specs.value digits.now ≡ 10 ^ result * specs.value (drop result digits.now)) }
+    ensures nonzero { (d : ℕ) → specs.HasAt digits.now result d → 0 < d }
+{
+    let mut lo = 0;
+    while lo < digits.len() && digits[lo] == 0 { lo += 1; }
+    lo
+}
+
+/// Skip the zeros at the most significant end.
+fn high(digits: &[u8], lo: usize) -> usize
+    requires { lo ≤ length digits.now }
+    ensures {
+        (lo ≤ result) × (result ≤ length digits.now)
+        × (specs.value (drop lo digits.now) ≡ specs.value (specs.region digits.now lo result))
+    }
+    ensures nonzero { (d : ℕ) → lo < result → specs.HasAt digits.now (result - 1) d → 0 < d }
+{
+    let mut hi = digits.len();
+    while hi > lo && digits[hi - 1] == 0 { hi -= 1; }
+    hi
+}
+
+/// Trim zeros at both ends. The first result is the power of ten taken out.
+fn core(digits: &[u8]) -> (usize, Vec<u8>)
+    requires { specs.Digits10 digits.now }
+    ensures { specs.Core digits.now result.0 result.1 }
+{
+    let lo = low(digits);
+    let hi = high(digits, lo);
+    let part = digits.split_at(hi).0.split_at(lo).1;
+    let mut out = Vec::new();
+    for &d in part { out.push(d); }
+    (lo, out)
+}
+
+/// Compare zeros + up + down of the opposite number, without computing 10^n.
+fn powers(zeros: usize, a: &precision::Number, b: &precision::Number) -> Vec<u8>
+    requires { specs.Digits10 a.now.4 × specs.Digits10 b.now.4 }
+    ensures { specs.Digits10 result × (specs.value result ≡ zeros + (specs.up a.now + specs.down b.now)) }
+{
+    let mut out = bignat::add(&as_digits(zeros), &as_digits(b.2));
+    if !a.3 { out = bignat::add(&out, &a.4); }
+    if b.3 { out = bignat::add(&out, &b.4); }
+    out
+}
+
+fn same_value(a: &precision::Number, b: &precision::Number) -> bool
+    requires { specs.Digits10 a.now.1 × specs.Digits10 a.now.4 × specs.Digits10 b.now.1 × specs.Digits10 b.now.4 }
+    ensures sound { result ≡ true → specs.SameValue a.now b.now }
+    ensures complete { specs.SameValue a.now b.now → result ≡ true }
+{
+    let (zeros_a, core_a) = core(&a.1);
+    let (zeros_b, core_b) = core(&b.1);
+    if core_a.len() == 0 || core_b.len() == 0 { return core_a.len() == core_b.len(); }
+    if a.0 != b.0 || !exact(&core_a, &core_b) { return false; }
+    let left = powers(zeros_a, a, b);
+    let right = powers(zeros_b, b, a);
+    bignat::le(&left, &right) && bignat::le(&right, &left)
+}
+
+fn same_number(bytes: &[u8], other: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.SameNumber bytes.now other.now }
+    ensures complete { specs.SameNumber bytes.now other.now → result ≡ true }
+{
+    let Some(n) = precision::parse(bytes) else { return false; };
+    let Some(m) = precision::parse(other) else { return false; };
+    same_value(&n, &m)
+}
+
+fn same_reference(bytes: &[u8], other: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.SameReference bytes.now other.now }
+    ensures complete { specs.SameReference bytes.now other.now → result ≡ true }
+{
+    let Some(id) = instance(bytes) else { return false; };
+    let Some(second) = instance(other) else { return false; };
+    id == second
+}
+
+fn stem(bytes: &[u8]) -> Option<usize>
+    ensures sound { (h : ℕ) → result ≡ Some h → specs.Stem bytes.now h }
+    ensures complete { (h : ℕ) → specs.Stem bytes.now h → result ≡ Some h }
+{
+    if prefix(bytes) == b'(' { return Some(0); }
+    let end = scanner::keyword(bytes, 0)?;
+    Some(end)
+}
+
+/// Decide the equality of `specs.Same`: decimals compare by exact value,
+/// references by instance ID, lists and typed values by their parts.
+/// Enumerations, binaries and type names ignore ASCII case, and strings
+/// compare by their bytes.
+fn equivalent(bytes: &[u8], other: &[u8], fuel: usize) -> bool
+    ensures sound { result ≡ true → specs.Same bytes.now other.now fuel }
+    ensures complete { specs.Same bytes.now other.now fuel → result ≡ true }
+{
+    if exact(bytes, other) { return true; }
+    if fuel == 0 { return false; }
+    let a = prefix(bytes);
+    if (a == b'.' || a == b'"') && folded(bytes, other) { return true; }
+    if same_number(bytes, other) || same_reference(bytes, other) { return true; }
+    let Some(h) = stem(bytes) else { return false; };
+    let Some(k) = stem(other) else { return false; };
+    if !folded(bytes.split_at(h).0, other.split_at(k).0) { return false; }
+    let left = bytes.split_at(h).1;
+    let right = other.split_at(k).1;
+    let Some(ls) = fields::split(left) else { return false; };
+    let Some(rs) = fields::split(right) else { return false; };
+    if ls.len() != rs.len() { return false; }
+    let mut i = 0;
+    while i < ls.len() {
+        let (x, y) = ls[i];
+        let (s, t) = rs[i];
+        if x >= y || y > left.len() || s >= t || t > right.len() { return false; }
+        if !equivalent(left.split_at(y).0.split_at(x).1, right.split_at(t).0.split_at(s).1, fuel - 1) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn fresh(bytes: &[u8], spans: &[(usize, usize)], span: (usize, usize)) -> bool
+    requires { specs.Every (specs.Inside bytes.now) spans.now × specs.Inside bytes.now span }
+    ensures sound { result ≡ true → specs.Every (specs.Differs bytes.now span) spans.now }
+    ensures complete { specs.Every (specs.Differs bytes.now span) spans.now → result ≡ true }
+{
+    let token = bytes.split_at(span.1).0.split_at(span.0).1;
+    for &other in spans {
+        if equivalent(token, bytes.split_at(other.1).0.split_at(other.0).1, 128) { return false; }
+    }
+    true
+}
+
+/// References are compared by sorting their IDs. Other tokens are compared in pairs.
+fn distinct(bytes: &[u8], spans: &[(usize, usize)]) -> bool
+    requires { specs.Every (specs.Inside bytes.now) spans.now × (length spans.now ≤ 4294967295) }
+    ensures sound { result ≡ true → specs.Distinct bytes.now spans.now }
+    ensures complete { specs.Distinct bytes.now spans.now → result ≡ true }
+{
+    let mut ids = Vec::new();
+    let mut rest = Vec::new();
+    for &span in spans {
+        if let Some(id) = instance(bytes.split_at(span.1).0.split_at(span.0).1) {
+            ids.push(id);
+            continue;
+        }
+        if !fresh(bytes, &rest, span) { return false; }
+        rest.push(span);
+    }
+    aggregate::valid(0, u32::MAX, true, ids)
+}
+
+fn ref_child<'a>(domains: &'a [SlotDomain], children: &[u32], fuel: usize) -> Option<&'a SlotDomain>
+    ensures sound {
+        (d : RefValue specs.Domain) → result ≡ Some d →
+        (1 < fuel) × specs.RefChild domains.now children.now d.now
+    }
+    ensures complete {
+        (d : specs.Domain) → 1 < fuel → specs.RefChild domains.now children.now d →
+        (found : RefValue specs.Domain) × (result ≡ Some found) × (found.now ≡ d)
+    }
+{
+    if fuel <= 1 || children.len() != 1 { return None; }
+    let id = children[0] as usize;
+    if id >= domains.len() { return None; }
+    let child = &domains[id];
+    if child.0 != 1 { return None; }
+    Some(child)
+}
+
+fn accepts(bytes: &[u8], index: &[Target], parents: &[u32], domains: &[SlotDomain], id: u32, fuel: usize) -> bool
+    requires { specs.Sorted index.now }
+    ensures sound { result ≡ true → specs.Accepts bytes.now index.now parents.now domains.now id fuel }
+    ensures complete { specs.Accepts bytes.now index.now parents.now domains.now id fuel → result ≡ true }
+{
+    if fuel == 0 || id as usize >= domains.len() { return false; }
+    let domain = &domains[id as usize];
+    match domain.0 {
+        0 => return true,
+        1 => return reference(bytes, index, parents, &domain.1),
+        2 => {
+            if prefix(bytes) != b'(' || domain.1.len() != 1 { return false; }
+            let child = domain.1[0];
+            if let Some(target) = ref_child(domains, &domain.1, fuel) {
+                return ref_group(bytes, index, parents, &target.1, domain.3);
+            }
+            let Some(spans) = fields::split(bytes) else { return false; };
+            let (lo, hi, unique) = domain.3;
+            if spans.len() < lo as usize || spans.len() > hi as usize { return false; }
+            for &span in &spans {
+                let (a, b) = span;
+                if a >= b || b > bytes.len() { return false; }
+                if !accepts(bytes.split_at(b).0.split_at(a).1, index, parents, domains, child, fuel - 1) {
+                    return false;
+                }
+            }
+            return !unique || distinct(bytes, &spans);
+        },
+        3 => {
+            if prefix(bytes) == b'#' { return reference(bytes, index, parents, &domain.1); }
+            let Some((child, a, b)) = wrapped(bytes, &domain.2) else { return false; };
+            if a >= b || b > bytes.len() { return false; }
+            return accepts(bytes.split_at(b).0.split_at(a).1, index, parents, domains, child, fuel - 1);
+        },
+        _ => return valued(bytes, domain),
+    }
+}
+
+fn decide_cell(token: &[u8], index: &[Target], parents: &[u32], domains: &[SlotDomain], domain: u32) -> bool
+    requires { specs.Sorted index.now }
+    ensures sound {
+        result ≡ true → specs.Marker token.now ⊎ specs.Accepts token.now index.now parents.now domains.now domain 128
+    }
+    ensures complete {
+        (specs.Marker token.now ⊎ specs.Accepts token.now index.now parents.now domains.now domain 128) → result ≡ true
+    }
+{
+    if marker(token) { return true; }
+    accepts(token, index, parents, domains, domain, 128)
+}
+
+fn check_cell(bytes: &[u8], index: &[Target], parents: &[u32], domains: &[SlotDomain],
+    layout: &[Vec<u32>], class: usize, i: usize, cell: binding::Cell) -> (usize, usize, u8, bool)
+    requires { specs.Sorted index.now }
+    ensures { specs.CellReport bytes.now index.now parents.now domains.now layout.now class i cell result }
+{
+    let (a, b, _, status) = cell;
+    if a >= b || b > bytes.len() {
+        return (a, b, status, false);
+    }
+    if class >= layout.len() { return (a, b, status, false); }
+    let slots = &layout[class];
+    if i >= slots.len() { return (a, b, status, false); }
+    let domain = slots[i];
+    let token = bytes.split_at(b).0.split_at(a).1;
+    (a, b, status, decide_cell(token, index, parents, domains, domain))
+}
+
+fn check_row(bytes: &[u8], index: &[Target], parents: &[u32], domains: &[SlotDomain],
+    layout: &[Vec<u32>], node: &Node) -> RowReport
+    requires { specs.Sorted index.now }
+    ensures { specs.RowReport bytes.now index.now parents.now domains.now layout.now node.now result }
+{
+    let mut cells = Vec::new();
+    for &cell in &node.3 {
+        let i = cells.len();
+        cells.push(check_cell(bytes, index, parents, domains, layout, node.1, i, cell));
+    }
+    (node.0, node.1, node.4, cells)
+}
+
+fn capital(name: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Capital name.now }
+    ensures complete { specs.Capital name.now → result ≡ true }
+{
+    for &b in name {
+        if b >= b'a' && b <= b'z' { return false; }
+    }
+    true
+}
+
+fn policies(codes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Policies codes.now }
+    ensures complete { specs.Policies codes.now → result ≡ true }
+{
+    for &b in codes {
+        if b < b'0' || b > b'8' { return false; }
+    }
+    true
+}
+
+fn classes(choices: &[u32], size: usize) -> bool
+    ensures sound { result ≡ true → specs.Classes size choices.now }
+    ensures complete { specs.Classes size choices.now → result ≡ true }
+{
+    for &c in choices {
+        if c == 0 || c as usize >= size { return false; }
+    }
+    true
+}
+
+fn below(ids: &[u32], size: usize) -> bool
+    ensures sound { result ≡ true → specs.Every (λ d. d < size) ids.now }
+    ensures complete { specs.Every (λ d. d < size) ids.now → result ≡ true }
+{
+    for &d in ids {
+        if d as usize >= size { return false; }
+    }
+    true
+}
+
+fn wrappers(names: &[NamedDomain], size: usize) -> bool
+    ensures sound { result ≡ true → specs.Every (λ n. specs.Capital n.0 × (n.1 < size)) names.now }
+    ensures complete { specs.Every (λ n. specs.Capital n.0 × (n.1 < size)) names.now → result ≡ true }
+{
+    for name in names {
+        if !capital(&name.0) || name.1 as usize >= size { return false; }
+    }
+    true
+}
+
+fn spellings(names: &[NamedDomain]) -> bool
+    ensures sound { result ≡ true → specs.Every (λ n. specs.Capital n.0) names.now }
+    ensures complete { specs.Every (λ n. specs.Capital n.0) names.now → result ≡ true }
+{
+    for name in names {
+        if !capital(&name.0) { return false; }
+    }
+    true
+}
+
+/// Every class reaches the sentinel through at most 128 parents.
+fn rooted(parents: &[u32], count: usize) -> bool
+    ensures sound { result ≡ true → specs.Rooted parents.now count }
+    ensures complete { specs.Rooted parents.now count → result ≡ true }
+{
+    if count >= u32::MAX as usize || parents.len() != count + 1 || parents[0] != 0 { return false; }
+    let mut c = 1;
+    while c <= count {
+        let own = [c as u32];
+        if !conformance::accepts(parents, c as u32, &own) { return false; }
+        c += 1;
+    }
+    true
+}
+
+fn well_domain(size: usize, i: usize, d: &SlotDomain) -> bool
+    ensures sound { result ≡ true → specs.WellDomain size i d.now }
+    ensures complete { specs.WellDomain size i d.now → result ≡ true }
+{
+    match d.0 {
+        1 => return classes(&d.1, size),
+        2 => return d.1.len() == 1 && (d.1[0] as usize) < i && d.3.0 <= d.3.1,
+        3 => return classes(&d.1, size) && wrappers(&d.2, i),
+        4 => return d.1.len() == 0 && spellings(&d.2),
+        kind => return kind <= 11 && (d.1.len() == 0 || kind == 8 || kind == 9 || kind == 11),
+    }
+}
+
+fn well_domains(size: usize, domains: &[SlotDomain]) -> bool
+    ensures sound {
+        result ≡ true → (i : ℕ) (d : specs.Domain) → specs.DomainAt domains.now i d → specs.WellDomain size i d
+    }
+    ensures complete {
+        ((i : ℕ) (d : specs.Domain) → specs.DomainAt domains.now i d → specs.WellDomain size i d) → result ≡ true
+    }
+{
+    let mut i = 0;
+    while i < domains.len() {
+        if !well_domain(size, i, &domains[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn well_row(size: usize, entry: &Entry, slots: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.WellRow size entry.now slots.now }
+    ensures complete { specs.WellRow size entry.now slots.now → result ≡ true }
+{
+    capital(&entry.0) && policies(&entry.1) && entry.1.len() == slots.len() && below(slots, size)
+}
+
+fn well_rows(size: usize, table: &[Entry], layout: &[Vec<u32>]) -> bool
+    requires { length layout.now ≡ length table.now }
+    ensures sound {
+        result ≡ true → (i : ℕ) (e : specs.Entry) (slots : List ℕ) →
+        specs.HasAt table.now i e → specs.HasAt layout.now i slots → specs.WellRow size e slots
+    }
+    ensures complete {
+        ((i : ℕ) (e : specs.Entry) (slots : List ℕ) →
+        specs.HasAt table.now i e → specs.HasAt layout.now i slots → specs.WellRow size e slots) → result ≡ true
+    }
+{
+    let mut i = 0;
+    while i < table.len() {
+        if !well_row(size, &table[i], &layout[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+/// Decide the schema invariants of `specs.Tables`. `check` refuses any other tables.
+pub fn valid(table: &[Entry], parents: &[u32], domains: &[SlotDomain], layout: &[Vec<u32>]) -> bool
+    ensures sound { result ≡ true → specs.Tables table.now parents.now domains.now layout.now }
+    ensures complete { specs.Tables table.now parents.now domains.now layout.now → result ≡ true }
+{
+    if layout.len() != table.len() { return false; }
+    rooted(parents, table.len()) && well_domains(parents.len(), domains)
+        && well_rows(domains.len(), table, layout)
+}
+
+/// Return one record per binding row and one verdict per supplied field.
+pub fn check(bytes: &[u8], table: &[Entry], parents: &[u32], domains: &[SlotDomain],
+    layout: &[Vec<u32>]) -> Option<Vec<RowReport>>
+    ensures sound { (out : List specs.Report) → result ≡ Some out → specs.Checked bytes.now table.now parents.now domains.now layout.now out }
+    ensures model {
+        specs.Tables table.now parents.now domains.now layout.now →
+        (rs : List specs.Row) (ns : List specs.Node) → specs.Model bytes.now table.now rs ns
+        → (out : List specs.Report) × (index : List specs.Target) × (result ≡ Some out) × specs.Index ns index
+        × specs.ReportRows bytes.now index parents.now domains.now layout.now ns out
+    }
+{
+    if !valid(table, parents, domains, layout) { return None; }
+    let (rows, nodes) = binding::load(bytes, table)?;
+    let index = targets(&nodes);
+    let mut report = Vec::new();
+    for node in &nodes {
+        report.push(check_row(bytes, &index, parents, domains, layout, node));
+    }
+    Some(report)
+}

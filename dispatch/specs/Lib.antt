@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use List, Bool, ℕ, length, Some, ◌≡◌, ◌<◌
+from native.List use get_elem?
+from Rattle.kinds.specs use Exact
+
+-- A schema spelling and its opaque field policies travel together.
+abbrev pub Entry : Type 0
+Entry = List ℕ × List ℕ × Bool
+
+abbrev pub Table : Type 0
+Table = List Entry
+
+abbrev pub Found : List ℕ → Table → ℕ → Type 0
+Found key table i = (i < length table) × (e : Entry) × (get_elem? table i ≡ Some e) × Exact key e.0
+
+abbrev pub Before : List ℕ → Table → ℕ → Type 0
+Before key table end = (j : ℕ) → j < end → Found key table j → ⊥
+
+abbrev pub First : List ℕ → Table → ℕ → Type 0
+First key table i = Found key table i × Before key table i

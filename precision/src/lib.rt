@@ -1,0 +1,75 @@
+//! Exact decimal-token decomposition. The two digit vectors use units first.
+#![targets("x86_64-linux")]
+#![total]
+
+fn cut(bytes: &[u8], limit: usize, a: u8, b: u8) -> usize
+    requires { limit ≤ length bytes.now }
+    ensures { result ≤ limit }
+    ensures first { specs.Cut bytes.now limit a b result }
+{
+    let mut i = 0;
+    while i < limit {
+        let c = bytes[i];
+        if c == a || c == b { return i; }
+        i += 1;
+    }
+    i
+}
+
+fn negative(bytes: &[u8], start: usize) -> bool
+    requires { start ≤ length bytes.now }
+    ensures { specs.Negative bytes.now start result }
+{
+    start < bytes.len() && bytes[start] == b'-'
+}
+
+fn put(out: &mut Vec<u8>, b: u8)
+    ensures { specs.Write out.old b out.new }
+{
+    if b >= b'0' && b <= b'9' {
+        out.push(b - b'0');
+    }
+}
+
+fn digits(bytes: &[u8], start: usize, end: usize) -> Vec<u8>
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures { specs.Sequence bytes.now start end result }
+{
+    let mut out = Vec::new();
+    let mut i = end;
+    while i > start {
+        i -= 1;
+        put(&mut out, bytes[i]);
+    }
+    out
+}
+
+pub type Number = (bool, Vec<u8>, usize, bool, Vec<u8>);
+
+fn parts(bytes: &[u8]) -> Number
+    ensures { specs.Parts bytes.now result.0 result.1 result.2 result.3 result.4 }
+{
+    let e = cut(bytes, bytes.len(), b'E', b'e');
+    let dot = cut(bytes, e, b'.', b'.');
+    let first = if e < bytes.len() { e + 1 } else { e };
+    let fraction = if dot < e { e - dot - 1 } else { 0 };
+    let neg = negative(bytes, 0);
+    let coeff = digits(bytes, 0, e);
+    let minus = negative(bytes, first);
+    let exponent = digits(bytes, first, bytes.len());
+    (neg, coeff, fraction, minus, exponent)
+}
+
+/// Require a complete token. Neither a valid prefix nor leading/trailing
+/// whitespace suffices. The decimal grammar is the one used by the parser.
+pub fn parse(bytes: &[u8]) -> Option<Number>
+    ensures sound {
+        (s : Bool) (a : List ℕ) (k : ℕ) (t : Bool) (b : List ℕ) →
+        result ≡ Some (s, a, k, t, b) → specs.Token bytes.now s a k t b
+    }
+    ensures complete { specs.Decimal bytes.now 0 (length bytes.now) → ¬ (result ≡ None) }
+{
+    let end = values::decimal(bytes, 0)?;
+    if end != bytes.len() { return None; }
+    Some(parts(bytes))
+}

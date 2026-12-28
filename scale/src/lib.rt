@@ -1,0 +1,148 @@
+//! Signed coefficients with an independent base-ten shift on each input.
+#![total]
+#![targets("x86_64-linux")]
+
+fn align(a: &[u8], places: usize) -> Vec<u8>
+    requires { specs.Digits a.now × (places ≤ 1000000) }
+    ensures { specs.Digits result × (specs.value result ≡ specs.scaled a.now places) }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < places {
+        out.push(0);
+        i += 1;
+    }
+    for &d in a {
+        out.push(d);
+    }
+    out
+}
+
+fn difference(a: &[u8], b: &[u8]) -> (bool, Vec<u8>)
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures {
+        specs.Digits result.1 ×
+        specs.Sum false (specs.value a.now) true (specs.value b.now) result.0 (specs.value result.1)
+    }
+{
+    if let Some(d) = bignat::sub(a, b) {
+        return (false, d);
+    }
+    match bignat::sub(b, a) {
+        Some(d) => (true, d),
+        None => (false, Vec::new()),
+    }
+}
+
+fn signed(a: &[u8], sa: bool, b: &[u8], sb: bool) -> (bool, Vec<u8>)
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures {
+        specs.Digits result.1 ×
+        specs.Sum sa (specs.value a.now) sb (specs.value b.now) result.0 (specs.value result.1)
+    }
+{
+    if sa {
+        if sb {
+            return (true, bignat::add(a, b));
+        }
+        return difference(b, a);
+    }
+    if sb {
+        return difference(a, b);
+    }
+    (false, bignat::add(a, b))
+}
+
+fn combine(subtract: bool, a: &[u8], sa: bool, x: usize, b: &[u8], sb: bool, y: usize) -> (bool, Vec<u8>)
+    requires { specs.Digits a.now × specs.Digits b.now × (x ≤ 1000000) × (y ≤ 1000000) }
+    ensures {
+        specs.Digits result.1 ×
+        specs.Sum sa (specs.scaled a.now x) (specs.toggle subtract sb) (specs.scaled b.now y)
+            result.0 (specs.value result.1)
+    }
+{
+    let left = align(a, x);
+    let right = align(b, y);
+    if subtract {
+        return signed(&left, sa, &right, !sb);
+    }
+    signed(&left, sa, &right, sb)
+}
+
+fn product(a: &[u8], sa: bool, x: usize, b: &[u8], sb: bool, y: usize) -> (bool, Vec<u8>)
+    requires { specs.Digits a.now × specs.Digits b.now × (x ≤ 1000000) × (y ≤ 1000000) }
+    ensures {
+        specs.Digits result.1 ×
+        specs.Product sa (specs.scaled a.now x) sb (specs.scaled b.now y) result.0 (specs.value result.1)
+    }
+{
+    let left = align(a, x);
+    let right = align(b, y);
+    let out = bignat::mul(&left, &right);
+    if sa { return (!sb, out); }
+    (sb, out)
+}
+
+/// Choose the greatest common exponent requiring only nonnegative shifts.
+/// Both signed differences are widened before the conversion to usize.
+fn common(x: i32, y: i32) -> (i32, usize, usize)
+    ensures {
+        ((result.0 ≡ x) ⊎ (result.0 ≡ y)) ×
+        (result.0 +ℤ pos result.1 ≡ x) × (result.0 +ℤ pos result.2 ≡ y)
+    }
+{
+    if x < y {
+        return (x, 0, (y as i64 - x as i64) as usize);
+    }
+    (y, (x as i64 - y as i64) as usize, 0)
+}
+
+/// Raw shifts are checked before reaching either allocation.
+pub fn shifted(subtract: bool, a: &[u8], sa: bool, x: usize, b: &[u8], sb: bool, y: usize)
+    -> Option<(bool, Vec<u8>)>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures sound {
+        (negative : Bool) (ds : List ℕ) → result ≡ Some (negative, ds) →
+        (x ≤ 1000000) × (y ≤ 1000000) × specs.Digits ds ×
+        specs.Sum sa (specs.scaled a.now x) (specs.toggle subtract sb)
+            (specs.scaled b.now y) negative (specs.value ds)
+    }
+    ensures refused { result ≡ None → (1000000 < x) ⊎ (1000000 < y) }
+    ensures excessive { (1000000 < x) ⊎ (1000000 < y) → result ≡ None }
+{
+    if x > 1000000 || y > 1000000 { return None; }
+    Some(combine(subtract, a, sa, x, b, sb, y))
+}
+
+/// The signed gap is computed before creating any expanded coefficient.
+pub fn sum_at(subtract: bool, a: &[u8], sa: bool, x: i32, b: &[u8], sb: bool, y: i32)
+    -> Option<(i32, usize, usize, bool, Vec<u8>)>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures sound {
+        (e : ℤ) (i j : ℕ) (negative : Bool) (ds : List ℕ) →
+        result ≡ Some (e, i, j, negative, ds) →
+        ((e ≡ x) ⊎ (e ≡ y)) × (e +ℤ pos i ≡ x) × (e +ℤ pos j ≡ y) ×
+        (i ≤ 1000000) × (j ≤ 1000000) × specs.Digits ds ×
+        specs.Sum sa (specs.scaled a.now i) (specs.toggle subtract sb)
+            (specs.scaled b.now j) negative (specs.value ds)
+    }
+    ensures refused { result ≡ None → specs.Excessive x y }
+    ensures excessive { specs.Excessive x y → result ≡ None }
+{
+    let gap = x as i64 - y as i64;
+    if gap > 1000000 || gap < -1000000 { return None; }
+    let (e, i, j) = common(x, y);
+    let (negative, out) = combine(subtract, a, sa, i, b, sb, j);
+    Some((e, i, j, negative, out))
+}
+
+pub fn product_at(a: &[u8], sa: bool, x: i32, b: &[u8], sb: bool, y: i32) -> (i64, bool, Vec<u8>)
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures {
+        (result.0 ≡ x +ℤ y) × specs.Digits result.2 ×
+        specs.Product sa (specs.value a.now) sb (specs.value b.now) result.1 (specs.value result.2)
+    }
+{
+    let (negative, out) = product(a, sa, 0, b, sb, 0);
+    (x as i64 + y as i64, negative, out)
+}

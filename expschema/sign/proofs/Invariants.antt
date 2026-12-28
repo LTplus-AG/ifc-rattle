@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, ◌-◌, length, ◌+◌
+from Rattle.expsign.crate.given use zero-given, digits-given
+from Rattle.expsign.specs use zeros, allDigits
+
+abbrev pub zero {𝓁} : zero-given {𝓁, _}
+zero = record {
+  loop-b = λ p. zeros p.b-iterator ≡ zeros p.tail.now;
+}
+
+abbrev pub digits {𝓁} : digits-given {𝓁, _}
+digits = record {
+  loop-b = λ p. allDigits p.b-iterator ≡ allDigits p.w.now;
+}

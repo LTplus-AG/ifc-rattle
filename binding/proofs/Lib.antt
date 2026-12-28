@@ -1,0 +1,154 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.binding.crate.needs as needs
+from Rattle.binding.specs use Object, Objects, Node, Row, Cursor, Progress, Cells, Cell, Item
+from Rattle.dispatch.specs use Table
+from Rattle.fields.specs use Spans
+from RattleGenerated.Prelude use length, ◌+◌
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌++◌, ◌≡◌, refl, Some, None
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Expose the head of a candidate object list without assuming one exists.
+uncons : {bs : List ℕ} {table : Table} {r : Row} {rs : List Row} {ns : List Node}
+    → Objects bs table (r ∷ rs) ns →
+      (n : Node) × (tail : List Node) × (ns ≡ n ∷ tail) × Object bs table r n × Objects bs table rs tail
+uncons {ns = []} bad = absurd bad
+uncons {ns = n ∷ ns} pair = (n, ns, refl, pair.0, pair.1)
+
+advance : {bs : List ℕ} {table : Table} {rows pending : List Row} {r : Row} {acc : List Node} {n : Node}
+    → Cursor bs table rows acc (r ∷ pending)
+    → Object bs table r n → ((other : Node) → Object bs table r other → n ≡ other)
+    → Cursor bs table rows (acc ++ [ n ]) pending
+advance {pending = pending} {r = r} {n = n} old ok exact =
+    (λ tail rest. grind (old.0 (n ∷ tail) (ok, rest), append_assoc),
+     λ all good.
+       let suffix = old.1 all good in
+       let step = uncons {r = r} {rs = pending} suffix.2 in
+       (step.1, grind (suffix.1, step.2, exact step.0 step.3, append_assoc), step.4))
+
+at_end : {bs : List ℕ} {table : Table} {ns : List Node} → Objects bs table [] ns → ns ≡ []
+at_end {ns = []} ok = refl
+at_end {ns = _ ∷ _} bad = absurd bad
+
+pub project-loop-row-init {𝓁} : needs.project-loop-row-init-goal {𝓁}
+project-loop-row-init p =
+    (λ tail ok. grind default_tactic, λ all good. (all, grind default_tactic, grind default_tactic))
+
+pub project-loop-row-preserved {𝓁} : needs.project-loop-row-preserved-goal {𝓁}
+project-loop-row-preserved p =
+    let n = p.in_ok-decode.field-0 in
+    let ok = p.decode.ensures.sound n p.in_ok-decode.is in
+    let step = advance {rows = p.args.rows.now} {pending = p.borrow-next.new} {r = p.in-Some.field-0.now} {acc = p.loop-row.nodes} {n = n} (grind default_tactic) ok
+          (λ other obj. grind (p.decode.ensures.complete other obj, p.in_ok-decode.is)) in
+    grind (step, p.push.ensures.value)
+
+pub project-returns-in_err-decode-clause-complete {𝓁} : needs.project-returns-in_err-decode-clause-complete-goal {𝓁}
+project-returns-in_err-decode-clause-complete p ns good =
+    let suf = p.loop-row.invariant.1 ns good in
+    let step = uncons {bs = p.args.bytes.now} {r = p.in-Some.field-0.now} {rs = p.borrow-next.new}
+          {ns = suf.0} (grind (default_tactic, suf.2)) in
+    grind (p.decode.ensures.complete step.0 step.3)
+
+pub project-returns-clause-sound {𝓁} : needs.project-returns-clause-sound-goal {𝓁}
+project-returns-clause-sound p ns eq =
+    let full = p.loop-row.invariant.0 [] (grind default_tactic) in
+    grind (default_tactic, full)
+
+pub load-returns-then-is_some-clause-complete {𝓁} : needs.load-returns-then-is_some-clause-complete-goal {𝓁}
+load-returns-then-is_some-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    grind (default_tactic, rows)
+
+pub load-returns-then-not-unique-clause-complete {𝓁} : needs.load-returns-then-not-unique-clause-complete-goal {𝓁}
+load-returns-then-not-unique-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let ids = p.index-ids.ensures.complete m.1.0 (grind (default_tactic, rows, m.1.1)) in
+    absurd (p.unique.ensures.refused p.if-not-unique.is (grind (default_tactic, m.1.2, ids)))
+
+pub load-returns-then-not-links-clause-complete {𝓁} : needs.load-returns-then-not-links-clause-complete-goal {𝓁}
+load-returns-then-not-links-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let ids = p.index-ids.ensures.complete m.1.0 (grind (default_tactic, rows, m.1.1)) in
+    absurd (p.links.ensures.refused p.if-not-links.is (grind (default_tactic, rows, ids, m.1.3)))
+
+pub load-returns-in_err-nodes-clause-complete {𝓁} : needs.load-returns-in_err-nodes-clause-complete-goal {𝓁}
+load-returns-in_err-nodes-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let nodes = p.project-nodes.ensures.complete ns (grind (default_tactic, rows, m.2)) in
+    grind (default_tactic, nodes)
+
+pub load-returns-clause-complete {𝓁} : needs.load-returns-clause-complete-goal {𝓁}
+load-returns-clause-complete p rs ns m =
+    let rows = p.parse-rows.ensures.complete rs None m.0 in
+    let nodes = p.project-nodes.ensures.complete ns (grind (default_tactic, rows, m.2)) in
+    grind (default_tactic, rows, nodes)
+
+uncons-cell : {bs slots : List ℕ} {base i : ℕ} {s : ℕ × ℕ} {ss : Spans} {cs : List Cell}
+    → Cells bs base slots i (s ∷ ss) cs →
+      (c : Cell) × (tail : List Cell) × (cs ≡ c ∷ tail) × Item bs base slots i s c × Cells bs base slots (i + 1) ss tail
+uncons-cell {cs = []} bad = absurd bad
+uncons-cell {cs = c ∷ cs} pair = (c, cs, refl, pair.0, pair.1)
+
+pub cells-returns-in_err-cell-clause-complete {𝓁} : needs.cells-returns-in_err-cell-clause-complete-goal {𝓁}
+cells-returns-in_err-cell-clause-complete p cs good =
+    let suf = p.loop-span.invariant.1 cs good in
+    let step = uncons-cell {bs = p.args.bytes.now} {slots = p.args.slots.now} {base = p.args.base}
+          {i = length p.loop-span.output} {s = p.in-Some.field-0.now} {ss = p.borrow-next.new}
+          {cs = suf.0} (grind (default_tactic, suf.2)) in
+    grind (p.cell.ensures.complete step.0 (grind (step.3, p.len-index.ensures.value)))
+
+pub decode-returns-in_err-index-clause-complete {𝓁} : needs.decode-returns-in_err-index-clause-complete-goal {𝓁}
+decode-returns-in_err-index-clause-complete p n good =
+    grind (p.find-index.ensures.complete n.1 (grind good.4))
+
+pub decode-returns-in_err-spans-clause-complete {𝓁} : needs.decode-returns-in_err-spans-clause-complete-goal {𝓁}
+decode-returns-in_err-spans-clause-complete p n good =
+    grind (p.split-spans.ensures.complete good.8 (grind good.9))
+
+pub decode-returns-in_err-data-clause-complete {𝓁} : needs.decode-returns-in_err-data-clause-complete-goal {𝓁}
+decode-returns-in_err-data-clause-complete p n good =
+    let index = p.find-index.ensures.complete n.1 (grind good.4) in
+    let spans = p.split-spans.ensures.complete good.8 (grind good.9) in
+    grind (p.cells-data.ensures.complete n.3 (grind (index, spans, good.6, good.10)))
+
+pub decode-returns-clause-sound {𝓁} : needs.decode-returns-clause-sound-goal {𝓁}
+decode-returns-clause-sound p n ok =
+    (grind, grind, grind, grind, grind (p.find-index.ensures.sound _ p.in_ok-index.is), p.element-table.value, grind, grind,
+      p.in_ok-spans.field-0, grind, grind, grind)
+
+pub decode-returns-clause-complete {𝓁} : needs.decode-returns-clause-complete-goal {𝓁}
+decode-returns-clause-complete p n good =
+    let index = p.find-index.ensures.complete n.1 (grind good.4) in
+    let spans = p.split-spans.ensures.complete good.8 (grind good.9) in
+    let cells = p.cells-data.ensures.complete n.3 (grind (index, spans, good.6, good.10)) in
+    grind (index, spans, cells, good.3, good.6, good.7, good.11)
+
+pub cell-returns-clause-complete {𝓁} : needs.cell-returns-clause-complete-goal {𝓁}
+cell-returns-clause-complete p c good =
+    let code = p.policy-code.ensures.complete c.2 good.5 in
+    let verdict = p.assess-verdict.ensures.complete c.3 (grind (code, good.3, good.4, good.6)) in
+    grind (code, verdict, good.3, good.4)
+
+advance-cell : {bs slots : List ℕ} {base : ℕ} {ss pending : Spans} {s : ℕ × ℕ} {acc : List Cell} {c : Cell}
+    → Progress bs base slots ss acc (s ∷ pending)
+    → Item bs base slots (length acc) s c
+    → ((other : Cell) → Item bs base slots (length acc) s other → c ≡ other)
+    → Progress bs base slots ss (acc ++ [ c ]) pending
+advance-cell {pending = pending} {s = s} {c = c} old ok exact =
+    (λ tail rest. grind (default_tactic, old.0 (c ∷ tail) (ok, grind (default_tactic, rest))),
+     λ all good.
+       let suffix = old.1 all good in
+       let step = uncons-cell {s = s} {ss = pending} suffix.2 in
+       (step.1, grind (suffix.1, step.2, exact step.0 step.3, append_assoc), grind (default_tactic, step.4)))
+
+pub cells-loop-span-preserved {𝓁} : needs.cells-loop-span-preserved-goal {𝓁}
+cells-loop-span-preserved p =
+    let c = p.in_ok-cell.field-0 in
+    let ok = p.cell.ensures.sound c p.in_ok-cell.is in
+    let step = advance-cell {bs = p.args.bytes.now} {slots = p.args.slots.now} {base = p.args.base}
+          {ss = p.args.spans.now} {pending = p.borrow-next.new} {s = p.in-Some.field-0.now}
+          {acc = p.loop-span.output} {c = c} (grind default_tactic) (grind (ok, p.len-index.ensures.value))
+          (λ other obj. grind (p.cell.ensures.complete other (grind (p.len-index.ensures.value, obj)), p.in_ok-cell.is)) in
+    grind (step, p.push.ensures.value)

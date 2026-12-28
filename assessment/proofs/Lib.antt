@@ -1,0 +1,38 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.assessment.crate.needs as needs
+from RattleGenerated.Prelude use inl, inr, refl
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub assess-returns-then-step-ne7-clause-sound {𝓁} : needs.assess-returns-then-step-ne7-clause-sound-goal {𝓁}
+assess-returns-then-step-ne7-clause-sound p =
+    (p.dispatch-step.result, p.dispatch-step.ensures.sound, inl (grind, refl))
+
+pub assess-returns-then-step-ne7-clause-complete {𝓁} : needs.assess-returns-then-step-ne7-clause-complete-goal {𝓁}
+assess-returns-then-step-ne7-clause-complete p code verdict =
+    grind (p.dispatch-step.ensures.complete verdict.0 verdict.1)
+
+pub assess-returns-clause-sound {𝓁} : needs.assess-returns-clause-sound-goal {𝓁}
+assess-returns-clause-sound p =
+    (p.dispatch-step.result, p.dispatch-step.ensures.sound,
+        inr (grind, p.content.ensures.sound))
+
+pub assess-returns-clause-complete {𝓁} : needs.assess-returns-clause-complete-goal {𝓁}
+assess-returns-clause-complete p code verdict =
+    let step = p.dispatch-step.ensures.complete verdict.0 verdict.1 in
+    elim verdict.2 [
+      | inl direct ↦ absurd (grind step)
+      | inr checked ↦ p.content.ensures.complete code checked.1
+    ]
+
+pub content-returns-clause-sound {𝓁} : needs.content-returns-clause-sound-goal {𝓁}
+content-returns-clause-sound p =
+    inl (grind, p.classify-sign.result, p.classify-sign.ensures.sound, p.supplied.ensures.value)
+
+pub content-returns-clause-complete {𝓁} : needs.content-returns-clause-complete-goal {𝓁}
+content-returns-clause-complete p code witness =
+    elim witness [
+      | inl checked ↦ grind (p.classify-sign.ensures.complete checked.1 checked.2)
+      | inr guid ↦ absurd omega
+    ]

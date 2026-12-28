@@ -1,0 +1,111 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.expwhere.crate.needs as needs
+from RattleGenerated.Prelude use
+    ℕ, Bool, true, false, Option, List, [], ◌∷◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌*◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌,
+    inl, inr, Some, None, length, refl
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.wherevm.specs use
+    Instr, Rule, Node, u16_at, valid_class, ValidClassListPrefix, ValidDimTablePrefix,
+    ValidLeaf, ValidProg, ValidParents, ValidRules, Eval, Report
+from Rattle.expwhere.specs use
+    AstNode, LowerAst, EvalAst, lower_leaf_instr, lower_valid_prog, lower_eval_sound,
+    expflat_valid_parents, CompiledSchema, Evaluated
+from Rattle.expwhere.specs.LowerAst use la_leaf, la_not, la_binary, la_sub, la_if
+
+pub mod Parsing
+pub mod Compiling
+pub mod Encoding
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ============================================================================
+-- valid_class_list & valid_dim_table
+-- ============================================================================
+
+pub valid_class_list-loop-i-preserved {𝓁} : needs.valid_class_list-loop-i-preserved-goal {𝓁}
+valid_class_list-loop-i-preserved p =
+    (omega, omega, λ j lt_j le_j mod_j.
+        let cases : (j < p.loop-i.i) ⊎ (j ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl old ↦ p.loop-i.invariant.2 j old le_j mod_j
+          | inr eq ↦
+              let eq_u : u16_at p.args.lit.now j ≡ p.element-lit.value * 256 + p.element-lit-2.value =
+                    grind (eq, p.element-lit.is, p.element-lit-2.is) in
+              grind (eq_u, p.if-not-valid_class.is, p.valid_class.ensures.value)
+        ])
+
+pub valid_dim_table-loop-i-preserved {𝓁} : needs.valid_dim_table-loop-i-preserved-goal {𝓁}
+valid_dim_table-loop-i-preserved p =
+    (omega, omega, λ j lt_j le_j mod_j.
+        let cases : (j < p.loop-i.i) ⊎ (j ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl old ↦ p.loop-i.invariant.2 j old le_j mod_j
+          | inr eq ↦
+              let eq_u : u16_at p.args.tbl.now j ≡ p.element-tbl.value * 256 + p.element-tbl-2.value =
+                    grind (eq, p.element-tbl.is, p.element-tbl-2.is) in
+              (grind (eq_u, p.if-not-valid_class.is, p.valid_class.ensures.value),
+               p.element-tbl-3.value, grind (eq, p.element-tbl-3.is), omega, omega)
+        ])
+
+-- ============================================================================
+-- lower_node & lower_ast
+-- ============================================================================
+
+pub lower_node-returns-then-tag-eq101-clause-lowered {𝓁} : needs.lower_node-returns-then-tag-eq101-clause-lowered-goal {𝓁}
+lower_node-returns-then-tag-eq101-clause-lowered p _ =
+    let sub = p.lower_node.ensures.lowered p.if-not-lower_node.is in
+    ([ (1, 0, 0, 0, 0, []) ] ++ sub.0,
+     grind (default_tactic, p.push.ensures.value, p.new.ensures.value, sub.1),
+     la_not p.args.depth p.args.idx p.element-arena.value sub.0 p.element-arena.is p.if-tag-eq101.is omega sub.2)
+
+pub lower_node-returns-then-tag-eq104-clause-lowered {𝓁} : needs.lower_node-returns-then-tag-eq104-clause-lowered-goal {𝓁}
+lower_node-returns-then-tag-eq104-clause-lowered p _ =
+    let l = p.lower_node-then-tag-eq104.ensures.lowered p.if-not-lower_node-then-tag-eq104.is in
+    let r = p.lower_node-then-tag-eq104-2.ensures.lowered p.if-not-lower_node-then-tag-eq104-2.is in
+    let nd = p.element-arena.value in
+    ([ (nd.0 - 100, 0, 0, 0, 0, []) ] ++ l.0 ++ r.0,
+     grind (default_tactic, p.push-then-tag-eq104.ensures.value, p.new-then-tag-eq104.ensures.value, l.1, r.1),
+     la_binary p.args.depth p.args.idx nd l.0 r.0 p.element-arena.is omega omega omega l.2 r.2)
+
+pub lower_node-returns-then-tag-eq157-clause-lowered {𝓁} : needs.lower_node-returns-then-tag-eq157-clause-lowered-goal {𝓁}
+lower_node-returns-then-tag-eq157-clause-lowered p _ =
+    let nd = p.element-arena.value in let code = p.in-Some.field-0 in
+    elim p.if-tag-eq156-then-tag-eq157.branch [
+      | inl w ↦
+          let h = w.lower_sub-code.ensures.value code (grind only (w.code-is, p.in-Some.is)) in
+          (code, p.append_code.ensures.value,
+           rw h.1 (la_sub p.args.depth p.args.idx nd h.0 p.element-arena.is w.if-tag-eq156-then-tag-eq157.is omega h.2 h.3 h.4))
+      | inr w ↦
+          let h = w.lower_if-code.ensures.value code (grind only (w.code-is, p.in-Some.is)) in
+          let tag : nd.0 ≡ 157 = grind (p.after-if-tag-eq156-2, w.if-tag-eq156-then-tag-eq157.is) in
+          (code, p.append_code.ensures.value,
+           rw h.3 (la_if p.args.depth p.args.idx nd h.0 h.1 h.2 p.element-arena.is tag omega h.4 h.5 h.6))
+      ]
+
+pub lower_node-returns-clause-lowered {𝓁} : needs.lower_node-returns-clause-lowered-goal {𝓁}
+lower_node-returns-clause-lowered p _ =
+    let ins : Instr = lower_leaf_instr p.element-arena.value in
+    ([ ins ],
+     grind (default_tactic, p.push-2.ensures.value, p.copy_bytes.ensures.value, p.deref.ensures.value),
+     la_leaf p.args.depth p.args.idx p.element-arena.value p.element-arena.is
+         (grind (p.is_ast_leaf_tag.ensures.value, p.if-not-is_ast_leaf_tag.is))
+         (grind (p.valid_leaf.ensures.sound p.if-not-valid_leaf.is, p.copy_bytes.ensures.value, p.deref.ensures.value)))
+
+pub lower_ast-returns-clause-wf {𝓁} : needs.lower_ast-returns-clause-wf-goal {𝓁}
+lower_ast-returns-clause-wf p prog eq =
+    let h = p.lower_node.ensures.lowered p.if-not-lower_node.is in
+    lower_valid_prog {plen = p.args.plen} {idx = p.args.root} {arena = p.args.arena.now}
+        (grind (default_tactic, eq, p.new-out.ensures.value, h.1, h.2))
+
+pub lower_ast-returns-clause-sound {𝓁} : needs.lower_ast-returns-clause-sound-goal {𝓁}
+lower_ast-returns-clause-sound p prog bs ns ps row v eq ev =
+    let h = p.lower_node.ensures.lowered p.if-not-lower_node.is in
+    lower_eval_sound {plen = p.args.plen} {idx = p.args.root} {arena = p.args.arena.now}
+        (grind (default_tactic, eq, p.new-out.ensures.value, h.1, h.2)) ev
+

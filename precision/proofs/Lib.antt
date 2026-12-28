@@ -1,0 +1,58 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.precision.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌++◌, ◌-◌, ◌≡◌, ◌<◌, ◌⊎◌, inl, inr
+from Rattle.precision.specs use Digits, Write, Extract, read_exact
+from Rattle.precision.specs.Extract use empty, more
+from Rattle.values.specs.Numbers use decimal_clash, decimal_unique
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+snoc : (xs : List ℕ) (d : ℕ) → Digits xs → d < 10 → Digits (xs ++ [ d ])
+snoc [] d ok lo = (lo, omega)
+snoc (x ∷ xs) d ok lo = (ok.0, snoc xs d ok.1 lo)
+
+written : {xs ys : List ℕ} {b : ℕ} → Digits xs → Write xs b ys → Digits ys
+written {xs} {b = b} ok (inl d) = grind (snoc xs (b - 48) ok (grind))
+written ok (inr d) = grind
+
+pub cut-loop-i-preserved {𝓁} : needs.cut-loop-i-preserved-goal {𝓁}
+cut-loop-i-preserved p =
+    let a = p.loop-i in
+    (omega, λ k t lo at.
+        let cases : (k < a.i) ⊎ (k ≡ a.i) = omega in
+        elim cases [
+          | inl earlier ↦ a.invariant.1 k t earlier at
+          | inr here ↦ grind
+        ])
+
+pub digits-loop-i-init {𝓁} : needs.digits-loop-i-init-goal {𝓁}
+digits-loop-i-init p = (p.requires.0, omega, grind, rw p.new-out.ensures.value empty)
+
+pub digits-loop-i-preserved {𝓁} : needs.digits-loop-i-preserved-goal {𝓁}
+digits-loop-i-preserved p =
+    let w = p.loop-i in
+    let step : Extract p.args.bytes.now p.args.end (w.i - 1) p.borrow-put.new =
+        more (w.i - 1) p.element-bytes.value
+        w.out p.borrow-put.new (grind) p.put.ensures.value (grind) in
+    (grind, grind, written w.invariant.2 p.put.ensures.value, grind step)
+
+pub digits-returns {𝓁} : needs.digits-returns-goal {𝓁}
+digits-returns p =
+    let w = p.loop-i in
+    (w.invariant.2, grind, grind (read_exact w.invariant.3 0))
+
+pub parse-returns-in_err-end-clause-complete {𝓁} : needs.parse-returns-in_err-end-clause-complete-goal {𝓁}
+parse-returns-in_err-end-clause-complete p dec eq =
+    decimal_clash dec (p.decimal-end.ensures.refused p.in_err-end.is)
+
+pub parse-returns-then-end-len-clause-complete {𝓁} : needs.parse-returns-then-end-len-clause-complete-goal {𝓁}
+parse-returns-then-end-len-clause-complete p dec eq =
+    grind (decimal_unique dec (p.decimal-end.ensures.sound _ p.in_ok-end.is))
+
+pub negative-returns {𝓁} : needs.negative-returns-goal {𝓁}
+negative-returns p = elim p.after-if-start-len.branch [
+    | inl way ↦ inl (way.value-is, grind)
+    | inr way ↦ inr (way.value-is, λ at. grind (at_bound p.args.bytes.now p.args.start at))
+  ]

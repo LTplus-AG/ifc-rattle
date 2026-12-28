@@ -1,0 +1,1619 @@
+{
+ "format": 1,
+ "name": "IFC open conformance vectors",
+ "license": "Apache-2.0 OR MIT",
+ "count": 80,
+ "checks": [
+  "duplicate-id",
+  "dangling-reference",
+  "unknown-entity",
+  "arity",
+  "abstract",
+  "mandatory",
+  "derived",
+  "type",
+  "type-where",
+  "globalid",
+  "inverse",
+  "unique",
+  "where",
+  "global-rule",
+  "placement-cycle"
+ ],
+ "cases": [
+  {
+   "id": "step21/apostrophe-doubled",
+   "file": "cases/step21/apostrophe-doubled.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "'' is one apostrophe",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "O'Brien"
+    }
+   ]
+  },
+  {
+   "id": "step21/escape-x2",
+   "file": "cases/step21/escape-x2.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "\\X2\\ holds 16-bit code units",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "Müller"
+    }
+   ]
+  },
+  {
+   "id": "step21/escape-x4",
+   "file": "cases/step21/escape-x4.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "\\X4\\ holds 32-bit code points",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "😀 ok"
+    }
+   ]
+  },
+  {
+   "id": "step21/escape-s",
+   "file": "cases/step21/escape-s.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "\\S\\ sets the high bit of the next character",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "Müller"
+    }
+   ]
+  },
+  {
+   "id": "step21/escape-s-apostrophe",
+   "file": "cases/step21/escape-s-apostrophe.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "\\S\\' is the section sign and does not end the string",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "Art. 5§ Abs. 2"
+    }
+   ]
+  },
+  {
+   "id": "step21/escape-page",
+   "file": "cases/step21/escape-page.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "\\PB\\ selects ISO 8859-2 for \\S\\ ",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "Ą"
+    }
+   ]
+  },
+  {
+   "id": "step21/comment-between-tokens",
+   "file": "cases/step21/comment-between-tokens.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A comment may stand between any two tokens and hides its text",
+   "reference": "ISO 10303-21:2016, 5.6",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "strings": [
+    {
+     "instance": 1,
+     "attribute": 2,
+     "text": "a"
+    }
+   ]
+  },
+  {
+   "id": "step21/duplicate-instance-name",
+   "file": "cases/step21/duplicate-instance-name.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "An instance name is defined twice",
+   "reference": "ISO 10303-21:2016, 6.4.4.2",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "duplicate-id",
+      "rule": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "step21/dangling-reference",
+   "file": "cases/step21/dangling-reference.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A reference to an instance that does not exist",
+   "reference": "ISO 10303-21:2016, 6.4.4.2",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "dangling-reference",
+      "rule": null
+     }
+    ]
+   },
+   "alternatives": [
+    [
+     {
+      "check": "dangling-reference",
+      "rule": null,
+      "instance": null
+     },
+     {
+      "check": "mandatory",
+      "rule": "IfcPlacement.Location",
+      "instance": 1
+     }
+    ]
+   ]
+  },
+  {
+   "id": "step21/unterminated-string",
+   "file": "cases/step21/unterminated-string.ifc",
+   "schema": "IFC4",
+   "level": "syntax",
+   "title": "A string without its closing apostrophe",
+   "reference": "ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "syntax": "reject"
+   }
+  },
+  {
+   "id": "step21/missing-end",
+   "file": "cases/step21/missing-end.ifc",
+   "schema": "IFC4",
+   "level": "syntax",
+   "title": "The file ends without END-ISO-10303-21",
+   "reference": "ISO 10303-21:2016, 5.4",
+   "expect": {
+    "syntax": "reject"
+   }
+  },
+  {
+   "id": "step21/complex-instance",
+   "file": "cases/step21/complex-instance.ifc",
+   "schema": "IFC4",
+   "level": "syntax",
+   "title": "External mapping: one instance with several partial records",
+   "reference": "ISO 10303-21:2016, 5.4 and 12.2.5",
+   "expect": {
+    "syntax": "accept"
+   },
+   "requires": "part21-extended",
+   "note": "Syntax only. IFC exchanges use the internal mapping."
+  },
+  {
+   "id": "step21/two-data-sections",
+   "file": "cases/step21/two-data-sections.ifc",
+   "schema": "IFC4",
+   "level": "syntax",
+   "title": "Two DATA sections with their parameter lists",
+   "reference": "ISO 10303-21:2016, 11.1",
+   "expect": {
+    "syntax": "accept"
+   },
+   "requires": "part21-extended"
+  },
+  {
+   "id": "schema/valid-wall",
+   "file": "cases/schema/valid-wall.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A wall with every optional attribute unset",
+   "reference": "EXPRESS declaration of the entity; ISO 10303-21:2016, 12",
+   "expect": {
+    "valid": true,
+    "findings": []
+   }
+  },
+  {
+   "id": "schema/mandatory-unset",
+   "file": "cases/schema/mandatory-unset.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "$ for a mandatory attribute",
+   "reference": "EXPRESS declaration of the entity; ISO 10303-21:2016, 12",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "mandatory",
+      "rule": "IfcWall.GlobalId",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/derived-supplied",
+   "file": "cases/schema/derived-supplied.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A value where a subtype derives the attribute",
+   "reference": "ISO 10303-21:2016, 12.2.6",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "derived",
+      "rule": "IfcSIUnit.Dimensions",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/star-not-derived",
+   "file": "cases/schema/star-not-derived.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "* for an attribute that nothing derives",
+   "reference": "ISO 10303-21:2016, 12.2.6",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "derived",
+      "rule": "IfcWall.Name",
+      "instance": 1
+     }
+    ]
+   },
+   "alternatives": [
+    [
+     {
+      "check": "type",
+      "rule": "IfcWall.Name",
+      "instance": 1
+     }
+    ]
+   ]
+  },
+  {
+   "id": "schema/arity-short",
+   "file": "cases/schema/arity-short.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "One attribute too few",
+   "reference": "EXPRESS declaration of the entity; ISO 10303-21:2016, 12",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "arity",
+      "rule": "IfcWall",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/abstract-instance",
+   "file": "cases/schema/abstract-instance.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "An ABSTRACT entity is instantiated",
+   "reference": "ISO 10303-11:2004, 9.2.5.1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "abstract",
+      "rule": "IfcProduct",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/unknown-entity",
+   "file": "cases/schema/unknown-entity.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A keyword that the schema does not declare",
+   "reference": "ISO 10303-21:2016, 12.2",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "unknown-entity",
+      "rule": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/real-expected",
+   "file": "cases/schema/real-expected.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "INTEGER tokens in LIST OF IfcLengthMeasure",
+   "reference": "ISO 10303-21:2016, 6.4.2 and 12.1.1.2",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type",
+      "rule": "IfcCartesianPoint.Coordinates",
+      "instance": 1
+     }
+    ]
+   },
+   "note": "A REAL token has a decimal point."
+  },
+  {
+   "id": "schema/wrong-entity",
+   "file": "cases/schema/wrong-entity.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A point where IfcObjectPlacement is expected",
+   "reference": "EXPRESS declaration of the entity; ISO 10303-21:2016, 12",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type",
+      "rule": "IfcWall.ObjectPlacement",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/enumeration-item",
+   "file": "cases/schema/enumeration-item.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "An item that the enumeration does not have",
+   "reference": "ISO 10303-11:2004, 8.4.1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type",
+      "rule": "IfcWall.PredefinedType",
+      "instance": 1
+     }
+    ]
+   },
+   "alternatives": [
+    [
+     {
+      "check": "type",
+      "rule": null,
+      "instance": 1
+     }
+    ]
+   ]
+  },
+  {
+   "id": "schema/set-duplicate",
+   "file": "cases/schema/set-duplicate.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "The same instance twice in a SET",
+   "reference": "ISO 10303-11:2004, 8.2.4",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type",
+      "rule": "IfcPropertySet.HasProperties",
+      "instance": 1
+     },
+     {
+      "check": "where",
+      "rule": "IfcPropertySet.UniquePropertyNames",
+      "instance": 1
+     }
+    ]
+   },
+   "alternatives": [
+    [
+     {
+      "check": "type",
+      "rule": "IfcPropertySet.HasProperties",
+      "instance": 1
+     }
+    ]
+   ],
+   "note": "A SET has no duplicate elements. Whether the rule on names then sees one or two properties is open, so both answers pass."
+  },
+  {
+   "id": "schema/select-untyped",
+   "file": "cases/schema/select-untyped.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A SELECT of simple types needs the type name",
+   "reference": "ISO 10303-21:2016, 12.1.8",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type",
+      "rule": "IfcPropertySingleValue.NominalValue",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/positive-zero",
+   "file": "cases/schema/positive-zero.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Zero for IfcPositiveLengthMeasure",
+   "reference": "IfcPositiveLengthMeasure.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type-where",
+      "rule": "IfcPositiveLengthMeasure.WR1",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/positive-ratio-wrapped",
+   "file": "cases/schema/positive-ratio-wrapped.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Zero in a typed IfcPositiveRatioMeasure",
+   "reference": "IfcPositiveRatioMeasure.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "type-where",
+      "rule": "IfcPositiveRatioMeasure.WR1",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "schema/positive-tiny",
+   "file": "cases/schema/positive-tiny.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "1.E-400 is greater than zero",
+   "reference": "IfcPositiveLengthMeasure.WR1",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "note": "EXPRESS reals have no smallest value. A binary64 reader rounds this to zero."
+  },
+  {
+   "id": "schema/globalid-first-character",
+   "file": "cases/schema/globalid-first-character.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "The first GlobalId character encodes two bits",
+   "reference": "IfcGloballyUniqueId (128 bits in 22 base-64 digits)",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "globalid",
+      "rule": "IfcWall.GlobalId",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "relations/inverse-missing",
+   "file": "cases/relations/inverse-missing.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "An opening that voids nothing",
+   "reference": "IfcFeatureElementSubtraction.VoidsElements",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "inverse",
+      "rule": "IfcFeatureElementSubtraction.VoidsElements",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "relations/unique-globalid",
+   "file": "cases/relations/unique-globalid.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two roots with one GlobalId",
+   "reference": "IfcRoot.UR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "unique",
+      "rule": "IfcRoot.UR1",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "relations/unique-escaped-text",
+   "file": "cases/relations/unique-escaped-text.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two spellings of one text collide",
+   "reference": "IfcPropertyEnumeration.UR1; ISO 10303-21:2016, 6.4.3",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "unique",
+      "rule": "IfcPropertyEnumeration.UR1",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "relations/unique-no-normalization",
+   "file": "cases/relations/unique-no-normalization.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A precomposed and a combining character are different strings",
+   "reference": "IfcPropertyEnumeration.UR1",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "note": "EXPRESS compares strings by code point. It has no Unicode normalization."
+  },
+  {
+   "id": "relations/two-projects",
+   "file": "cases/relations/two-projects.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "At most one IfcProject",
+   "reference": "RULE IfcSingleProjectInstance",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "global-rule",
+      "rule": "IfcSingleProjectInstance"
+     }
+    ]
+   }
+  },
+  {
+   "id": "placement/translation-chain",
+   "file": "cases/placement/translation-chain.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "0.1 three times is exactly 3/10",
+   "reference": "IfcBuildAxes, IfcFirstProjAxis and IfcLocalPlacement",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "placements": {
+    "30": [
+     [
+      "1",
+      "0",
+      "0",
+      "3/10"
+     ],
+     [
+      "0",
+      "1",
+      "0",
+      "0"
+     ],
+     [
+      "0",
+      "0",
+      "1",
+      "0"
+     ]
+    ]
+   },
+   "note": "Binary64 addition gives 0.30000000000000004."
+  },
+  {
+   "id": "placement/rational-rotation",
+   "file": "cases/placement/rational-rotation.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "RefDirection (3,4,0) gives the columns (3/5,4/5) and (-4/5,3/5)",
+   "reference": "IfcBuildAxes, IfcFirstProjAxis and IfcLocalPlacement",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "placements": {
+    "10": [
+     [
+      "3/5",
+      "-4/5",
+      "0",
+      "1"
+     ],
+     [
+      "4/5",
+      "3/5",
+      "0",
+      "2"
+     ],
+     [
+      "0",
+      "0",
+      "1",
+      "3"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "placement/rational-chain",
+   "file": "cases/placement/rational-chain.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two 3-4-5 rotations compose to 7/25 and 24/25",
+   "reference": "IfcBuildAxes, IfcFirstProjAxis and IfcLocalPlacement",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "placements": {
+    "20": [
+     [
+      "-7/25",
+      "-24/25",
+      "0",
+      "4"
+     ],
+     [
+      "24/25",
+      "-7/25",
+      "0",
+      "4"
+     ],
+     [
+      "0",
+      "0",
+      "1",
+      "0"
+     ]
+    ]
+   }
+  },
+  {
+   "id": "placement/irrational",
+   "file": "cases/placement/irrational.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "RefDirection (1,1,0) needs the square root of 2",
+   "reference": "IfcBuildAxes, IfcFirstProjAxis and IfcLocalPlacement",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "placements": {
+    "10": "irrational"
+   },
+   "note": "The file is valid. Its rotation has no rational matrix."
+  },
+  {
+   "id": "placement/self-cycle",
+   "file": "cases/placement/self-cycle.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A placement relative to itself",
+   "reference": "IfcBuildAxes, IfcFirstProjAxis and IfcLocalPlacement",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "placement-cycle",
+      "rule": "IfcLocalPlacement.PlacementRelTo",
+      "instance": 10
+     }
+    ]
+   },
+   "requires": "placements",
+   "note": "No WHERE rule forbids a cycle, but such a placement has no meaning. A tool that checks EXPRESS only will miss it."
+  },
+  {
+   "id": "placement/zero-direction",
+   "file": "cases/placement/zero-direction.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A zero RefDirection",
+   "reference": "IfcCrossProduct returns a vector of magnitude 0; ISO 10303-11:2004, 12.11",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcDirection.MagnitudeGreaterZero",
+      "instance": 3
+     },
+     {
+      "check": "where",
+      "rule": "IfcAxis2Placement3D.AxisToRefDirPosition",
+      "instance": 4
+     }
+    ]
+   }
+  },
+  {
+   "id": "placement/nearly-parallel",
+   "file": "cases/placement/nearly-parallel.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "The cross product has the magnitude 1.E-200, which is not zero",
+   "reference": "IfcAxis2Placement3D.AxisToRefDirPosition",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "note": "Squaring 1.E-200 in binary64 underflows to zero."
+  },
+  {
+   "id": "placement/3d-below-2d",
+   "file": "cases/placement/3d-below-2d.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A 3D placement relative to a 2D placement",
+   "reference": "IfcLocalPlacement.WR21",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcLocalPlacement.WR21",
+      "instance": 6
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/xor",
+   "file": "cases/where-ifc4/xor.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "XOR: a document reference has a name or a document",
+   "reference": "IfcDocumentReference.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcDocumentReference.WR1",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/typeof-reference",
+   "file": "cases/where-ifc4/typeof-reference.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "TYPEOF of a referenced instance",
+   "reference": "IfcSlab.CorrectTypeAssigned",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcSlab.CorrectTypeAssigned",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/userdefined-without-type",
+   "file": "cases/where-ifc4/userdefined-without-type.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "USERDEFINED needs ObjectType",
+   "reference": "IfcWall.CorrectPredefinedType",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcWall.CorrectPredefinedType",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/string-membership",
+   "file": "cases/where-ifc4/string-membership.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A string in a list of strings, after decoding",
+   "reference": "IfcBlobTexture.SupportedRasterFormat",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "note": "'\\X\\50NG' is 'PNG'."
+  },
+  {
+   "id": "where-ifc4/exact-comparison",
+   "file": "cases/where-ifc4/exact-comparison.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "0.1 + 0.2 < 0.3 is FALSE, and so is the rule at equality",
+   "reference": "IfcAsymmetricIShapeProfileDef.ValidFlangeThickness",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcAsymmetricIShapeProfileDef.ValidFlangeThickness",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/exact-comparison-true",
+   "file": "cases/where-ifc4/exact-comparison-true.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "0.1 + 0.2 < 0.30000000000000001 is TRUE",
+   "reference": "IfcAsymmetricIShapeProfileDef.ValidFlangeThickness",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "note": "Both sides round to about the same binary64 number."
+  },
+  {
+   "id": "where-ifc4/list-length",
+   "file": "cases/where-ifc4/list-length.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A point with one coordinate",
+   "reference": "IfcCartesianPoint.CP2Dor3D",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcCartesianPoint.CP2Dor3D",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/unique-names",
+   "file": "cases/where-ifc4/unique-names.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two properties with one name, in two spellings",
+   "reference": "IfcPropertySet.UniquePropertyNames",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcPropertySet.UniquePropertyNames",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/unique-pset-names",
+   "file": "cases/where-ifc4/unique-pset-names.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two property sets with one name on one object",
+   "reference": "IfcObject.UniquePropertySetNames",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcObject.UniquePropertySetNames",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/enumerated-value",
+   "file": "cases/where-ifc4/enumerated-value.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A value outside the referenced enumeration",
+   "reference": "IfcPropertyEnumeratedValue.WR21",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcPropertyEnumeratedValue.WR21",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/select-value-sign",
+   "file": "cases/where-ifc4/select-value-sign.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Font size zero through a SELECT",
+   "reference": "IfcTextStyleFontModel.MeasureOfFontSize",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcTextStyleFontModel.MeasureOfFontSize",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/indexed-curve-gap",
+   "file": "cases/where-ifc4/indexed-curve-gap.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Segments that do not meet",
+   "reference": "IfcIndexedPolyCurve.Consecutive",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcIndexedPolyCurve.Consecutive",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/edge-loop-open",
+   "file": "cases/where-ifc4/edge-loop-open.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A loop that does not return to its start",
+   "reference": "IfcEdgeLoop.IsClosed",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcEdgeLoop.IsClosed",
+      "instance": 11
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/edge-loop-orientation",
+   "file": "cases/where-ifc4/edge-loop-orientation.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "The derived ends of an oriented edge follow Orientation",
+   "reference": "IfcOrientedEdge.EdgeStart, IfcOrientedEdge.EdgeEnd, IfcEdgeLoop",
+   "expect": {
+    "valid": true,
+    "findings": []
+   }
+  },
+  {
+   "id": "where-ifc4/spline-knots",
+   "file": "cases/where-ifc4/spline-knots.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Knot multiplicities that do not match degree and control points",
+   "reference": "IfcBSplineCurveWithKnots.ConsistentBSpline",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcBSplineCurveWithKnots.ConsistentBSpline",
+      "instance": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/priority-range",
+   "file": "cases/where-ifc4/priority-range.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Connection priorities above 100",
+   "reference": "IfcRelConnectsPathElements.NormalizedRelatingPriorities",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcRelConnectsPathElements.NormalizedRelatingPriorities",
+      "instance": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/advanced-brep-plain-face",
+   "file": "cases/where-ifc4/advanced-brep-plain-face.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "An advanced B-rep with a plain face",
+   "reference": "IfcAdvancedBrep.HasAdvancedFaces",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcAdvancedBrep.HasAdvancedFaces",
+      "instance": 11
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/zone-members",
+   "file": "cases/where-ifc4/zone-members.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A zone that groups a wall",
+   "reference": "IfcZone.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcZone.WR1",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/textures",
+   "file": "cases/where-ifc4/textures.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A string outside a list, BLENGTH, an integer minimum, a pixel count",
+   "reference": "IfcBlobTexture.SupportedRasterFormat, IfcBlobTexture.RasterCodeByteStream, IfcPixelTexture.MinPixelInS, IfcPixelTexture.SizeOfPixelList",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcBlobTexture.SupportedRasterFormat",
+      "instance": 1
+     },
+     {
+      "check": "where",
+      "rule": "IfcBlobTexture.RasterCodeByteStream",
+      "instance": 2
+     },
+     {
+      "check": "where",
+      "rule": "IfcPixelTexture.MinPixelInS",
+      "instance": 3
+     },
+     {
+      "check": "where",
+      "rule": "IfcPixelTexture.SizeOfPixelList",
+      "instance": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/profiles",
+   "file": "cases/where-ifc4/profiles.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Profile types that differ, nested composites, a wall as thick as the radius",
+   "reference": "IfcCompositeProfileDef.InvariantProfileType, IfcCompositeProfileDef.NoRecursion, IfcCircleHollowProfileDef.WR1, IfcDerivedProfileDef.InvariantProfileType, IfcArbitraryOpenProfileDef.WR11",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcCompositeProfileDef.InvariantProfileType",
+      "instance": 3
+     },
+     {
+      "check": "where",
+      "rule": "IfcCompositeProfileDef.NoRecursion",
+      "instance": 4
+     },
+     {
+      "check": "where",
+      "rule": "IfcCircleHollowProfileDef.WR1",
+      "instance": 5
+     },
+     {
+      "check": "where",
+      "rule": "IfcDerivedProfileDef.InvariantProfileType",
+      "instance": 8
+     },
+     {
+      "check": "where",
+      "rule": "IfcArbitraryOpenProfileDef.WR11",
+      "instance": 9
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/dimensions",
+   "file": "cases/where-ifc4/dimensions.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "2D and 3D geometry in one curve",
+   "reference": "IfcPolyline.SameDim, IfcLine.SameDim",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcPolyline.SameDim",
+      "instance": 3
+     },
+     {
+      "check": "where",
+      "rule": "IfcLine.SameDim",
+      "instance": 6
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/self-references",
+   "file": "cases/where-ifc4/self-references.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Instances related to themselves",
+   "reference": "IfcPropertyDependencyRelationship.NoSelfReference, IfcRelAggregates.NoSelfReference, IfcComplexProperty.WR21",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcPropertyDependencyRelationship.NoSelfReference",
+      "instance": 2
+     },
+     {
+      "check": "where",
+      "rule": "IfcRelAggregates.NoSelfReference",
+      "instance": 4
+     },
+     {
+      "check": "where",
+      "rule": "IfcComplexProperty.WR21",
+      "instance": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/units",
+   "file": "cases/where-ifc4/units.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A unit with the wrong dimensions and two units of one type",
+   "reference": "IfcNamedUnit.WR1, IfcUnitAssignment.WR01",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcNamedUnit.WR1",
+      "instance": 2
+     },
+     {
+      "check": "where",
+      "rule": "IfcUnitAssignment.WR01",
+      "instance": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/values",
+   "file": "cases/where-ifc4/values.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A negative length, list values of two types, rows of different length",
+   "reference": "IfcQuantityLength.WR22, IfcPropertyListValue.WR31, IfcTable.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcQuantityLength.WR22",
+      "instance": 1
+     },
+     {
+      "check": "where",
+      "rule": "IfcPropertyListValue.WR31",
+      "instance": 2
+     },
+     {
+      "check": "where",
+      "rule": "IfcTable.WR1",
+      "instance": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/sweeps",
+   "file": "cases/where-ifc4/sweeps.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A swept curve profile, a taper between two profile classes, a segmented directrix",
+   "reference": "IfcSweptAreaSolid.SweptAreaType, IfcExtrudedAreaSolidTapered.CorrectProfileAssignment, IfcSweptDiskSolidPolygonal.DirectrixIsPolyline",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcSweptAreaSolid.SweptAreaType",
+      "instance": 5
+     },
+     {
+      "check": "where",
+      "rule": "IfcExtrudedAreaSolidTapered.CorrectProfileAssignment",
+      "instance": 6
+     },
+     {
+      "check": "where",
+      "rule": "IfcSweptDiskSolidPolygonal.DirectrixIsPolyline",
+      "instance": 9
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/sectioned-spine",
+   "file": "cases/where-ifc4/sectioned-spine.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Two cross sections and three positions",
+   "reference": "IfcSectionedSpine.CorrespondingSectionPositions",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcSectionedSpine.CorrespondingSectionPositions",
+      "instance": 8
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/surface-weights",
+   "file": "cases/where-ifc4/surface-weights.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "Three rows of weights for two rows of control points",
+   "reference": "IfcRationalBSplineSurfaceWithKnots.CorrespondingWeightsDataLists",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcRationalBSplineSurfaceWithKnots.CorrespondingWeightsDataLists",
+      "instance": 5
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/shape-representation",
+   "file": "cases/where-ifc4/shape-representation.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A 3D curve in a Curve2D representation, and true north with three components",
+   "reference": "IfcGeometricRepresentationContext.North2D, IfcShapeRepresentation.CorrectItemsForType",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcGeometricRepresentationContext.North2D",
+      "instance": 4
+     },
+     {
+      "check": "where",
+      "rule": "IfcShapeRepresentation.CorrectItemsForType",
+      "instance": 8
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/elements",
+   "file": "cases/where-ifc4/elements.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A standard beam without its profile set, and a storey referenced in a zone",
+   "reference": "IfcBeamStandardCase.HasMaterialProfileSetUsage, IfcSpatialStructureElement.WR41, IfcRelReferencedInSpatialStructure.AllowedRelatedElements",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcBeamStandardCase.HasMaterialProfileSetUsage",
+      "instance": 1
+     },
+     {
+      "check": "where",
+      "rule": "IfcSpatialStructureElement.WR41",
+      "instance": 2
+     },
+     {
+      "check": "where",
+      "rule": "IfcRelReferencedInSpatialStructure.AllowedRelatedElements",
+      "instance": 3
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4/seam-curve",
+   "file": "cases/where-ifc4/seam-curve.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A seam curve on a plane and a cylinder",
+   "reference": "IfcSeamCurve.SameSurface",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcSeamCurve.SameSurface",
+      "instance": 12
+     }
+    ]
+   }
+  },
+  {
+   "id": "errata/transformer-type-ifc4",
+   "file": "cases/errata/transformer-type-ifc4.ifc",
+   "schema": "IFC4",
+   "level": "schema",
+   "title": "A transformer with the right type fails, because the rule names IFCTRANFORMERTYPE",
+   "reference": "IFC4 ADD2 TC1, IfcTransformer.CorrectTypeAssigned",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcTransformer.CorrectTypeAssigned",
+      "instance": 2
+     }
+    ]
+   },
+   "alternatives": [
+    []
+   ],
+   "erratum": "E2",
+   "note": "The listed finding is the literal reading. A tool that skips the rule or corrects the name reports nothing. Both answers pass."
+  },
+  {
+   "id": "errata/transformer-type-ifc4x3",
+   "file": "cases/errata/transformer-type-ifc4x3.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "The corrected rule accepts the same model",
+   "reference": "IFC4X3 ADD2, IfcTransformer.CorrectTypeAssigned",
+   "expect": {
+    "valid": true,
+    "findings": []
+   },
+   "erratum": "E2"
+  },
+  {
+   "id": "errata/swept-disk-clipping",
+   "file": "cases/errata/swept-disk-clipping.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "Clipping a swept disk solid fails, because the rule names IFCSWEPTDISCSOLID",
+   "reference": "IfcBooleanClippingResult.FirstOperandType",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcBooleanClippingResult.FirstOperandType",
+      "instance": 8
+     }
+    ]
+   },
+   "erratum": "E1",
+   "alternatives": [
+    []
+   ],
+   "note": "The listed finding is the literal reading. A tool that skips the rule or corrects the name reports nothing. Both answers pass."
+  },
+  {
+   "id": "errata/layer-with-style",
+   "file": "cases/errata/layer-with-style.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "Every styled layer fails, because the rule compares TYPEOF with mixed-case names",
+   "reference": "ISO 10303-11:2004, 15.25: TYPEOF returns names in upper case",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcPresentationLayerWithStyle.ApplicableOnlyToItems",
+      "instance": 2
+     }
+    ]
+   },
+   "erratum": "E3",
+   "alternatives": [
+    []
+   ],
+   "note": "The listed finding is the literal reading. A tool that skips the rule or corrects the name reports nothing. Both answers pass."
+  },
+  {
+   "id": "where-ifc4x3/linear-placement-location",
+   "file": "cases/where-ifc4x3/linear-placement-location.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "IfcAxis2PlacementLinear needs a point by distance expression",
+   "reference": "IfcAxis2PlacementLinear.WR1",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcAxis2PlacementLinear.WR1",
+      "instance": 2
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4x3/door-lining-unassigned",
+   "file": "cases/where-ifc4x3/door-lining-unassigned.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "Lining properties without a door type",
+   "reference": "IfcDoorLiningProperties.WR35",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcDoorLiningProperties.WR35",
+      "instance": 1
+     }
+    ]
+   }
+  },
+  {
+   "id": "where-ifc4x3/shared-basis-surface",
+   "file": "cases/where-ifc4x3/shared-basis-surface.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "Two segments on different surfaces",
+   "reference": "IfcGetBasisSurface intersects the surfaces of all segments",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcCompositeCurveOnSurface.SameSurface",
+      "instance": 12
+     },
+     {
+      "check": "where",
+      "rule": "IfcCompositeCurveSegment.ParentIsBoundedCurve",
+      "instance": 10
+     },
+     {
+      "check": "where",
+      "rule": "IfcCompositeCurveSegment.ParentIsBoundedCurve",
+      "instance": 11
+     }
+    ]
+   },
+   "note": "IfcPcurve is not a subtype of IfcBoundedCurve, so the segments fail a rule of their own."
+  },
+  {
+   "id": "where-ifc4x3/revolution-axis",
+   "file": "cases/where-ifc4x3/revolution-axis.ifc",
+   "schema": "IFC4X3_ADD2",
+   "level": "schema",
+   "title": "A revolution axis that starts above the profile plane",
+   "reference": "IfcRevolvedAreaSolid.AxisStartInXY",
+   "expect": {
+    "valid": false,
+    "findings": [
+     {
+      "check": "where",
+      "rule": "IfcRevolvedAreaSolid.AxisStartInXY",
+      "instance": 5
+     }
+    ]
+   }
+  }
+ ]
+}

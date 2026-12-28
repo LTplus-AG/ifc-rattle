@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use List, Bool, true, false, ℕ, ◌+◌, ◌-◌, ◌*◌
+pub from Rattle.bignat.specs use Digits, value
+
+-- Scale is shared across all coordinates. Its square is the answer scale.
+abbrev pub distance : Bool → ℕ → ℕ → ℕ
+distance true x y = x + y
+distance false x y = (x - y) + (y - x)
+
+abbrev pub square : ℕ → ℕ
+square n = n * n
+
+abbrev pub component : Bool → List ℕ → List ℕ → ℕ
+component different a b = square (distance different (value a) (value b))

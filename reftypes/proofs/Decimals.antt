@@ -1,0 +1,261 @@
+-- Decimal tokens have one reading, and trimmed digits decide equal values.
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌%◌,
+    ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl, ⊤, Some, cond, drop, take
+from Rattle.scanner.specs use At
+from Rattle.bignat.specs use place
+from Rattle.precision.specs use Cut, Negative, Extract, Write
+from Rattle.precision.specs.Extract use empty, more
+from Rattle.reftypes.specs use Digits10, value, Num, Reads, up, down, SameValue, Top, Core, head, region
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil, at_bound, at_take, drop_next, take_next, has_some
+from native.List use get_elem?, length-take_of_le, drop-append_of_le, drop_of_length-le
+from native.Nat use pow-add, pow-suc, pow-zero, one-le-pow
+
+cut_order : {bs : List ℕ} {l a b j k : ℕ} → Cut bs l a b j → Cut bs l a b k → j < k → ⊥
+cut_order {a = a} {b = b} {j = j} one two lt =
+    elim one.2 [
+      | inl end ↦ omega (end, two.0, lt)
+      | inr at ↦ elim at [
+          | inl x ↦ (two.1 j a lt x).0 refl
+          | inr y ↦ (two.1 j b lt y).1 refl
+        ]
+    ]
+
+cut_unique : {bs : List ℕ} {l a b j k : ℕ} → Cut bs l a b j → Cut bs l a b k → j ≡ k
+cut_unique {j = j} {k = k} one two =
+    let cases : (j < k) ⊎ ((j ≡ k) ⊎ (k < j)) = omega in
+    elim cases [
+      | inl lt ↦ absurd (cut_order one two lt)
+      | inr rest ↦ elim rest [ | inl eq ↦ eq | inr gt ↦ absurd (cut_order two one gt) ]
+    ]
+
+negative_unique : {bs : List ℕ} {i : ℕ} {a b : Bool} → Negative bs i a → Negative bs i b → a ≡ b
+negative_unique (inl x) (inl y) = grind
+negative_unique (inl x) (inr y) = absurd (y.1 x.1)
+negative_unique (inr x) (inl y) = absurd (x.1 y.1)
+negative_unique (inr x) (inr y) = grind
+
+extract_le : {bs : List ℕ} {end i : ℕ} {ds : List ℕ} → Extract bs end i ds → i ≤ end
+extract_le empty = omega
+extract_le (more i b ds out at w rest) = omega (extract_le rest)
+
+write_unique : {b : ℕ} {ds es xs ys : List ℕ} → Write ds b xs → Write es b ys → ds ≡ es → xs ≡ ys
+write_unique (inl x) (inl y) eq = grind
+write_unique (inl x) (inr y) eq = absurd (grind)
+write_unique (inr x) (inl y) eq = absurd (grind)
+write_unique (inr x) (inr y) eq = grind
+
+extract_unique : {bs : List ℕ} {end i j : ℕ} {ds es : List ℕ}
+    → Extract bs end i ds → Extract bs end j es → i ≡ j → ds ≡ es
+extract_unique empty empty eq = refl
+extract_unique empty (more j b es out at w rest) eq = absurd (omega (extract_le rest, eq))
+extract_unique (more i b ds out at w rest) empty eq = absurd (omega (extract_le rest, eq))
+extract_unique (more i b ds out at w rest) (more j c es out2 at2 v rest2) eq =
+    let same : b ≡ c = grind only (at, at2, eq) in
+    let tail = extract_unique rest rest2 (omega eq) in
+    write_unique {b = b} w (grind only (v, same)) tail
+
+first_unique : {l e d f g : ℕ} → ((e < l) × (f ≡ e + 1)) ⊎ ((e ≡ l) × (f ≡ e))
+    → ((d < l) × (g ≡ d + 1)) ⊎ ((d ≡ l) × (g ≡ d)) → e ≡ d → f ≡ g
+first_unique (inl a) (inl b) eq = omega
+first_unique (inl a) (inr b) eq = absurd (omega (a.0, b.0, eq))
+first_unique (inr a) (inl b) eq = absurd (omega (a.0, b.0, eq))
+first_unique (inr a) (inr b) eq = omega
+
+pub reads_unique : {bs : List ℕ} {p q : Num} → Reads bs p → Reads bs q → p ≡ q
+reads_unique {bs} {p} {q} one two =
+    let a = one.1 in
+    let b = two.1 in
+    let e : a.0 ≡ b.0 = cut_unique a.3 b.3 in
+    let there : Cut bs a.0 46 46 b.1 = subst (λ k. Cut bs k 46 46 b.1) (sym e) b.4 in
+    let dot : a.1 ≡ b.1 = cut_unique a.4 there in
+    let first : a.2 ≡ b.2 = first_unique a.5 b.5 e in
+    let minus : Negative bs a.2 q.3 = subst (λ k. Negative bs k q.3) (sym first) b.9 in
+    let sign : p.0 ≡ q.0 = negative_unique {bs = bs} {i = 0} a.7 b.7 in
+    let coeff : p.1 ≡ q.1 = extract_unique a.8.1 (subst (λ k. Extract bs k 0 q.1) (sym e) b.8.1) refl in
+    let count : p.2 ≡ q.2 = omega (a.6, b.6, e, dot) in
+    let turn : p.3 ≡ q.3 = negative_unique {bs = bs} {i = a.2} a.9 minus in
+    let power : p.4 ≡ q.4 = extract_unique a.10.1 b.10.1 first in
+    λ i. (sign i, coeff i, count i, turn i, power i)
+
+pub place_high : (ds : List ℕ) (d n : ℕ) → place (ds ++ [ d ]) n ≡ place ds (10 * n + d)
+place_high [] d n = grind
+place_high (x ∷ ds) d n = grind (place_high ds d n)
+
+pub digits_snoc : (xs : List ℕ) (d : ℕ) → Digits10 xs → d < 10 → Digits10 (xs ++ [ d ])
+digits_snoc [] d ok lo = (lo, omega)
+digits_snoc (x ∷ xs) d ok lo = (ok.0, digits_snoc xs d ok.1 lo)
+
+pub digits_drop : (n : ℕ) (xs : List ℕ) → Digits10 xs → Digits10 (drop n xs)
+digits_drop zero xs ok = ok
+digits_drop (suc n) [] ok = ok
+digits_drop (suc n) (x ∷ xs) ok = digits_drop n xs ok.1
+
+pub digits_take : (n : ℕ) (xs : List ℕ) → Digits10 xs → Digits10 (take n xs)
+digits_take zero xs ok = omega
+digits_take (suc n) [] ok = ok
+digits_take (suc n) (x ∷ xs) ok = (ok.0, digits_take n xs ok.1)
+
+pub top_snoc : (xs : List ℕ) (d : ℕ) → 0 < d → Top (xs ++ [ d ])
+top_snoc [] d pos = pos
+top_snoc (x ∷ []) d pos = pos
+top_snoc (x ∷ y ∷ xs) d pos = top_snoc (y ∷ xs) d pos
+
+top_pos : (x : ℕ) (xs : List ℕ) → Top (x ∷ xs) → 0 < value (x ∷ xs)
+top_pos x [] top = omega top
+top_pos x (y ∷ xs) top = omega (top_pos y xs top)
+
+top_tail : (x : ℕ) (xs : List ℕ) → Top (x ∷ xs) → Top xs
+top_tail x [] top = tt
+top_tail x (y ∷ xs) top = top
+
+digits_unique : (xs ys : List ℕ) → Digits10 xs → Digits10 ys → Top xs → Top ys → value xs ≡ value ys → xs ≡ ys
+digits_unique [] [] dx dy tx ty eq = refl
+digits_unique [] (y ∷ ys) dx dy tx ty eq = absurd (omega (top_pos y ys ty, eq))
+digits_unique (x ∷ xs) [] dx dy tx ty eq = absurd (omega (top_pos x xs tx, eq))
+digits_unique (x ∷ xs) (y ∷ ys) dx dy tx ty eq =
+    let one : x ≡ y = omega (dx.0, dy.0, eq) in
+    let rest : value xs ≡ value ys = omega (dx.0, dy.0, eq) in
+    let tail = digits_unique xs ys dx.1 dy.1 (top_tail x xs tx) (top_tail y ys ty) rest in
+    λ i. one i ∷ tail i
+
+power_unique : (m n x y : ℕ) → 0 < m % 10 → 0 < n % 10 → m * 10 ^ x ≡ n * 10 ^ y → (x ≡ y) × (m ≡ n)
+power_unique m n zero zero pm pn eq = (refl, omega (eq, pow-zero 10))
+power_unique m n zero (suc y) pm pn eq =
+    let shape : m ≡ 10 * (n * 10 ^ y) = omega (eq, pow-zero 10, pow-suc 10 y) in absurd (omega (shape, pm))
+power_unique m n (suc x) zero pm pn eq =
+    let shape : n ≡ 10 * (m * 10 ^ x) = omega (eq, pow-zero 10, pow-suc 10 x) in absurd (omega (shape, pn))
+power_unique m n (suc x) (suc y) pm pn eq =
+    let less : m * 10 ^ x ≡ n * 10 ^ y = omega (eq, pow-suc 10 x, pow-suc 10 y) in
+    let same = power_unique m n x y pm pn less in
+    (omega same.0, same.1)
+
+pub shifted : (v c z r : ℕ) → v ≡ 10 ^ z * c → v * 10 ^ r ≡ c * 10 ^ (z + r)
+shifted v c z r eq = rw (eq, pow-add 10 z r) omega
+
+pos-mul : {a b : ℕ} → 1 ≤ a → 0 < b → 0 < a * b
+pos-mul {a = zero} {b} one pos = absurd omega
+pos-mul {a = suc a} {b} one pos = omega (one, pos)
+
+zero_times : {v n : ℕ} → v ≡ 0 → v * n ≡ 0
+zero_times {v} {n} eq = rw eq omega
+
+no_factor : (v r : ℕ) → v * 10 ^ r ≡ 0 → v ≡ 0
+no_factor zero r eq = refl
+no_factor (suc v) r eq =
+    let scale : 1 ≤ 10 ^ r = one-le-pow r 10 omega in
+    let one : 1 ≤ suc v = omega in
+    let bigger : 0 < suc v * 10 ^ r = pos-mul one scale in
+    absurd (omega (bigger, eq))
+
+pub core_sound : (p q : Num) (za zb : ℕ) (ca cb : List ℕ) → Core p.1 za ca → Core q.1 zb cb
+    → ca ≡ cb → p.0 ≡ q.0 → za + (up p + down q) ≡ zb + (up q + down p) → SameValue p q
+core_sound p q za zb ca cb one two same sign powers =
+    inr (sign, shifted (value p.1) (value ca) za (up p + down q) one.1
+      ∙ (ap (λ (c : List ℕ). value c * 10 ^ (za + (up p + down q))) same
+      ∙ (ap (λ n. value cb * 10 ^ n) powers
+      ∙ sym (shifted (value q.1) (value cb) zb (up q + down p) two.1))))
+
+core_mod : (c : ℕ) (cs : List ℕ) → Digits10 (c ∷ cs) → 0 < c → 0 < value (c ∷ cs) % 10
+core_mod c cs ok pos = omega (ok.0, pos)
+
+-- An empty core stands for zero, and any other for a positive value.
+pub core_zero : (ds : List ℕ) (z : ℕ) (cs : List ℕ) → Core ds z cs → value ds ≡ 0 → cs ≡ []
+core_zero ds z [] core eq = refl
+core_zero ds z (c ∷ cs) core eq =
+    let pos = top_pos c cs core.3 in
+    let scale : 1 ≤ 10 ^ z = one-le-pow z 10 omega in
+    let bigger : 0 < 10 ^ z * value (c ∷ cs) = pos-mul scale pos in
+    absurd (omega (bigger, core.1, eq))
+
+pub core_nil : (ds : List ℕ) (z : ℕ) (cs : List ℕ) → Core ds z cs → cs ≡ [] → value ds ≡ 0
+core_nil ds z [] core eq = omega core.1
+core_nil ds z (c ∷ cs) core eq = absurd (grind only eq)
+
+core_first : (c : ℕ) (cs : List ℕ) → ((c ∷ cs) ≡ []) ⊎ (0 < c) → 0 < c
+core_first c cs (inl bad) = absurd (grind only bad)
+core_first c cs (inr pos) = pos
+
+core_powers : (dp dq : List ℕ) (za zb r t : ℕ) (ca cb : List ℕ) → Core dp za ca → Core dq zb cb
+    → 0 < length ca → 0 < length cb → value dp * 10 ^ r ≡ value dq * 10 ^ t
+    → (za + r ≡ zb + t) × (ca ≡ cb)
+core_powers dp dq za zb r t [] cb one two na nb eq = absurd omega
+core_powers dp dq za zb r t (a ∷ ca) [] one two na nb eq = absurd omega
+core_powers dp dq za zb r t (a ∷ ca) (b ∷ cb) one two na nb eq =
+    let same = power_unique (value (a ∷ ca)) (value (b ∷ cb)) (za + r) (zb + t)
+      (core_mod a ca one.0 (core_first a ca one.2)) (core_mod b cb two.0 (core_first b cb two.2))
+      (sym (shifted (value dp) (value (a ∷ ca)) za r one.1) ∙ (eq ∙ shifted (value dq) (value (b ∷ cb)) zb t two.1)) in
+    (same.0, digits_unique (a ∷ ca) (b ∷ cb) one.0 two.0 one.3 two.3 same.1)
+
+pub core_complete : (p q : Num) (za zb : ℕ) (ca cb : List ℕ) → Core p.1 za ca → Core q.1 zb cb
+    → 0 < length ca → 0 < length cb → SameValue p q
+    → (p.0 ≡ q.0) × (ca ≡ cb) × (za + (up p + down q) ≡ zb + (up q + down p))
+core_complete p q za zb ca cb one two na nb (inl zeros) =
+    absurd (grind only (core_zero p.1 za ca one zeros.0, na))
+core_complete p q za zb ca cb one two na nb (inr same) =
+    let both = core_powers p.1 q.1 za zb (up p + down q) (up q + down p) ca cb one two na nb same.1 in
+    (same.0, both.1, both.0)
+
+-- A zero and a nonzero decimal differ.
+pub core_mixed : (p q : Num) (za zb : ℕ) (ca cb : List ℕ) → Core p.1 za ca → Core q.1 zb cb
+    → SameValue p q → (length ca ≡ 0) ⊎ (length cb ≡ 0) → (length ca ≡ 0) × (length cb ≡ 0)
+core_mixed p q za zb ca cb one two (inl zeros) _ =
+    (ap length (core_zero p.1 za ca one zeros.0), ap length (core_zero q.1 zb cb two zeros.1))
+core_mixed p q za zb ca cb one two (inr same) (inl nil) =
+    let zero_p : value p.1 ≡ 0 = core_nil p.1 za ca one (is_nil ca nil) in
+    let zero_q : value q.1 ≡ 0 = no_factor (value q.1) (up q + down p) (sym same.1 ∙ zero_times zero_p) in
+    (nil, ap length (core_zero q.1 zb cb two zero_q))
+core_mixed p q za zb ca cb one two (inr same) (inr nil) =
+    let zero_q : value q.1 ≡ 0 = core_nil q.1 zb cb two (is_nil cb nil) in
+    let zero_p : value p.1 ≡ 0 = no_factor (value p.1) (up p + down q) (same.1 ∙ zero_times zero_q) in
+    (ap length (core_zero p.1 za ca one zero_p), nil)
+
+-- ---- Trimming
+
+pub low_step : (ds : List ℕ) (lo d : ℕ) → get_elem? ds lo ≡ Some d → d ≡ 0
+    → value ds ≡ 10 ^ lo * value (drop lo ds) → value ds ≡ 10 ^ (lo + 1) * value (drop (lo + 1) ds)
+low_step ds lo d at none eq =
+    let rest = value (drop (lo + 1) ds) in
+    let here : value (drop lo ds) ≡ 10 * rest = ap value (drop_next ds lo at) ∙ omega none in
+    let next : lo + 1 ≡ suc lo = omega in
+    let grow : 10 ^ (lo + 1) ≡ 10 ^ lo * 10 = ap (λ n. 10 ^ n) next ∙ pow-suc 10 lo in
+    let move : 10 ^ lo * (10 * rest) ≡ 10 ^ lo * 10 * rest = omega in
+    eq ∙ ap (λ n. 10 ^ lo * n) here ∙ move ∙ ap (λ n. n * rest) (sym grow)
+
+pub region_snoc : (ds : List ℕ) (lo h d : ℕ) → get_elem? ds h ≡ Some d → lo ≤ h
+    → region ds lo (h + 1) ≡ region ds lo h ++ [ d ]
+region_snoc ds lo h d at le =
+    let bound = at_bound ds h at in
+    let size : lo ≤ length (take h ds) = omega (length-take_of_le h ds omega) in
+    ap (λ (xs : List ℕ). drop lo xs) (take_next ds h at) ∙ drop-append_of_le lo (take h ds) [ d ] size
+
+pub high_step : (ds : List ℕ) (lo h d v : ℕ) → get_elem? ds h ≡ Some d → d ≡ 0 → lo ≤ h
+    → v ≡ value (region ds lo (h + 1)) → v ≡ value (region ds lo h)
+high_step ds lo h d v at none le eq =
+    eq ∙ ap value (region_snoc ds lo h d at le) ∙ place_high (region ds lo h) d 0 ∙ ap (place (region ds lo h)) (omega none)
+
+pub trim : (ds : List ℕ) (lo hi : ℕ) → Digits10 ds → lo ≤ hi → hi ≤ length ds
+    → value ds ≡ 10 ^ lo * value (drop lo ds) → value (drop lo ds) ≡ value (region ds lo hi)
+    → ((d : ℕ) → get_elem? ds lo ≡ Some d → 0 < d)
+    → ((d : ℕ) → lo < hi → get_elem? ds (hi - 1) ≡ Some d → 0 < d)
+    → Core ds lo (region ds lo hi)
+trim ds lo hi ok le bound low high first last =
+    let digits = digits_drop lo (take hi ds) (digits_take hi ds ok) in
+    let size = length-take_of_le hi ds bound in
+    let cases : (lo < hi) ⊎ (hi ≤ lo) = omega in
+    elim cases [
+      | inl lt ↦
+          let a = has_some ds lo (omega (lt, bound)) in
+          let b = has_some ds (hi - 1) (omega (lt, bound)) in
+          let there : get_elem? (take hi ds) lo ≡ Some a.0 = at_take ds hi lo lt ∙ a.1 in
+          let front = drop_next (take hi ds) lo there in
+          let next : (hi - 1) + 1 ≡ hi = omega lt in
+          let back = ap (region ds lo) (sym next) ∙ region_snoc ds lo (hi - 1) b.0 b.1 (omega lt) in
+          (digits, low ∙ ap (λ n. 10 ^ lo * n) high,
+           inr (subst (λ (xs : List ℕ). 0 < head xs) (sym front) (first a.0 a.1)),
+           subst Top (sym back) (top_snoc (region ds lo (hi - 1)) b.0 (last b.0 lt b.1)))
+      | inr ge ↦
+          let nil : region ds lo hi ≡ [] = drop_of_length-le (take hi ds) (omega (size, ge)) in
+          (digits, low ∙ ap (λ n. 10 ^ lo * n) high, inl nil, subst Top (sym nil) tt)
+    ]

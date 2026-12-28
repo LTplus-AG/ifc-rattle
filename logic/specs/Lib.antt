@@ -1,0 +1,61 @@
+from RattleGenerated.Prelude use ℕ, List, Bool, true, false, eqb, cond, ◌||◌, ◌+◌, ◌-◌, ◌≡◌, ◌<◌, refl
+from Rattle.core.specs.Sequences.Slice use HasAt
+
+-- EXPRESS LOGICAL values are the ASCII bytes T=84, F=70 and U=85.
+abbrev pub literal : ℕ → Bool
+literal b = eqb b 84 || eqb b 70 || eqb b 85
+
+abbrev pub binary : ℕ → Bool
+binary op = eqb op 38 || eqb op 124 || eqb op 94
+
+abbrev pub complement : ℕ → ℕ
+complement x = cond (eqb x 84) 70 (cond (eqb x 70) 84 85)
+
+-- For AND, false dominates unknown. For OR, true dominates unknown.
+abbrev pub conjunction : ℕ → ℕ → ℕ
+conjunction x y = cond (eqb x 70 || eqb y 70) 70 (cond (eqb x 85 || eqb y 85) 85 84)
+
+abbrev pub disjunction : ℕ → ℕ → ℕ
+disjunction x y = cond (eqb x 84 || eqb y 84) 84 (cond (eqb x 85 || eqb y 85) 85 70)
+
+abbrev pub exclusive : ℕ → ℕ → ℕ
+exclusive x y = cond (eqb x 85 || eqb y 85) 85 (cond (eqb x y) 70 84)
+
+abbrev pub combine : ℕ → ℕ → ℕ → ℕ
+combine op x y = cond (eqb op 38) (conjunction x y)
+    (cond (eqb op 124) (disjunction x y) (exclusive x y))
+
+-- Expr bytes depth start end truth derives one prefix on [start,end).
+-- Binary nodes require both derivations, including when one operand
+-- determines the result. Invalid subexpressions cannot be short-circuited.
+pub data Expr (bs : List ℕ) : ℕ → ℕ → ℕ → ℕ → Type 0 where
+  leaf : (d i x : ℕ) → HasAt bs i x → literal x ≡ true → Expr bs d i (i + 1) x
+  unary : (d i j x : ℕ) → HasAt bs i 33 → 0 < d → Expr bs (d - 1) (i + 1) j x
+      → Expr bs d i j (complement x)
+  pair : (d i k j op x y : ℕ) → HasAt bs i op → binary op ≡ true → 0 < d
+      → Expr bs (d - 1) (i + 1) k x → Expr bs (d - 1) k j y
+      → Expr bs d i j (combine op x y)
+
+-- Explicit truth tables with rows and columns in the order F U T.
+-- Reduction checks the semantic functions independently of the interpreter.
+
+abbrev Row : (ℕ → ℕ) → (ℕ × ℕ × ℕ)
+Row f = (f 70, f 85, f 84)
+
+not_table : Row complement ≡ (84, 85, 70)
+not_table = refl
+
+and_table : (Row (combine 38 70) ≡ (70, 70, 70))
+    × (Row (combine 38 85) ≡ (70, 85, 85))
+    × (Row (combine 38 84) ≡ (70, 85, 84))
+and_table = (refl, refl, refl)
+
+or_table : (Row (combine 124 70) ≡ (70, 85, 84))
+    × (Row (combine 124 85) ≡ (85, 85, 84))
+    × (Row (combine 124 84) ≡ (84, 84, 84))
+or_table = (refl, refl, refl)
+
+xor_table : (Row (combine 94 70) ≡ (70, 85, 84))
+    × (Row (combine 94 85) ≡ (85, 85, 85))
+    × (Row (combine 94 84) ≡ (84, 85, 70))
+xor_table = (refl, refl, refl)

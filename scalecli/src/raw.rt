@@ -1,0 +1,102 @@
+//! Adapter from raw decimal tokens to the verified digit kernels. Scale
+//! selection, budgeting and output normalization here are outside the proofs.
+//! Row grammar: D LIMIT (+|-|*) LEFT RIGHT LF, single ASCII spaces.
+//! Both the coefficient and the exponent use signed little-endian digits.
+type Decimal = (bool, Vec<u8>, bool, Vec<u8>);
+
+fn count(mut n: usize) -> Vec<u8> {
+    let mut digits = Vec::new();
+    while n > 0 {
+        digits.push((n % 10) as u8);
+        n /= 10;
+    }
+    digits
+}
+
+// Express each nonzero coefficient without leading or trailing zeroes.
+// The adjusted power is exponent - fraction + discarded low zeroes.
+fn normalize(sign: bool, coefficient: &[u8], fraction: usize,
+             negative: bool, exponent: &[u8]) -> Option<Decimal> {
+    let mut high = coefficient.len();
+    while high > 0 && coefficient[high - 1] == 0 { high -= 1; }
+    if high == 0 { return Some((false, Vec::new(), false, Vec::new())); }
+    let mut low = 0;
+    while low < high && coefficient[low] == 0 { low += 1; }
+    let mut significant = Vec::new();
+    significant.extend_from_slice(&coefficient[low..high]);
+    let delta = if low >= fraction { low - fraction } else { fraction - low };
+    let adjustment = count(delta);
+    if !bignat::valid(exponent) || !bignat::valid(&adjustment) { return None; }
+    let (minus, power) = scale::shifted(false, exponent, negative, 0, &adjustment, low < fraction, 0)?;
+    Some((sign, significant, minus, power))
+}
+
+fn token(bytes: &[u8], start: usize, separator: u8) -> Option<(Decimal, usize)> {
+    let mut i = start;
+    while i < bytes.len() && bytes[i] != separator { i += 1; }
+    if i == start || i == bytes.len() { return None; }
+    let (sign, coefficient, fraction, negative, exponent) = precision::parse(&bytes[start..i])?;
+    let d = normalize(sign, &coefficient, fraction, negative, &exponent)?;
+    Some((d, i + 1))
+}
+
+// Only the distance between two nonzero powers needs to fit a machine word.
+// Check each partial value before reading the next digit.
+fn gap(digits: &[u8]) -> Option<usize> {
+    let mut i = digits.len();
+    let mut n: usize = 0;
+    while i > 0 {
+        i -= 1;
+        n = 10 * n + digits[i] as usize;
+        if n > 1000000 { return None; }
+    }
+    Some(n)
+}
+
+fn evaluate(op: u8, a: Decimal, b: Decimal, limit: usize) -> Option<Decimal> {
+    if limit == 0 || a.1.len() > limit || b.1.len() > limit { return None; }
+    if !bignat::valid(&a.1) || !bignat::valid(&b.1) { return None; }
+    if !bignat::valid(&a.3) || !bignat::valid(&b.3) { return None; }
+    if op == b'*' {
+        if a.1.len() == 0 || b.1.len() == 0 {
+            return Some((false, Vec::new(), false, Vec::new()));
+        }
+        let (minus, power) = scale::shifted(false, &a.3, a.2, 0, &b.3, b.2, 0)?;
+        let (_, sign, digits) = scale::product_at(&a.1, a.0, 0, &b.1, b.0, 0);
+        return normalize(sign, &digits, 0, minus, &power);
+    }
+    if op != b'+' && op != b'-' { return None; }
+    // Zero has no preferred exponent. Match the nonzero input's scale.
+    let (left_lower, shift) = if a.1.len() == 0 || b.1.len() == 0 {
+        (a.1.len() != 0, 0)
+    } else {
+        let (negative, diff) = scale::shifted(true, &a.3, a.2, 0, &b.3, b.2, 0)?;
+        (negative, gap(&diff)?)
+    };
+    let dx = if left_lower { 0 } else { shift };
+    let dy = if left_lower { shift } else { 0 };
+    if dx > limit - a.1.len() || dy > limit - b.1.len() { return None; }
+    let (sign, digits) = scale::shifted(op == b'-', &a.1, a.0, dx, &b.1, b.0, dy)?;
+    if left_lower {
+        normalize(sign, &digits, 0, a.2, &a.3)
+    } else {
+        normalize(sign, &digits, 0, b.2, &b.3)
+    }
+}
+
+pub fn row(bytes: &[u8], start: usize) -> Option<(Decimal, usize)> {
+    let mut i = start;
+    let mut limit: usize = 0;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        let digit = (bytes[i] - b'0') as usize;
+        if limit > (usize::MAX - digit) / 10 { return None; }
+        limit = limit * 10 + digit;
+        i += 1;
+    }
+    if i == start || bytes.len() - i < 3 || bytes[i] != b' ' || bytes[i + 2] != b' ' {
+        return None;
+    }
+    let (a, j) = token(bytes, i + 3, b' ')?;
+    let (b, k) = token(bytes, j, b'\n')?;
+    Some((evaluate(bytes[i + 1], a, b, limit)?, k))
+}

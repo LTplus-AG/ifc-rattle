@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ℤ, pos, ◌*ℤ◌
+pub from Rattle.frame.specs use Vector, dot
+
+abbrev pub Matrix : Type 0
+Matrix = Vector × Vector × Vector
+
+abbrev pub apply : Matrix → Vector → ℤ × ℤ × ℤ
+apply m p = (dot m.0 p, dot m.1 p, dot m.2 p)
+
+-- The fourth homogeneous component travels with the child transform.
+abbrev pub image : Vector → Vector → Vector → ℤ → Vector → Vector
+image a b c w p = (dot a p, dot b p, dot c p, w *ℤ p.3)
+
+abbrev pub row : Vector → Vector → Vector → Vector → ℤ → Vector
+row x a b c w =
+    (dot x (a.0, b.0, c.0, pos 0), dot x (a.1, b.1, c.1, pos 0),
+     dot x (a.2, b.2, c.2, pos 0), dot x (a.3, b.3, c.3, w))
+
+abbrev pub product : Vector → Vector → Vector → Vector → Vector → Vector → ℤ → Matrix
+product x y z a b c w = (row x a b c w, row y a b c w, row z a b c w)

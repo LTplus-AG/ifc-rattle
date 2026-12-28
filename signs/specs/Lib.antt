@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use List, ℕ, length, take, drop, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, [], ◌∷◌
+from Rattle.kinds.specs use Exact
+from Rattle.scanner.specs use At, Ended, Trivia, Key, NotClass, key_rest
+from Rattle.values.specs use Decimal
+from Rattle.magnitude.specs use PositiveDigit
+
+abbrev pub Name : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Name bs start tag end = Key bs start end × NotClass key_rest bs end × Exact (drop start (take end bs)) tag
+
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+-- The mantissa alone distinguishes zero from a signed nonzero.
+abbrev pub Sign : List ℕ → ℕ → ℕ → ℕ → Type 0
+Sign bs start end s =
+    ((s ≡ 1) × PositiveDigit bs start end × At bs start 45)
+    ⊎ ((s ≡ 2) × ¬ PositiveDigit bs start end)
+    ⊎ ((s ≡ 3) × PositiveDigit bs start end × ¬ At bs start 45)
+
+abbrev pub Bare : List ℕ → ℕ → ℕ → ℕ → Type 0
+Bare bs start end s = Decimal bs start end × Sign bs start end s
+
+abbrev pub Inner : List ℕ → ℕ → ℕ → ℕ → Type 0
+Inner bs start end s =
+    (at : ℕ) × Trivia bs start at × Ended bs at × Bare bs at end s
+
+abbrev pub Wrapped : List ℕ → ℕ → ℕ → List ℕ → ℕ → Type 0
+Wrapped bs start end tag s =
+    (h inner stop : ℕ) × Name bs start tag h × Mark bs h 40 inner
+    × Inner bs inner stop s × Mark bs stop 41 end
+
+abbrev pub ratio : List ℕ
+ratio = [ 73, 70, 67, 80, 79, 83, 73, 84, 73, 86, 69, 82, 65, 84, 73, 79, 77, 69, 65, 83, 85, 82, 69 ]
+
+abbrev pub Match : List ℕ → ℕ → ℕ → ℕ → Type 0
+Match bs start end code =
+    (start < end) × (end ≤ length bs) ×
+    (Bare bs start end code ⊎
+        (((s : ℕ) → ¬ Bare bs start end s) × (s : ℕ) × Wrapped bs start end ratio s × (code ≡ s + 3)))
+
+-- A nonzero result must carry a match. Every match fixes the result.
+abbrev pub Class : List ℕ → ℕ → ℕ → ℕ → Type 0
+Class bs start end code =
+    ((code ≡ 0) ⊎ Match bs start end code) ×
+    ((k : ℕ) → Match bs start end k → code ≡ k)
+
+pub class_unique : {bs : List ℕ} {i j x y : ℕ} → Class bs i j x → Class bs i j y → x ≡ y
+class_unique (inl z, f) (inl t, g) = grind
+class_unique (inl z, f) (inr t, g) = f _ t
+class_unique (inr t, f) (_, g) = grind (g _ t)

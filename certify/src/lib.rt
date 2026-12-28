@@ -1,0 +1,715 @@
+//! Unified machine-checked IFC certification engine.
+//!
+//! Composes the verified header profile, field/policy ledger, EXPRESS INVERSE,
+//! EXPRESS UNIQUE, IfcShapeRepresentation WR11, IfcSingleProjectInstance WR1,
+//! exact local placement and ISO 10303-21 string escape engines over a single raw IFC byte slice and
+//! schema table, plus dynamic raw `.exp` certification across all IFC revisions.
+#![targets("x86_64-linux")]
+#![total]
+
+use binding::Entry;
+use parser::Row;
+use placement::{IrrationalBasis, RationalFrame, Vec3};
+
+pub type PinnedSchema = (Vec<Entry>, Vec<u32>, Vec<inverses::Rule>, Vec<uniqueness::Rule>);
+pub type LedgerCounts = (usize, usize, usize, usize);
+pub type FlagCounts = (usize, usize);
+pub type PlaceCounts = (usize, usize, usize);
+pub type Summary = (LedgerCounts, FlagCounts, FlagCounts, FlagCounts, u8, PlaceCounts);
+
+// ---- Canonical ASCII wire emitters ----
+
+fn push_i128(out: &mut Vec<u8>, n: i128)
+    ensures { specs.SignedField out.old n out.new }
+{
+    out.push(b' ');
+    if n < 0 {
+        out.push(b'-');
+        let mag: u128 = if n == -170141183460469231731687303715884105728 {
+            170141183460469231731687303715884105728
+        } else {
+            (-n) as u128
+        };
+        precise::number(out, mag);
+    } else {
+        precise::number(out, n as u128);
+    }
+}
+
+fn push_u128(out: &mut Vec<u8>, n: u128)
+    ensures { specs.UnsignedField out.old n out.new }
+{
+    out.push(b' ');
+    precise::number(out, n);
+}
+
+fn push_vec3(out: &mut Vec<u8>, v: Vec3)
+    ensures { specs.Vec3Field out.old v out.new }
+{
+    push_i128(out, v.0);
+    push_i128(out, v.1);
+    push_i128(out, v.2);
+}
+
+fn emit_rational_line(out: &mut Vec<u8>, id: u32, frame: RationalFrame)
+    ensures { specs.RationalLine out.old id frame out.new }
+{
+    let (depth, denom, m) = frame;
+    out.push(b'P');
+    wire::field(out, id as usize);
+    wire::field(out, depth);
+    push_i128(out, denom);
+    push_i128(out, m.0.0);
+    push_i128(out, m.0.1);
+    push_i128(out, m.0.2);
+    push_i128(out, m.0.3);
+    push_i128(out, m.1.0);
+    push_i128(out, m.1.1);
+    push_i128(out, m.1.2);
+    push_i128(out, m.1.3);
+    push_i128(out, m.2.0);
+    push_i128(out, m.2.1);
+    push_i128(out, m.2.2);
+    push_i128(out, m.2.3);
+    out.push(b'\n');
+}
+
+fn emit_irrational_line(out: &mut Vec<u8>, id: u32, w: IrrationalBasis)
+    ensures { specs.IrrationalLine out.old id w out.new }
+{
+    let (step_lp_id, axis_row_id, depth, axis_tag, norm_sq, root, xv, yv, zv, orig, oscale) = w;
+    out.push(b'Q');
+    wire::field(out, id as usize);
+    wire::field(out, depth);
+    push_u128(out, norm_sq);
+    push_u128(out, root);
+    wire::field(out, axis_tag as usize);
+    wire::field(out, step_lp_id as usize);
+    wire::field(out, axis_row_id as usize);
+    push_vec3(out, xv);
+    push_vec3(out, yv);
+    push_vec3(out, zv);
+    push_vec3(out, orig);
+    push_i128(out, oscale);
+    out.push(b'\n');
+}
+
+fn emit_place_error_line(out: &mut Vec<u8>, id: u32, code: u8)
+    ensures { specs.PlaceErrorLine out.old id code out.new }
+{
+    out.push(b'E');
+    wire::field(out, id as usize);
+    wire::field(out, code as usize);
+    out.push(b'\n');
+}
+
+fn emit_row_finding(out: &mut Vec<u8>, id: usize, idx: usize, arity: usize, status: usize)
+    ensures { specs.RowFindingLine out.old id idx arity status out.new }
+{
+    out.push(b'A');
+    wire::field(out, id);
+    wire::field(out, idx);
+    wire::field(out, arity);
+    wire::field(out, status);
+    out.push(b'\n');
+}
+
+fn emit_cell_finding(
+    out: &mut Vec<u8>,
+    id: usize,
+    slot: usize,
+    start: usize,
+    end: usize,
+    policy: usize,
+    verdict: usize,
+)
+    ensures { specs.CellFindingLine out.old id slot start end policy verdict out.new }
+{
+    out.push(b'L');
+    wire::field(out, id);
+    wire::field(out, slot);
+    wire::field(out, start);
+    wire::field(out, end);
+    wire::field(out, policy);
+    wire::field(out, verdict);
+    out.push(b'\n');
+}
+
+fn emit_wr11_err() -> Vec<u8>
+    ensures { result ≡ specs.wr11_err_line }
+{
+    let mut out = Vec::new();
+    out.push(b'W');
+    out.push(b'E');
+    out.push(b'R');
+    out.push(b'R');
+    out.push(b'\n');
+    out
+}
+
+fn emit_project_finding(out: &mut Vec<u8>, status: u8)
+    ensures { specs.ProjectLine out.old status out.new }
+{
+    if status != 0 {
+        out.push(b'J');
+        wire::field(out, status as usize);
+        out.push(b'\n');
+    }
+}
+
+pub fn has_violations(s: Summary) -> bool
+    ensures { result ≡ specs.has_violations s }
+{
+    s.0.1 != 0 || s.0.2 != 0 || s.0.3 != 0
+        || s.1.1 != 0 || s.2.1 != 0 || s.3.1 != 0
+        || s.4 != 0 || s.5.2 != 0
+}
+
+fn verdict(s: Summary, bad_strings: bool) -> bool
+    ensures { result ≡ (specs.has_violations s || bad_strings) }
+{
+    has_violations(s) || bad_strings
+}
+
+fn write_header_summary(s: Summary) -> Vec<u8>
+    ensures { specs.HeaderSummary s result }
+{
+    let mut out = Vec::new();
+    out.push(b'C');
+    out.push(b'E');
+    out.push(b'R');
+    out.push(b'T');
+    out.push(b'I');
+    out.push(b'F');
+    out.push(b'Y');
+    out.push(b' ');
+    out.push(b'1');
+    out.push(b'\n');
+    out.push(b'S');
+    wire::field(&mut out, s.0.0);
+    wire::field(&mut out, s.0.1);
+    wire::field(&mut out, s.0.2);
+    wire::field(&mut out, s.0.3);
+    wire::field(&mut out, s.1.0);
+    wire::field(&mut out, s.1.1);
+    wire::field(&mut out, s.2.0);
+    wire::field(&mut out, s.2.1);
+    wire::field(&mut out, s.3.0);
+    wire::field(&mut out, s.3.1);
+    wire::field(&mut out, s.4 as usize);
+    wire::field(&mut out, s.5.0);
+    wire::field(&mut out, s.5.1);
+    wire::field(&mut out, s.5.2);
+    out.push(b'\n');
+    out
+}
+
+// ---- Verified line scanners for canonical engine reports ----
+
+fn find_nl(buf: &[u8], start: usize) -> usize
+    requires { start ≤ length buf.now }
+    ensures { specs.NextNl buf.now start result }
+{
+    let mut i = start;
+    'nl: while i < buf.len() {
+        if buf[i] == b'\n' {
+            return i;
+        }
+        i += 1;
+    }
+    buf.len()
+}
+
+fn scan_flag_lines(buf: &[u8], tag: u8, emit_compact: bool, mut out: Vec<u8>) -> (FlagCounts, Vec<u8>)
+    ensures { specs.FlagScan buf.now tag emit_compact out result.0 result.1 }
+{
+    let mut total: usize = 0;
+    let mut violations: usize = 0;
+    let mut pos: usize = 0;
+    'flag: while pos < buf.len() {
+        let end = find_nl(buf, pos);
+        if end > pos + 1 && buf[pos] == tag {
+            total += 1;
+            if buf[end - 1] == b'0' {
+                violations += 1;
+                if emit_compact {
+                    let line = buf.split_at(end).0.split_at(pos).1;
+                    out.extend_from_slice(line);
+                    out.push(b'\n');
+                }
+            }
+        }
+        pos = if end < buf.len() { end + 1 } else { buf.len() };
+    }
+    ((total, violations), out)
+}
+
+fn parse_space_uint(buf: &[u8], pos: usize, end: usize) -> Option<(usize, usize)>
+    requires { (pos ≤ end) × (end ≤ length buf.now) }
+    ensures sound { (v next : ℕ) → result ≡ Some (v, next) → specs.SpaceUint buf.now pos end v next }
+    ensures refused { result ≡ None → specs.NoSpaceUint buf.now pos end }
+    ensures complete { (v next : ℕ) → specs.SpaceUint buf.now pos end v next → result ≡ Some (v, next) }
+{
+    if pos >= end || buf[pos] != b' ' {
+        return None;
+    }
+    let mut i = pos + 1;
+    if i >= end || buf[i] < b'0' || buf[i] > b'9' {
+        return None;
+    }
+    let mut n: usize = 0;
+    'uint: while i < end {
+        let b = buf[i];
+        if b < b'0' || b > b'9' {
+            break;
+        }
+        let d = (b - b'0') as usize;
+        if n > (usize::MAX - d) / 10 {
+            return None;
+        }
+        n = n * 10 + d;
+        i += 1;
+    }
+    Some((n, i))
+}
+
+fn scan_ledger_cells(
+    buf: &[u8],
+    start: usize,
+    end: usize,
+    id: usize,
+    emit_compact: bool,
+    mut out: Vec<u8>,
+) -> (usize, Vec<u8>)
+    requires { (start ≤ end) × (end ≤ length buf.now) }
+    ensures { (result.0 ≤ end - start) × specs.CellScan buf.now start end id emit_compact out result.0 result.1 }
+{
+    let mut cur = start;
+    let mut slot: usize = 0;
+    let mut findings: usize = 0;
+    'cells: while cur < end {
+        let Some((c_start, p1)) = parse_space_uint(buf, cur, end) else { return (findings, out); };
+        let Some((c_end, p2)) = parse_space_uint(buf, p1, end) else { return (findings, out); };
+        let Some((policy, p3)) = parse_space_uint(buf, p2, end) else { return (findings, out); };
+        let Some((verdict, p4)) = parse_space_uint(buf, p3, end) else { return (findings, out); };
+        if verdict != 0 {
+            findings += 1;
+            if emit_compact {
+                emit_cell_finding(&mut out, id, slot, c_start, c_end, policy, verdict);
+            }
+        }
+        slot += 1;
+        cur = p4;
+    }
+    (findings, out)
+}
+
+fn scan_ledger_row(
+    buf: &[u8],
+    pos: usize,
+    end: usize,
+    emit_compact: bool,
+    mut out: Vec<u8>,
+) -> (LedgerCounts, Vec<u8>)
+    requires { (pos ≤ end) × (end ≤ length buf.now) }
+    ensures {
+        (result.0.0 ≤ 1) × (result.0.1 ≤ end - pos) × (result.0.2 ≤ 1) × (result.0.3 ≤ 1) ×
+        specs.LedgerRowScan buf.now pos end emit_compact out result.0 result.1
+    }
+{
+    if pos >= end || buf[pos] != b'R' {
+        return ((0, 0, 0, 0), out);
+    }
+    let Some((id, p1)) = parse_space_uint(buf, pos + 1, end) else { return ((0, 0, 0, 0), out); };
+    let Some((idx, p2)) = parse_space_uint(buf, p1, end) else { return ((0, 0, 0, 0), out); };
+    let Some((arity, p3)) = parse_space_uint(buf, p2, end) else { return ((0, 0, 0, 0), out); };
+    let Some((status, p4)) = parse_space_uint(buf, p3, end) else { return ((0, 0, 0, 0), out); };
+    let abs_inc: usize = if status == 2 || status == 3 { 1 } else { 0 };
+    let arity_inc: usize = if status == 1 || status == 3 { 1 } else { 0 };
+    if status != 0 && emit_compact {
+        emit_row_finding(&mut out, id, idx, arity, status);
+    }
+    let (cell_findings, out2) = scan_ledger_cells(buf, p4, end, id, emit_compact, out);
+    ((1, cell_findings, abs_inc, arity_inc), out2)
+}
+
+fn scan_ledger(buf: &[u8], emit_compact: bool, mut out: Vec<u8>) -> (LedgerCounts, Vec<u8>)
+    ensures { specs.LedgerScan buf.now emit_compact out result.0 result.1 }
+{
+    let mut rows: usize = 0;
+    let mut findings: usize = 0;
+    let mut abstract_rows: usize = 0;
+    let mut arity_errors: usize = 0;
+    let mut pos: usize = 0;
+    'rows: while pos < buf.len() {
+        let end = find_nl(buf, pos);
+        let ((r, f, a, e), next_out) = scan_ledger_row(buf, pos, end, emit_compact, out);
+        out = next_out;
+        rows += r;
+        findings += f;
+        abstract_rows += a;
+        arity_errors += e;
+        pos = if end < buf.len() { end + 1 } else { buf.len() };
+    }
+    ((rows, findings, abstract_rows, arity_errors), out)
+}
+
+// ---- Verified local placement evaluation over loaded rows ----
+
+fn is_local_placement(bytes: &[u8], row: Row) -> bool
+    ensures sound { result ≡ true → specs.LocalPlacementRow bytes.now row }
+    ensures refused { result ≡ false → ¬ specs.LocalPlacementRow bytes.now row }
+{
+    let (_, k, h, _, _) = row;
+    if k > h || h > bytes.len() {
+        return false;
+    }
+    kinds::same(bytes.split_at(h).0.split_at(k).1, b"IFCLOCALPLACEMENT")
+}
+
+fn scan_placements(
+    bytes: &[u8],
+    rows: &[Row],
+    sorted: bool,
+    emit_rational: bool,
+    mut out: Vec<u8>,
+) -> (PlaceCounts, Vec<u8>)
+    requires { (sorted ≡ true → specs.SortedRows rows.now (length rows.now)) × specs.UniqueRows rows.now }
+    ensures { specs.PlacementsEval bytes.now rows.now emit_rational out (length rows.now) result.0 result.1 }
+{
+    let mut rational: usize = 0;
+    let mut irrational: usize = 0;
+    let mut error: usize = 0;
+    let mut i: usize = 0;
+    'places: while i < rows.len() {
+        let row = rows[i];
+        if is_local_placement(bytes, row) {
+            match placement::evaluate_loaded(bytes, rows, sorted, row.0) {
+                Ok(Ok(frame)) => {
+                    rational += 1;
+                    if emit_rational {
+                        emit_rational_line(&mut out, row.0, frame);
+                    }
+                }
+                Ok(Err(witness)) => {
+                    irrational += 1;
+                    emit_irrational_line(&mut out, row.0, witness);
+                }
+                Err(code) => {
+                    error += 1;
+                    emit_place_error_line(&mut out, row.0, code);
+                }
+            }
+        }
+        i += 1;
+    }
+    ((rational, irrational, error), out)
+}
+
+// ---- ISO 10303-21 string escapes ----
+
+/// Where a byte stands in the escape directives of a string (states: `specs.next_state`).
+fn next_state(state: u8, b: u8) -> u8
+    ensures { result ≡ specs.next_state state b }
+{
+    if state == 0 {
+        return if b == 92 { 1 } else { 0 };
+    }
+    if state == 1 {
+        if b == b'X' {
+            return 2;
+        }
+        if b == b'S' || b == b'P' {
+            return 3;
+        }
+        return if b == b'N' || b == b'F' { 4 } else { 0 };
+    }
+    if state == 2 {
+        if b == 92 {
+            return 5;
+        }
+        if b == b'2' || b == b'4' {
+            return 7;
+        }
+        return if b == b'0' { 4 } else { 0 };
+    }
+    if state == 3 {
+        return 4;
+    }
+    if state == 5 {
+        return 6;
+    }
+    if state == 7 {
+        return 8;
+    }
+    if state == 8 {
+        return if b == 92 { 1 } else { 8 };
+    }
+    0
+}
+
+fn lower_hex(state: u8, b: u8) -> bool
+    ensures { result ≡ specs.lower_hex state b }
+{
+    (state == 5 || state == 6 || state == 8) && b >= b'a' && b <= b'f'
+}
+
+/// ISO 10303-21 has only upper-case hexadecimal digits. `stepstr::decode` also reads
+/// lower-case ones, so this looks for them in the operands of `\X\`, `\X2\` and `\X4\`.
+fn upper_hex(raw: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.UpperHex raw.now }
+    ensures refused { result ≡ false → ¬ specs.UpperHex raw.now }
+{
+    let mut state: u8 = 0;
+    let mut i: usize = 0;
+    'hex: while i < raw.len() {
+        let b = raw[i];
+        if lower_hex(state, b) {
+            return false;
+        }
+        state = next_state(state, b);
+        i += 1;
+    }
+    true
+}
+
+/// Whether a quoted string `'...'` follows ISO 10303-21 exactly.
+fn strict_string(raw: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.StrictString raw.now }
+    ensures refused { result ≡ false → ¬ specs.StrictString raw.now }
+{
+    match stepstr::decode(raw) {
+        Some(_) => upper_hex(raw),
+        None => false,
+    }
+}
+
+fn emit_string_finding(out: &mut Vec<u8>, id: u32, start: usize, end: usize)
+    ensures { specs.StringLine out.old id start end out.new }
+{
+    out.push(b'X');
+    wire::field(out, id as usize);
+    wire::field(out, start);
+    wire::field(out, end);
+    out.push(b'\n');
+}
+
+/// The token at `at`: a whole string literal, or one byte of anything else.
+fn token(text: &[u8], at: usize) -> (usize, bool)
+    requires { at < length text.now }
+    ensures { (at < result.0) × (result.0 ≤ length text.now) × specs.Token text.now at result.0 result.1 }
+{
+    if text[at] == 39 {
+        if let Some(end) = scanner::literal(text, at + 1) {
+            return (end, true);
+        }
+    }
+    (at + 1, false)
+}
+
+/// Check every string literal of one record, also those in lists and typed values.
+/// `text` begins at byte `base` of the file.
+fn scan_strings(text: &[u8], base: usize, id: u32, emit: bool, mut out: Vec<u8>) -> (bool, Vec<u8>)
+    requires { base + length text.now ≤ 18446744073709551615 }
+    ensures { specs.StringScan text.now base id emit out result.0 result.1 }
+{
+    let mut bad = false;
+    let mut pos: usize = 0;
+    'tokens: while pos < text.len() {
+        let at = scanner::trivia(text, pos);
+        if at == text.len() {
+            return (bad, out);
+        }
+        let (end, quoted) = token(text, at);
+        if quoted && !strict_string(text.split_at(end).0.split_at(at).1) {
+            bad = true;
+            if emit {
+                emit_string_finding(&mut out, id, base + at, base + end);
+            }
+        }
+        pos = end;
+    }
+    (bad, out)
+}
+
+fn scan_row_strings(bytes: &[u8], row: Row, emit: bool, out: Vec<u8>) -> (bool, Vec<u8>)
+    ensures { specs.RowStrings bytes.now row emit out result.0 result.1 }
+{
+    let (id, _, _, start, end) = row;
+    if start > end || end > bytes.len() {
+        return (false, out);
+    }
+    scan_strings(bytes.split_at(end).0.split_at(start).1, start, id, emit, out)
+}
+
+fn scan_all_strings(bytes: &[u8], rows: &[Row], emit: bool, mut out: Vec<u8>) -> (bool, Vec<u8>)
+    ensures { specs.StringsEval bytes.now rows.now emit out (length rows.now) result.0 result.1 }
+{
+    let mut bad = false;
+    let mut i: usize = 0;
+    'records: while i < rows.len() {
+        let (b, next_out) = scan_row_strings(bytes, rows[i], emit, out);
+        out = next_out;
+        bad = bad || b;
+        i += 1;
+    }
+    (bad, out)
+}
+
+// ---- Unified top-level certification entrypoints ----
+
+/// Run all verified IFC certification engines in pinned mode (`4` = IFC4, `3` = IFC4X3)
+/// over the exact same raw IFC byte slice and schema table.
+/// Returns `Some((report_bytes, has_violations))`, or `None` on refusal.
+pub fn certify_pinned(
+    bytes: &[u8],
+    mode: u8,
+    full: bool,
+    four: PinnedSchema,
+    three: PinnedSchema,
+) -> Option<(Vec<u8>, bool)>
+    ensures sound {
+        (text : List ℕ) (viol : Bool) → result ≡ Some (text, viol) →
+        specs.CertifiedPinned bytes.now mode full four three text viol
+    }
+    ensures refused_mode {
+        ¬ (mode ≡ 52) → ¬ (mode ≡ 51) → result ≡ None
+    }
+    ensures refused_header_4 {
+        mode ≡ 52 → ¬ specs.Matches bytes.now false → result ≡ None
+    }
+    ensures refused_header_3 {
+        mode ≡ 51 → ¬ specs.Matches bytes.now true → result ≡ None
+    }
+    ensures refused_graph {
+        ¬ specs.Checked bytes.now → result ≡ None
+    }
+    ensures complete {
+        (text : List ℕ) (viol : Bool) →
+        specs.CertifiedPinned bytes.now mode full four three text viol →
+        (out : List ℕ) × (v : Bool) × (result ≡ Some (out, v))
+    }
+    ensures refused {
+        result ≡ None →
+        (text : List ℕ) (viol : Bool) →
+        ¬ specs.CertifiedPinned bytes.now mode full four three text viol
+    }
+{
+    if mode != b'4' && mode != b'3' {
+        return None;
+    }
+    let x3 = mode == b'3';
+    if !profile::matches(bytes, x3) {
+        return None;
+    }
+    let (t4, p4, i4, u4) = four;
+    let (t3, p3, i3, u3) = three;
+    let ledger_buf = ledger::select(bytes, mode, &t4, &t3)?;
+    let wr11_opt = wr11::select(bytes, mode, &t4, &t3);
+    let inv4 = (t4, p4, i4);
+    let inv3 = (t3, p3, i3);
+    let inv_buf = inverses::select(bytes, mode, &inv4, &inv3)?;
+    let (t4, p4, _) = inv4;
+    let (t3, p3, _) = inv3;
+    let uniq4 = (t4, p4, u4);
+    let uniq3 = (t3, p3, u3);
+    let uniq_buf = uniqueness::select(bytes, mode, &uniq4, &uniq3)?;
+    let proj = project::certify(bytes);
+    if proj == 1 {
+        let _ = parser::parse(bytes);
+        return None;
+    }
+    if proj == 3 {
+        return None;
+    }
+    let rows = placement::load(bytes)?;
+    let sorted = placement::is_sorted_rows(&rows);
+    let compact = !full;
+    let (ledger_counts, body1) = scan_ledger(&ledger_buf, compact, Vec::new());
+    let (inv_counts, body2) = scan_flag_lines(&inv_buf, b'I', compact, body1);
+    let (uniq_counts, body3) = scan_flag_lines(&uniq_buf, b'U', compact, body2);
+    let (wr11_counts, mut body4, wr11_raw) = match wr11_opt {
+        Some(wr11_buf) => {
+            let (wc, b4) = scan_flag_lines(&wr11_buf, b'W', compact, body3);
+            (wc, b4, wr11_buf)
+        }
+        None => {
+            let mut b4 = body3;
+            let raw = emit_wr11_err();
+            b4.extend_from_slice(&raw);
+            ((0, 1), b4, raw)
+        }
+    };
+    if compact {
+        emit_project_finding(&mut body4, proj);
+    }
+    let (place_counts, place_buf) = scan_placements(bytes, &rows, sorted, full, Vec::new());
+    let summary: Summary = (ledger_counts, inv_counts, uniq_counts, wr11_counts, proj, place_counts);
+    let (bad_strings, string_buf) = scan_all_strings(bytes, &rows, compact, Vec::new());
+    let violated = verdict(summary, bad_strings);
+    let mut out = write_header_summary(summary);
+    if full {
+        out.extend_from_slice(&ledger_buf);
+        out.extend_from_slice(&inv_buf);
+        out.extend_from_slice(&uniq_buf);
+        out.extend_from_slice(&wr11_raw);
+        emit_project_finding(&mut out, proj);
+        out.extend_from_slice(&place_buf);
+    } else {
+        out.extend_from_slice(&body4);
+        out.extend_from_slice(&place_buf);
+        out.extend_from_slice(&string_buf);
+    }
+    Some((out, violated))
+}
+
+/// Run dynamic EXPRESS schema certification (`E` mode):
+/// compiles raw `.exp` bytes, verifies `SCHEMA` matches `FILE_SCHEMA`,
+/// runs `expschema::compile_and_render`, `project::certify`, and exact `placement`
+/// over the exact same `ifc_bytes`.
+pub fn certify_dynamic(exp_bytes: &[u8], ifc_bytes: &[u8]) -> Option<(Vec<u8>, bool)>
+    ensures sound {
+        (text : List ℕ) (viol : Bool) → result ≡ Some (text, viol) →
+        specs.CertifiedDynamic exp_bytes.now ifc_bytes.now text viol
+    }
+    ensures refused_schema {
+        ((out : List ℕ) → ¬ specs.ExpRendered exp_bytes.now ifc_bytes.now out) →
+        result ≡ None
+    }
+    ensures refused_graph {
+        ¬ specs.Checked ifc_bytes.now → result ≡ None
+    }
+    ensures complete {
+        (text : List ℕ) (viol : Bool) →
+        specs.CertifiedDynamic exp_bytes.now ifc_bytes.now text viol →
+        (out : List ℕ) × (v : Bool) × (result ≡ Some (out, v))
+    }
+    ensures refused {
+        result ≡ None →
+        (text : List ℕ) (viol : Bool) →
+        ¬ specs.CertifiedDynamic exp_bytes.now ifc_bytes.now text viol
+    }
+{
+    let ledger_buf = expschema::compile_and_render(exp_bytes, ifc_bytes)?;
+    let proj = project::certify(ifc_bytes);
+    if proj == 1 {
+        let _ = parser::parse(ifc_bytes);
+        return None;
+    }
+    if proj == 3 {
+        return None;
+    }
+    let rows = placement::load(ifc_bytes)?;
+    let sorted = placement::is_sorted_rows(&rows);
+    let (ledger_counts, mut body) = scan_ledger(&ledger_buf, true, Vec::new());
+    emit_project_finding(&mut body, proj);
+    let (place_counts, place_buf) = scan_placements(ifc_bytes, &rows, sorted, false, Vec::new());
+    let summary: Summary = (ledger_counts, (0, 0), (0, 0), (0, 0), proj, place_counts);
+    let (bad_strings, string_buf) = scan_all_strings(ifc_bytes, &rows, true, Vec::new());
+    let violated = verdict(summary, bad_strings);
+    let mut out = write_header_summary(summary);
+    out.extend_from_slice(&body);
+    out.extend_from_slice(&place_buf);
+    out.extend_from_slice(&string_buf);
+    Some((out, violated))
+}

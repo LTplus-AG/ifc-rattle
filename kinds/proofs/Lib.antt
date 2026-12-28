@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kinds.crate.needs as needs
+from RattleGenerated.Prelude use ◌<◌, ◌⊎◌, ◌≡◌, inl, inr
+from Rattle.kinds.specs use kind_unique
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub same-loop-i-preserved {𝓁} : needs.same-loop-i-preserved-goal {𝓁}
+same-loop-i-preserved p =
+    (grind, λ k lt.
+        let cases : (k < p.loop-i.i) ⊎ (k ≡ p.loop-i.i) = omega in
+        elim cases [
+          | inl earlier ↦ p.loop-i.invariant.1 k earlier
+          | inr here ↦ (p.element-bytes.value, grind, grind)
+        ])
+
+pub classify-returns-clause-complete {𝓁} : needs.classify-returns-clause-complete-goal {𝓁}
+classify-returns-clause-complete p kind candidate = kind_unique p.decide.ensures.value candidate

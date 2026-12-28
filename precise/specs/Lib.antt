@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ℕ, ◌≡◌, ◌+◌, ◌≤◌
+pub from Rattle.metric.specs use XYZ, delta, distance_component
+pub from Rattle.wire.specs use Number
+
+-- Coordinates are biased integers. The common translation cancels.
+abbrev pub Squared : XYZ → XYZ → ℕ → Type 0
+Squared a b v =
+    (v ≡ distance_component a.0 b.0 + distance_component a.1 b.1 + distance_component a.2 b.2)
+    × (v ≤ 340282366920938463463374607431768211455)

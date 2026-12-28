@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, length, ◌≤◌, ◌<◌, ◌≡◌, ◌+◌, ◌-◌
+from Rattle.envelope.specs use Matched, Blanks, Fields, DataRecords, Sections
+from Rattle.envelope.crate.given use word-given, trim-given, header-given, data_body-given, locate_multi_scan-given
+
+abbrev pub word {𝓁} : word-given {𝓁, _}
+word = record {
+  loop-k = λ now. (now.k ≤ length now.tag.now) × (now.start + now.k ≤ length now.bytes.now)
+      × Matched now.bytes.now now.start now.tag.now now.k;
+  loop-k-measure = λ now. length now.tag - now.k;
+}
+
+abbrev pub trim {𝓁} : trim-given {𝓁, _}
+trim = record {
+  loop-i = λ now. (now.i ≤ now.stop) × Blanks now.bytes.now now.stop now.i;
+  loop-i-measure = λ now. now.i;
+}
+
+abbrev pub header {𝓁} : header-given {𝓁, _}
+header = record {
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ length now.bytes.now)
+      × Fields now.bytes.now now.start now.i;
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub data_body {𝓁} : data_body-given {𝓁, _}
+data_body = record {
+  body = λ now. (now.start ≤ now.i) × (now.i ≤ length now.bytes.now)
+      × DataRecords now.bytes.now now.start now.i;
+  body-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub locate_multi_scan {𝓁} : locate_multi_scan-given {𝓁, _}
+locate_multi_scan = record {
+  sections = λ now. (now.pos ≤ length now.bytes.now) × (0 < now.count) × (now.count ≤ now.pos)
+      × ((xs : List (ℕ × ℕ)) × Sections now.bytes.now now.fields now.pos xs × (length xs ≡ now.count))
+      × ((ys : List (ℕ × ℕ)) × Sections now.bytes.now now.first_end now.pos ys);
+  sections-measure = λ now. length now.bytes - now.pos;
+}

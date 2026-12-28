@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.logic.crate.given as given
+
+abbrev pub prefix-size {𝓁} : given.prefix-size-type {𝓁}
+prefix-size bytes i depth = depth

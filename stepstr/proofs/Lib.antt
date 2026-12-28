@@ -1,0 +1,409 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.stepstr.crate.needs as needs
+from RattleGenerated.Prelude use
+    List, ℕ, Bool, Option, Some, None, true, false,
+    length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌,
+    ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl, eqb
+from native.List use get_elem?, get_elem?-eq-none
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_elements
+from Rattle.stepstr.specs use
+    At, ValidPage, Plain, is_scalar, hex2_at, hex4_at, hex8_at, iso8859, is_x0, eq_at,
+    Hex2Tail, Hex2, Hex4Tail, Hex4, Step, Decode, Decoded,
+    step_unique, decoded_unique
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- Helper lemmas for inverting is_x0, Hex2Tail, Hex4Tail, Step, and Decode.
+
+eq_at_opt : (o : Option ℕ) (v : ℕ) → elim o [ | None ↦ false | Some b ↦ eqb b v ] ≡ true → o ≡ Some v
+eq_at_opt None _ h = absurd grind
+eq_at_opt (Some b) v h = grind
+
+eq_at_true : {bs : List ℕ} {i v : ℕ} → eq_at bs i v ≡ true → At bs i v
+eq_at_true {bs} {i} {v} h = eq_at_opt (get_elem? bs i) v h
+
+is_x0_true : {bs : List ℕ} {j end : ℕ} → is_x0 bs j end ≡ true
+    → (j + 4 ≤ end) × At bs j 92 × At bs (j + 1) 88 × At bs (j + 2) 48 × At bs (j + 3) 92
+is_x0_true {bs} {j} {end} h =
+    (grind h,
+     eq_at_true {bs = bs} {i = j} {v = 92} (grind h),
+     eq_at_true {bs = bs} {i = j + 1} {v = 88} (grind h),
+     eq_at_true {bs = bs} {i = j + 2} {v = 48} (grind h),
+     eq_at_true {bs = bs} {i = j + 3} {v = 92} (grind h))
+
+hex2_tail_not_close : {bs : List ℕ} {end j next : ℕ} {rest : List ℕ}
+    → is_x0 bs j end ≡ false → Hex2Tail bs end j next rest
+    → (cp : ℕ) × (tail : List ℕ) × (j + 4 ≤ end)
+      × (hex4_at bs j ≡ Some cp) × (is_scalar cp ≡ true)
+      × Hex2Tail bs end (j + 4) next tail × (rest ≡ cp ∷ tail)
+hex2_tail_not_close not_x0 (Hex2Tail.close _ le a0 a1 a2 a3) =
+    absurd (grind (not_x0, le, a0, a1, a2, a3))
+hex2_tail_not_close _ (Hex2Tail.step _ _ cp tail le h sc t) = (cp, tail, le, h, sc, t, refl)
+
+hex2_tail_end : {bs : List ℕ} {end j next : ℕ} {rest : List ℕ}
+    → end ≤ j → Hex2Tail bs end j next rest → ⊥
+hex2_tail_end ge (Hex2Tail.close _ le _ _ _ _) = omega (ge, le)
+hex2_tail_end ge (Hex2Tail.step _ _ _ _ le _ _ _) = omega (ge, le)
+
+hex4_tail_not_close : {bs : List ℕ} {end j next : ℕ} {rest : List ℕ}
+    → is_x0 bs j end ≡ false → Hex4Tail bs end j next rest
+    → (cp : ℕ) × (tail : List ℕ) × (j + 8 ≤ end)
+      × (hex8_at bs j ≡ Some cp) × (is_scalar cp ≡ true)
+      × Hex4Tail bs end (j + 8) next tail × (rest ≡ cp ∷ tail)
+hex4_tail_not_close not_x0 (Hex4Tail.close _ le a0 a1 a2 a3) =
+    absurd (grind (not_x0, le, a0, a1, a2, a3))
+hex4_tail_not_close _ (Hex4Tail.step _ _ cp tail le h sc t) = (cp, tail, le, h, sc, t, refl)
+
+hex4_tail_end : {bs : List ℕ} {end j next : ℕ} {rest : List ℕ}
+    → end ≤ j → Hex4Tail bs end j next rest → ⊥
+hex4_tail_end ge (Hex4Tail.close _ le _ _ _ _) = omega (ge, le)
+hex4_tail_end ge (Hex4Tail.step _ _ _ _ le _ _ _) = omega (ge, le)
+
+step_ext_s_inv : {bs : List ℕ} {end pos page next next_page c : ℕ} {chunk : List ℕ}
+    → At bs pos 92 → At bs (pos + 1) 83 → At bs (pos + 3) c
+    → Step bs end pos page next next_page chunk
+    → (cp : ℕ) × (iso8859 page c ≡ Some cp)
+step_ext_s_inv a0 _ _ (Step.plain _ _ _ _ a pl) = absurd (grind (a0, a, pl))
+step_ext_s_inv a0 _ _ (Step.quote _ _ _ a _) = absurd (grind (a0, a))
+step_ext_s_inv _ a1 _ (Step.bslash _ _ _ _ a) = absurd (grind (a1, a))
+step_ext_s_inv _ a1 _ (Step.newline _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_s_inv _ a1 _ (Step.formfeed _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_s_inv _ a1 _ (Step.set_page _ _ _ _ _ a _ _ _ _) = absurd (grind (a1, a))
+step_ext_s_inv _ _ a3 (Step.ext_s _ _ c' cp _ _ _ _ a3' _ _ m) = (cp, grind (a3, a3', m))
+step_ext_s_inv _ a1 _ (Step.ext_x _ _ _ _ _ a _ _) = absurd (grind (a1, a))
+step_ext_s_inv _ a1 _ (Step.ext_x2 _ _ _ _ _ _ a _ _ _) = absurd (grind (a1, a))
+step_ext_s_inv _ a1 _ (Step.ext_x4 _ _ _ _ _ _ a _ _ _) = absurd (grind (a1, a))
+
+step_ext_x2_inv : {bs : List ℕ} {end pos page next next_page : ℕ} {chunk : List ℕ}
+    → At bs pos 92 → At bs (pos + 1) 88 → At bs (pos + 2) 50
+    → Step bs end pos page next next_page chunk
+    → Hex2 bs end (pos + 4) next chunk
+step_ext_x2_inv a0 _ _ (Step.plain _ _ _ _ a pl) = absurd (grind (a0, a, pl))
+step_ext_x2_inv a0 _ _ (Step.quote _ _ _ a _) = absurd (grind (a0, a))
+step_ext_x2_inv _ a1 _ (Step.bslash _ _ _ _ a) = absurd (grind (a1, a))
+step_ext_x2_inv _ a1 _ (Step.newline _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_x2_inv _ a1 _ (Step.formfeed _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_x2_inv _ a1 _ (Step.set_page _ _ _ _ _ a _ _ _ _) = absurd (grind (a1, a))
+step_ext_x2_inv _ a1 _ (Step.ext_s _ _ _ _ _ _ a _ _ _ _ _) = absurd (grind (a1, a))
+step_ext_x2_inv _ _ a2 (Step.ext_x _ _ _ _ _ _ a _) = absurd (grind (a2, a))
+step_ext_x2_inv _ _ _ (Step.ext_x2 _ _ _ _ _ _ _ _ _ h) = h
+step_ext_x2_inv _ _ a2 (Step.ext_x4 _ _ _ _ _ _ _ a _ _) = absurd (grind (a2, a))
+
+step_ext_x4_inv : {bs : List ℕ} {end pos page next next_page : ℕ} {chunk : List ℕ}
+    → At bs pos 92 → At bs (pos + 1) 88 → At bs (pos + 2) 52
+    → Step bs end pos page next next_page chunk
+    → Hex4 bs end (pos + 4) next chunk
+step_ext_x4_inv a0 _ _ (Step.plain _ _ _ _ a pl) = absurd (grind (a0, a, pl))
+step_ext_x4_inv a0 _ _ (Step.quote _ _ _ a _) = absurd (grind (a0, a))
+step_ext_x4_inv _ a1 _ (Step.bslash _ _ _ _ a) = absurd (grind (a1, a))
+step_ext_x4_inv _ a1 _ (Step.newline _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_x4_inv _ a1 _ (Step.formfeed _ _ _ _ a _) = absurd (grind (a1, a))
+step_ext_x4_inv _ a1 _ (Step.set_page _ _ _ _ _ a _ _ _ _) = absurd (grind (a1, a))
+step_ext_x4_inv _ a1 _ (Step.ext_s _ _ _ _ _ _ a _ _ _ _ _) = absurd (grind (a1, a))
+step_ext_x4_inv _ _ a2 (Step.ext_x _ _ _ _ _ _ a _) = absurd (grind (a2, a))
+step_ext_x4_inv _ _ a2 (Step.ext_x2 _ _ _ _ _ _ _ a _ _) = absurd (grind (a2, a))
+step_ext_x4_inv _ _ _ (Step.ext_x4 _ _ _ _ _ _ _ _ _ h) = h
+
+-- decode_x2 proofs
+
+pub decode_x2-loop-j-init {𝓁} : needs.decode_x2-loop-j-init-goal {𝓁}
+decode_x2-loop-j-init p =
+    let f = p.in_ok-first.field-0 in
+    (omega, omega,
+     λ next rest tail.
+       (f ∷ rest, grind only (p.push.ensures.value, append_assoc),
+        (f, rest, omega, grind, grind, grind tail, refl)),
+     λ next chunk h.
+       (h.1, grind only (h.3, h.6, p.hex4_at-first.ensures.value, p.in_ok-first.is, p.push.ensures.value, append_assoc),
+        grind h.5))
+
+pub decode_x2-returns-then-is_x0-clause-sound {𝓁} : needs.decode_x2-returns-then-is_x0-clause-sound-goal {𝓁}
+decode_x2-returns-then-is_x0-clause-sound p next res eq =
+    let w = p.loop-j in
+    let x0 = is_x0_true {bs = p.args.bytes.now} {j = w.j} {end = p.args.end} grind in
+    let cls : Hex2Tail p.args.bytes.now p.args.end w.j (w.j + 4) [] =
+        Hex2Tail.close w.j x0.0 x0.1 x0.2 x0.3 x0.4 in
+    let r = w.invariant.2 (w.j + 4) [] cls in
+    (grind eq, grind eq, (r.0, grind only (r.1, eq, append-nil), grind (r.2, eq)))
+
+pub decode_x2-returns-then-end-lt4-2-clause-refused {𝓁} : needs.decode_x2-returns-then-end-lt4-2-clause-refused-goal {𝓁}
+decode_x2-returns-then-end-lt4-2-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex2_tail_not_close grind t in
+    omega s.2
+
+pub decode_x2-returns-in_err-cp-clause-refused {𝓁} : needs.decode_x2-returns-in_err-cp-clause-refused-goal {𝓁}
+decode_x2-returns-in_err-cp-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex2_tail_not_close grind t in
+    grind s.3
+
+pub decode_x2-returns-then-not-is_scalar-2-clause-refused {𝓁} : needs.decode_x2-returns-then-not-is_scalar-2-clause-refused-goal {𝓁}
+decode_x2-returns-then-not-is_scalar-2-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex2_tail_not_close grind t in
+    grind (s.3, s.4)
+
+pub decode_x2-loop-j-preserved {𝓁} : needs.decode_x2-loop-j-preserved-goal {𝓁}
+decode_x2-loop-j-preserved p =
+    let w = p.loop-j in
+    let cp = p.in_ok-cp.field-0 in
+    (omega, omega,
+     λ next rest tail.
+       let ext : Hex2Tail p.args.bytes.now p.args.end w.j next (cp ∷ rest) =
+           Hex2Tail.step w.j next cp rest omega grind grind (grind tail) in
+       let r = w.invariant.2 next (cp ∷ rest) ext in
+       (r.0, grind only (r.1, p.push-2.ensures.value, append_assoc), r.2),
+     λ next chunk h.
+       let prev = w.invariant.3 next chunk h in
+       let s = hex2_tail_not_close grind prev.2 in
+       (s.1, grind only (prev.1, s.3, s.6, p.hex4_at-cp.ensures.value, p.in_ok-cp.is, p.push-2.ensures.value, append_assoc),
+        grind s.5))
+
+pub decode_x2-returns-clause-refused {𝓁} : needs.decode_x2-returns-clause-refused-goal {𝓁}
+decode_x2-returns-clause-refused p _ next chunk h =
+    hex2_tail_end omega (p.loop-j.invariant.3 next chunk h).2
+
+-- decode_x4 proofs
+
+pub decode_x4-loop-j-init {𝓁} : needs.decode_x4-loop-j-init-goal {𝓁}
+decode_x4-loop-j-init p =
+    let f = p.in_ok-first.field-0 in
+    (omega, omega,
+     λ next rest tail.
+       (f ∷ rest, grind only (p.push.ensures.value, append_assoc),
+        (f, rest, omega, grind, grind, grind tail, refl)),
+     λ next chunk h.
+       (h.1, grind only (h.3, h.6, p.hex8_at-first.ensures.value, p.in_ok-first.is, p.push.ensures.value, append_assoc),
+        grind h.5))
+
+pub decode_x4-returns-then-is_x0-clause-sound {𝓁} : needs.decode_x4-returns-then-is_x0-clause-sound-goal {𝓁}
+decode_x4-returns-then-is_x0-clause-sound p next res eq =
+    let w = p.loop-j in
+    let x0 = is_x0_true {bs = p.args.bytes.now} {j = w.j} {end = p.args.end} grind in
+    let cls : Hex4Tail p.args.bytes.now p.args.end w.j (w.j + 4) [] =
+        Hex4Tail.close w.j x0.0 x0.1 x0.2 x0.3 x0.4 in
+    let r = w.invariant.2 (w.j + 4) [] cls in
+    (grind eq, grind eq, (r.0, grind only (r.1, eq, append-nil), grind (r.2, eq)))
+
+pub decode_x4-returns-then-end-lt8-2-clause-refused {𝓁} : needs.decode_x4-returns-then-end-lt8-2-clause-refused-goal {𝓁}
+decode_x4-returns-then-end-lt8-2-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex4_tail_not_close grind t in
+    omega s.2
+
+pub decode_x4-returns-in_err-cp-clause-refused {𝓁} : needs.decode_x4-returns-in_err-cp-clause-refused-goal {𝓁}
+decode_x4-returns-in_err-cp-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex4_tail_not_close grind t in
+    grind s.3
+
+pub decode_x4-returns-then-not-is_scalar-2-clause-refused {𝓁} : needs.decode_x4-returns-then-not-is_scalar-2-clause-refused-goal {𝓁}
+decode_x4-returns-then-not-is_scalar-2-clause-refused p _ next chunk h =
+    let t = (p.loop-j.invariant.3 next chunk h).2 in
+    let s = hex4_tail_not_close grind t in
+    grind (s.3, s.4)
+
+pub decode_x4-loop-j-preserved {𝓁} : needs.decode_x4-loop-j-preserved-goal {𝓁}
+decode_x4-loop-j-preserved p =
+    let w = p.loop-j in
+    let cp = p.in_ok-cp.field-0 in
+    (omega, omega,
+     λ next rest tail.
+       let ext : Hex4Tail p.args.bytes.now p.args.end w.j next (cp ∷ rest) =
+           Hex4Tail.step w.j next cp rest omega grind grind (grind tail) in
+       let r = w.invariant.2 next (cp ∷ rest) ext in
+       (r.0, grind only (r.1, p.push-2.ensures.value, append_assoc), r.2),
+     λ next chunk h.
+       let prev = w.invariant.3 next chunk h in
+       let s = hex4_tail_not_close grind prev.2 in
+       (s.1, grind only (prev.1, s.3, s.6, p.hex8_at-cp.ensures.value, p.in_ok-cp.is, p.push-2.ensures.value, append_assoc),
+        grind s.5))
+
+pub decode_x4-returns-clause-refused {𝓁} : needs.decode_x4-returns-clause-refused-goal {𝓁}
+decode_x4-returns-clause-refused p _ next chunk h =
+    hex4_tail_end omega (p.loop-j.invariant.3 next chunk h).2
+
+-- step_backslash proofs
+
+pub step_backslash-returns-then-d-eq92-clause-sound {𝓁} : needs.step_backslash-returns-then-d-eq92-clause-sound-goal {𝓁}
+step_backslash-returns-then-d-eq92-clause-sound p next next_page res eq =
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 2) p.args.page [ 92 ] =
+        Step.bslash p.args.pos p.args.page omega p.requires.4 grind in
+    (grind eq, grind eq, grind eq, grind eq, ([ 92 ], grind eq, grind (st, eq)))
+
+pub step_backslash-returns-then-d-eq78-clause-sound {𝓁} : needs.step_backslash-returns-then-d-eq78-clause-sound-goal {𝓁}
+step_backslash-returns-then-d-eq78-clause-sound p next next_page res eq =
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 3) p.args.page [] =
+        Step.newline p.args.pos p.args.page omega p.requires.4 grind grind in
+    (grind eq, grind eq, grind eq, grind eq, ([], grind (eq, append-nil), grind (st, eq)))
+
+pub step_backslash-returns-then-d-eq70-clause-sound {𝓁} : needs.step_backslash-returns-then-d-eq70-clause-sound-goal {𝓁}
+step_backslash-returns-then-d-eq70-clause-sound p next next_page res eq =
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 3) p.args.page [] =
+        Step.formfeed p.args.pos p.args.page omega p.requires.4 grind grind in
+    (grind eq, grind eq, grind eq, grind eq, ([], grind (eq, append-nil), grind (st, eq)))
+
+pub step_backslash-returns-then-d-eq80-clause-sound {𝓁} : needs.step_backslash-returns-then-d-eq80-clause-sound-goal {𝓁}
+step_backslash-returns-then-d-eq80-clause-sound p next next_page res eq =
+    let c = p.element-bytes-3.value in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 4) (c - 64) [] =
+        Step.set_page p.args.pos p.args.page c omega p.requires.4 grind grind grind omega omega in
+    (grind eq, grind eq, grind eq, grind eq, ([], grind (eq, append-nil), grind (st, eq)))
+
+pub step_backslash-returns-in_err-cp-clause-refused {𝓁} : needs.step_backslash-returns-in_err-cp-clause-refused-goal {𝓁}
+step_backslash-returns-in_err-cp-clause-refused p _ next next_page chunk st =
+    let m = step_ext_s_inv p.requires.4 grind p.element-bytes-3.is st in
+    grind m.1
+
+pub step_backslash-returns-then-d-eq83-clause-sound {𝓁} : needs.step_backslash-returns-then-d-eq83-clause-sound-goal {𝓁}
+step_backslash-returns-then-d-eq83-clause-sound p next next_page res eq =
+    let cp = p.in_ok-cp.field-0 in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 4) p.args.page [ cp ] =
+        Step.ext_s p.args.pos p.args.page p.element-bytes-3.value cp omega
+          p.requires.4 grind grind grind omega omega grind in
+    (grind eq, grind eq, grind eq, grind eq, ([ cp ], grind eq, grind (st, eq)))
+
+pub step_backslash-returns-then-k-eq92-clause-sound {𝓁} : needs.step_backslash-returns-then-k-eq92-clause-sound-goal {𝓁}
+step_backslash-returns-then-k-eq92-clause-sound p next next_page res eq =
+    let cp = p.in_ok-cp-2.field-0 in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 5) p.args.page [ cp ] =
+        Step.ext_x p.args.pos p.args.page cp omega p.requires.4 grind grind grind in
+    (grind eq, grind eq, grind eq, grind eq, ([ cp ], grind eq, grind (st, eq)))
+
+pub step_backslash-returns-in_err-next-clause-refused {𝓁} : needs.step_backslash-returns-in_err-next-clause-refused-goal {𝓁}
+step_backslash-returns-in_err-next-clause-refused p _ next next_page chunk st =
+    let h = step_ext_x2_inv p.requires.4 grind grind st in
+    p.decode_x2-next.ensures.refused p.in_err-next.is next chunk h
+
+pub step_backslash-returns-then-k-eq50-clause-sound {𝓁} : needs.step_backslash-returns-then-k-eq50-clause-sound-goal {𝓁}
+step_backslash-returns-then-k-eq50-clause-sound p next next_page res eq =
+    let r = p.decode_x2-next.ensures.sound p.in_ok-next.field-0.0 p.in_ok-next.field-0.1 p.in_ok-next.is in
+    let ch = r.2.0 in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page p.in_ok-next.field-0.0 p.args.page ch =
+        Step.ext_x2 p.args.pos p.in_ok-next.field-0.0 p.args.page ch omega
+          p.requires.4 grind grind grind r.2.2 in
+    (grind (r.0, eq), grind (r.1, eq), grind eq, grind eq, (ch, grind (r.2.1, eq), grind (st, eq)))
+
+pub step_backslash-returns-in_err-next-2-clause-refused {𝓁} : needs.step_backslash-returns-in_err-next-2-clause-refused-goal {𝓁}
+step_backslash-returns-in_err-next-2-clause-refused p _ next next_page chunk st =
+    let h = step_ext_x4_inv p.requires.4 grind grind st in
+    p.decode_x4-next.ensures.refused p.in_err-next-2.is next chunk h
+
+pub step_backslash-returns-then-k-eq52-clause-sound {𝓁} : needs.step_backslash-returns-then-k-eq52-clause-sound-goal {𝓁}
+step_backslash-returns-then-k-eq52-clause-sound p next next_page res eq =
+    let r = p.decode_x4-next.ensures.sound p.in_ok-next-2.field-0.0 p.in_ok-next-2.field-0.1 p.in_ok-next-2.is in
+    let ch = r.2.0 in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page p.in_ok-next-2.field-0.0 p.args.page ch =
+        Step.ext_x4 p.args.pos p.in_ok-next-2.field-0.0 p.args.page ch omega
+          p.requires.4 grind grind grind r.2.2 in
+    (grind (r.0, eq), grind (r.1, eq), grind eq, grind eq, (ch, grind (r.2.1, eq), grind (st, eq)))
+
+-- step proofs
+
+pub step-returns-then-b-eq39-clause-sound {𝓁} : needs.step-returns-then-b-eq39-clause-sound-goal {𝓁}
+step-returns-then-b-eq39-clause-sound p next next_page res eq =
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 2) p.args.page [ 39 ] =
+        Step.quote p.args.pos p.args.page omega grind grind in
+    (grind eq, grind eq, grind eq, grind eq, ([ 39 ], grind eq, grind (st, eq)))
+
+pub step-returns-clause-sound {𝓁} : needs.step-returns-clause-sound-goal {𝓁}
+step-returns-clause-sound p next next_page res eq =
+    let b = p.element-bytes.value in
+    let st : Step p.args.bytes.now p.args.end p.args.pos p.args.page (p.args.pos + 1) p.args.page [ b ] =
+        Step.plain p.args.pos p.args.page b omega grind (omega, omega, omega, omega) in
+    (grind eq, grind eq, grind eq, grind eq, ([ b ], grind eq, grind (st, eq)))
+
+-- decode_body proofs
+
+decode_step_inv : {bs : List ℕ} {pos page : ℕ} {out : List ℕ}
+    → pos < length bs - 1 → Decode bs pos page out
+    → (next page2 : ℕ) × (chunk rest : List ℕ) × ValidPage page2
+      × Step bs (length bs - 1) pos page next page2 chunk
+      × Decode bs next page2 rest × (out ≡ chunk ++ rest)
+decode_step_inv lt (Decode.done _ _) = absurd (omega lt)
+decode_step_inv _ (Decode.more _ _ next page2 chunk rest _ vp2 st d) =
+    (next, page2, chunk, rest, vp2, st, d, refl)
+
+pub decode_body-loop-pos-preserved {𝓁} : needs.decode_body-loop-pos-preserved-goal {𝓁}
+decode_body-loop-pos-preserved p =
+    let w = p.loop-pos in
+    let np = p.in_ok-next_pos.field-0.0 in
+    let ng = p.in_ok-next_pos.field-0.1 in
+    let no = p.in_ok-next_pos.field-0.2 in
+    let r = p.step-next_pos.ensures.sound np ng no p.in_ok-next_pos.is in
+    let ch = r.4.0 in
+    (omega r.0, r.1, (r.2, r.3),
+     λ rest d.
+       let ext : Decode p.args.bytes.now w.pos w.page (ch ++ rest) =
+           Decode.more w.pos w.page np ng ch rest w.invariant.2 (r.2, r.3) (grind r.4.2) d in
+       grind only (w.invariant.3 (ch ++ rest) ext, r.4.1, append_assoc),
+     λ full d0.
+       let prev = w.invariant.4 full d0 in
+       let inv = decode_step_inv (grind p.loop-pos-test.is) prev.2 in
+       let s_here : Step p.args.bytes.now (length p.args.bytes.now - 1) w.pos w.page np ng ch = grind r.4.2 in
+       let eq = step_unique s_here inv.5 in
+       (inv.3, grind only (prev.1, inv.7, eq, r.4.1, append_assoc), grind only (inv.6, eq)))
+
+pub decode_body-returns-clause-sound {𝓁} : needs.decode_body-returns-clause-sound-goal {𝓁}
+decode_body-returns-clause-sound p cps eq =
+    let w = p.loop-pos in
+    let done_d : Decode p.args.bytes.now (length p.args.bytes.now - 1) w.page [] =
+        Decode.done w.page w.invariant.2 in
+    let at_end : Decode p.args.bytes.now w.pos w.page [] = grind done_d in
+    grind only (w.invariant.3 [] at_end, eq, append-nil)
+
+-- decode completeness
+
+pub decode-returns-clause-complete {𝓁} : needs.decode-returns-clause-complete-goal {𝓁}
+decode-returns-clause-complete p cps dec =
+    let cases : (p.decode_body.result ≡ None) ⊎ ((ys : List ℕ) × (p.decode_body.result ≡ Some ys)) = grind in
+    elim cases [
+      | inl none ↦ absurd (p.decode_body.ensures.refused none cps dec.3)
+      | inr ok ↦
+        let sound_dec : Decoded p.args.raw.now ok.0 = (omega, grind, grind, p.decode_body.ensures.sound ok.0 ok.1) in
+        grind (ok.1, decoded_unique sound_dec dec)
+    ]
+
+-- eq_u32 soundness
+
+pub eq_u32-returns-clause-sound {𝓁} : needs.eq_u32-returns-clause-sound-goal {𝓁}
+eq_u32-returns-clause-sound p _ =
+    let w = p.loop-i in
+    same_elements p.args.a.now p.args.b.now (λ j.
+      let cases : (j < w.i) ⊎ (w.i ≤ j) = omega in
+      elim cases [
+        | inl lt ↦ w.invariant.2 j lt
+        | inr ge ↦ grind only (get_elem?-eq-none p.args.a.now {n = j} (grind), get_elem?-eq-none p.args.b.now {n = j} (grind))
+      ])
+
+-- equal soundness
+
+pub equal-returns-clause-sound_true {𝓁} : needs.equal-returns-clause-sound_true-goal {𝓁}
+equal-returns-clause-sound_true p eq =
+    let da = p.in_ok-da.field-0 in
+    let db = p.in_ok-db.field-0 in
+    let sa = p.decode-da.ensures.sound da p.in_ok-da.is in
+    let sb = p.decode-db.ensures.sound db p.in_ok-db.is in
+    let same = p.eq_u32.ensures.sound (grind eq) in
+    (da, sa, grind (sb, same))
+
+pub equal-returns-clause-sound_false {𝓁} : needs.equal-returns-clause-sound_false-goal {𝓁}
+equal-returns-clause-sound_false p eq =
+    let da = p.in_ok-da.field-0 in
+    let db = p.in_ok-db.field-0 in
+    let sa = p.decode-da.ensures.sound da p.in_ok-da.is in
+    let sb = p.decode-db.ensures.sound db p.in_ok-db.is in
+    let diff = p.eq_u32.ensures.refused (grind eq) in
+    (da, db, sa, sb, grind diff)
+
+-- char_len soundness
+
+pub char_len-returns-clause-sound {𝓁} : needs.char_len-returns-clause-sound-goal {𝓁}
+char_len-returns-clause-sound p n eq =
+    let cps = p.in_ok-cps.field-0 in
+    (cps, p.decode-cps.ensures.sound cps p.in_ok-cps.is, grind)

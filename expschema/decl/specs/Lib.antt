@@ -1,0 +1,148 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false
+from native.List use get_elem?
+pub from Rattle.explex.specs use Word, Statement
+from std.Bool use not
+use Rattle.core.specs.Traits.Cmp as cmp
+from Rattle.expsign.specs use at, has, name, same, predicate, domain, scale
+from Rattle.expgrammar.specs use header, target, field, redeclare, decl_name
+
+abbrev pub Alias : Type 0
+Alias = Word × Word × ℕ × Statement
+abbrev pub Field : Type 0
+Field = Word × Word × Bool × Statement
+abbrev pub Pair : Type 0
+Pair = Word × Word
+abbrev pub Rule : Type 0
+Rule = Word × ℕ
+abbrev pub Body : Type 0
+Body = List Field × List Pair × List Rule × List Pair × Statement
+abbrev pub Entity : Type 0
+Entity = Word × Word × Bool × Body
+abbrev pub Schema : Type 0
+Schema = List Entity × List Alias × Word
+abbrev pub State : Type 0
+State = ℕ × ℕ × Entity × Schema
+
+abbrev pub empty : Entity
+empty = ([], [], false, ([], [], [], [], []))
+
+abbrev pub begin : Schema → Statement → Option State
+begin db s =
+    let key = at s 1 in
+    cond (eqb (length s) 1 && has s 0 [ 69, 78, 68, 95, 83, 67, 72, 69, 77, 65 ]) (Some (6, 0, empty, db))
+   (cond (leb 2 (length s) && decl_name key)
+     (cond (has s 0 [ 70, 85, 78, 67, 84, 73, 79, 78 ]) (Some (4, 0, empty, db))
+     (cond (has s 0 [ 82, 85, 76, 69 ]) (Some (5, 0, empty, db))
+     (cond (has s 0 [ 84, 89, 80, 69 ] && ltb 3 (length s) && has s 2 [ 61 ])
+        (elim (target (drop 3 s) 32) [ Some t ↦ Some (2, 0, (key, t.0, false, ([], [], [], [], t.1)), db) | None ↦ None ])
+     (cond (has s 0 [ 69, 78, 84, 73, 84, 89 ])
+        (elim (header (drop 2 s)) [ Some h ↦ Some (3, 0, (key, h.0, h.1, empty.3), db) | None ↦ None ])
+        None)))) None)
+
+abbrev pub fresh : List Alias → Word → Bool
+fresh [] k = true
+fresh (a ∷ rest) k = not (same a.0 k) && fresh rest k
+
+abbrev pub position : List Entity → Word → ℕ → Option ℕ
+position [] k i = Some i
+position (e ∷ es) k i = cond (same e.0 k) None
+    (cond (cmp.is_gt (cmp.list_partial_cmp (λ x y. Some (cmp.nat_cmp x y)) e.0 k))
+        (Some i) (position es k (i + 1)))
+
+abbrev pub add : Schema → Entity → Bool → ℕ → Option Schema
+add db e alias sign = cond (fresh db.1 e.0)
+    (elim (position db.0 e.0 0) [
+       | None ↦ None
+       | Some i ↦ cond (leb i (length db.0))
+            (Some (cond alias (db.0, db.1 ++ [ (e.0, e.1, sign, e.3.4) ], db.2)
+                (take i db.0 ++ (e ∷ drop i db.0), db.1, db.2))) None
+    ]) None
+
+abbrev pub rename : List Pair → Word → Word
+rename [] k = k
+rename (p ∷ ps) k = cond (same p.0 k) p.1 (rename ps k)
+
+abbrev pub compatible : List Rule → Word → ℕ → Bool
+compatible [] k n = true
+compatible (r ∷ rs) k n = (not (same r.0 k) || eqb r.1 n) && compatible rs k n
+
+abbrev pub restrict : Body → Statement → Option Body
+restrict b s = let p = predicate (drop 2 s) in let k = rename b.3 p.0 in
+    cond (leb 3 (length s) && has s 1 [ 58 ])
+    (cond (eqb p.1 0) (Some b) (cond (compatible b.2 k p.1)
+        (Some (b.0, b.1, b.2 ++ [ (k, p.1) ], b.3, b.4)) None)) None
+
+abbrev pub novel : List Pair → Pair → Bool
+novel [] p = true
+novel (q ∷ qs) p = not (same q.0 p.0 && same q.1 p.1) && novel qs p
+
+abbrev pub derive : Body → Statement → Option Body
+derive b s = cond (has s 0 [ 83, 69, 76, 70 ])
+   (elim (redeclare s) [
+     | None ↦ None
+     | Some p ↦ cond (novel b.1 p) (Some (b.0, b.1 ++ [ p ], b.2, b.3, b.4 ++ [ at s 6 ])) None
+   ])
+   (elim (scale s) [ Some p ↦ Some (b.0, b.1, b.2, b.3 ++ [ p ], b.4) | None ↦ Some b ])
+
+abbrev pub section : Statement → ℕ
+section s = cond (has s 0 [ 68, 69, 82, 73, 86, 69 ]) 1 (cond (has s 0 [ 73, 78, 86, 69, 82, 83, 69 ]) 2
+    (cond (has s 0 [ 85, 78, 73, 81, 85, 69 ]) 3 (cond (has s 0 [ 87, 72, 69, 82, 69 ]) 4 0)))
+
+abbrev pub clause : Body → ℕ → Statement → Option Body
+clause b sec s = cond (eqb (length s) 0) None
+   (cond (eqb sec 0) (elim (field s) [ Some f ↦ Some (b.0 ++ [ f ], b.1, b.2, b.3, b.4) | None ↦ None ])
+   (cond (eqb sec 1) (derive b s) (cond (eqb sec 4) (restrict b s) (Some b))))
+
+abbrev pub entity : Entity → ℕ → Statement → Option (Entity × ℕ)
+entity e old s = let next = section s in
+    let sec = cond (eqb next 0) old next in
+    cond (eqb next 0 || (ltb old next && ltb 0 (length s)))
+      (elim (clause e.3 sec (cond (eqb next 0) s (drop 1 s))) [
+        | Some b ↦ Some ((e.0, e.1, e.2, b), sec)
+        | None ↦ None
+      ]) None
+
+-- 0 before WHERE, 1 for WHERE with no sign yet, 3 positive, 5 nonnegative.
+abbrev pub type_sign : ℕ → Statement → Option ℕ
+type_sign old s =
+    cond (eqb old 0)
+      (let n = domain (drop 3 s) in
+       cond (leb 4 (length s) && has s 0 [ 87, 72, 69, 82, 69 ] && has s 2 [ 58 ]) (Some (cond (eqb n 0) 1 n)) None)
+      (let n = domain (drop 2 s) in
+       cond (leb 3 (length s) && has s 1 [ 58 ])
+         (cond (eqb n 0) (Some old) (cond (eqb old 1 || eqb old n) (Some n) None)) None)
+
+abbrev close : Option Schema → Option State
+close None = None
+close (Some db) = Some (1, 0, empty, db)
+
+abbrev pub final_sign : ℕ → ℕ
+final_sign sec = cond (eqb sec 1) 0 sec
+
+abbrev pub header_stmt : Schema → Entity → Statement → Option State
+header_stmt db e s =
+    cond (eqb (length s) 2 && has s 0 [ 83, 67, 72, 69, 77, 65 ] && decl_name (at s 1))
+        (Some (1, 0, e, (db.0, db.1, at s 1))) None
+
+abbrev pub step : State → Statement → Option State
+step st s = let m = st.0 in let sec = st.1 in let e = st.2 in let db = st.3 in
+    cond (eqb m 0) (header_stmt db e s)
+    (cond (eqb m 1) (begin db s)
+    (cond (eqb m 2)
+        (cond (eqb (length s) 1 && has s 0 [ 69, 78, 68, 95, 84, 89, 80, 69 ])
+            (close (add db e true (final_sign sec)))
+            (elim (type_sign sec s) [ Some n ↦ Some (m, n, e, db) | None ↦ None ]))
+    (cond (eqb m 3)
+        (cond (eqb (length s) 1 && has s 0 [ 69, 78, 68, 95, 69, 78, 84, 73, 84, 89 ])
+            (close (add db e false 0))
+            (elim (entity e sec s) [ Some t ↦ Some (m, t.1, t.0, db) | None ↦ None ]))
+    (cond (eqb m 4 || eqb m 5)
+        (cond (eqb (length s) 1 && ((eqb m 4 && has s 0 [ 69, 78, 68, 95, 70, 85, 78, 67, 84, 73, 79, 78 ]) || (eqb m 5 && has s 0 [ 69, 78, 68, 95, 82, 85, 76, 69 ])))
+            (Some (1, 0, e, db)) (Some st)) None))))
+
+abbrev pub run : State → List Statement → Option Schema
+run state [] = cond (eqb state.0 6) (Some state.3) None
+run state (s ∷ ss) = elim (step state s) [ Some t ↦ run t ss | None ↦ None ]
+
+abbrev pub parse : List Statement → Option Schema
+parse = run (0, 0, empty, ([], [], []))

@@ -1,0 +1,199 @@
+//! Syntax of the full argument slice, including trivia around its outer group.
+#![total]
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.scanner.specs use NotClass, digit, Away };
+
+fn byte_ok(hex: bool, b: u8) -> bool
+    ensures { result ≡ specs.byte_ok hex b }
+{
+    (b >= b'0' && b <= b'9') ||
+        (hex && ((b >= b'A' && b <= b'F') || (b >= b'a' && b <= b'f')))
+}
+
+fn run(bytes: &[u8], start: usize, hex: bool) -> usize
+    requires { start ≤ length bytes.now }
+    ensures { (start ≤ result) × (result ≤ length bytes.now) }
+    ensures sound { specs.Run bytes.now start hex result }
+    ensures maximal { NotClass (specs.byte_ok hex) bytes.now result }
+{
+    let mut i = start;
+    while i < bytes.len() {
+        if !byte_ok(hex, bytes[i]) {
+            break;
+        }
+        i += 1;
+    }
+    i
+}
+
+fn sign(bytes: &[u8], start: usize) -> usize
+    requires { start ≤ length bytes.now }
+    ensures { (start ≤ result) × (result ≤ length bytes.now) }
+    ensures sound { specs.Sign bytes.now start result }
+    ensures maximal { start ≡ result → Away bytes.now start 43 × Away bytes.now start 45 }
+{
+    if start < bytes.len() && (bytes[start] == b'+' || bytes[start] == b'-') {
+        return start + 1;
+    }
+    start
+}
+
+fn exponent(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start ≤ j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Exponent bytes.now start j }
+    ensures maximal { (j : ℕ) → result ≡ Some j → ((start ≡ j) × Away bytes.now start 69 × Away bytes.now start 101) ⊎ ((start < j) × NotClass digit bytes.now j) }
+    ensures refused { result ≡ None → specs.BadExponent bytes.now start }
+{
+    if start < bytes.len() && (bytes[start] == b'E' || bytes[start] == b'e') {
+        let i = sign(bytes, start + 1);
+        let end = run(bytes, i, false);
+        if i == end {
+            return None;
+        }
+        return Some(end);
+    }
+    Some(start)
+}
+
+pub fn decimal(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Decimal bytes.now start j }
+    ensures refused { result ≡ None → specs.BadDecimal bytes.now start }
+{
+    let i = sign(bytes, start);
+    let dot = run(bytes, i, false);
+    if dot < bytes.len() && bytes[dot] == b'.' {
+        let end = run(bytes, dot + 1, false);
+        if dot == i && end == dot + 1 {
+            return None;
+        }
+        return exponent(bytes, end);
+    }
+    if dot == i {
+        return None;
+    }
+    exponent(bytes, dot)
+}
+
+fn binary(bytes: &[u8], start: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Binary bytes.now start j }
+    ensures refused { result ≡ None → specs.BadBinary bytes.now start }
+{
+    if start == bytes.len() || bytes[start] < b'0' || bytes[start] > b'3' {
+        return None;
+    }
+    let end = run(bytes, start + 1, true);
+    if end == start + 1 && bytes[start] != b'0' {
+        return None;
+    }
+    if end == bytes.len() || bytes[end] != b'"' {
+        return None;
+    }
+    Some(end + 1)
+}
+
+fn recognize_atom(bytes: &[u8], start: usize, depth: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Parse bytes.now depth specs.atom start j }
+    ensures refused { result ≡ None → specs.Fault bytes.now specs.atom start depth }
+{
+    if start == bytes.len() {
+        return None;
+    }
+    let b = bytes[start];
+    if b == b'$' || b == b'*' {
+        return Some(start + 1);
+    }
+    if b == b'#' {
+        let (_id, end) = scanner::number(bytes, start + 1)?;
+        return Some(end);
+    }
+    if b == 39 {
+        return scanner::literal(bytes, start + 1);
+    }
+    if b == b'"' {
+        return binary(bytes, start + 1);
+    }
+    if b == b'.' && start + 1 < bytes.len() && !byte_ok(false, bytes[start + 1]) {
+        let end = scanner::keyword(bytes, start + 1)?;
+        if end == bytes.len() || bytes[end] != b'.' {
+            return None;
+        }
+        return Some(end + 1);
+    }
+    if b == b'.' || b == b'+' || b == b'-' || byte_ok(false, b) {
+        return decimal(bytes, start);
+    }
+    if b == b'(' {
+        if depth == 0 {
+            return None;
+        }
+        return group(bytes, start, depth - 1, false);
+    }
+    let h = scanner::keyword(bytes, start)?;
+    if depth == 0 {
+        return None;
+    }
+    group(bytes, scanner::trivia(bytes, h), depth - 1, true)
+}
+
+fn group(bytes: &[u8], start: usize, depth: usize, typed: bool) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures framing { (j : ℕ) → result ≡ Some j → specs.Framed bytes.now start j }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Parse bytes.now depth (specs.complete typed) start j }
+    ensures refused { result ≡ None → specs.Fault bytes.now (specs.complete typed) start depth }
+{
+    if start == bytes.len() || bytes[start] != b'(' {
+        return None;
+    }
+    let mut i = scanner::trivia(bytes, start + 1);
+    if !typed && i < bytes.len() && bytes[i] == b')' {
+        return Some(i + 1);
+    }
+    'items: loop {
+        let end = recognize_atom(bytes, i, depth)?;
+        let sep = scanner::trivia(bytes, end);
+        if sep == bytes.len() {
+            return None;
+        }
+        if bytes[sep] == b')' {
+            return Some(sep + 1);
+        }
+        if typed || bytes[sep] != b',' {
+            return None;
+        }
+        i = scanner::trivia(bytes, sep + 1);
+    }
+}
+
+// Parse one atom at start, leaving trailing trivia and separators to the caller.
+pub fn value(bytes: &[u8], start: usize, depth: usize) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Parse bytes.now depth specs.atom start j }
+    ensures refused { result ≡ None → specs.Fault bytes.now specs.atom start depth }
+    ensures complete { (j : ℕ) → specs.Parse bytes.now depth specs.atom start j → result ≡ Some j }
+{
+    recognize_atom(bytes, start, depth)
+}
+
+pub fn valid(bytes: &[u8]) -> bool
+    ensures { result ≡ true → specs.Arguments bytes.now (length bytes.now) }
+    ensures refused { result ≡ false → specs.Refusal bytes.now }
+    ensures complete { specs.Arguments bytes.now (length bytes.now) → result ≡ true }
+{
+    let start = scanner::trivia(bytes, 0);
+    let accepted = match group(bytes, start, 127, false) {
+        Some(end) => scanner::trivia(bytes, end) == bytes.len(),
+        None => false,
+    };
+    prove! { accepted ≡ false → specs.Refusal bytes.now };
+    accepted
+}

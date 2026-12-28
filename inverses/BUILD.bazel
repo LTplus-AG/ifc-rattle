@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "inverses",
+    visibility = ["//visibility:public"],
+    deps = ["//refs", "//ids", "//sources", "//conformance", "//binding", "//dispatch", "//profile", "//wire", "@rattle//library/std"],
+)

@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use List, ℕ, length, true, ◌≡◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs.Grammar use At, Pair, Comment, Clear, Trivia, Ended, space
+from Rattle.scanner.specs.Grammar.Trivia use none, note, blank
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from std.Path use subst
+
+-- The closing delimiter is the first occurrence following the opening one.
+pub comment_unique : {bs : List ℕ} {s i j : ℕ} → Comment bs s i → Comment bs s j → i ≡ j
+comment_unique {bs} {s} {i} {j} a b =
+    let order : (i < j) ⊎ (j < i) ⊎ (i ≡ j) = omega in
+    elim order [
+      | inl lt ↦ absurd (b.1 (i - 2) omega omega a.2)
+      | inr rest ↦ elim rest [
+          | inl lt ↦ absurd (a.1 (j - 2) omega omega b.2)
+          | inr same ↦ same
+        ]
+    ]
+
+pub clear_excludes : {bs : List ℕ} {s j : ℕ} → Clear bs s (length bs) → Comment bs s j → ⊥
+clear_excludes {bs} {s} {j} clear c =
+    clear (j - 2) omega (at_bound bs (j - 2) c.2.0) c.2
+
+-- Read a derivation from its beginning to compare the first steps.
+abbrev pub TriviaStep : List ℕ → ℕ → ℕ → Type 0
+TriviaStep bs i j =
+    ((b : ℕ) × (j ≡ i + 1) × At bs i b × (space b ≡ true))
+    ⊎ (Pair bs i 47 42 × Comment bs (i + 2) j)
+
+pub trivia_step_unique : {bs : List ℕ} {s i j : ℕ}
+    → TriviaStep bs s i → TriviaStep bs s j → i ≡ j
+trivia_step_unique (inl a) (inl b) = omega
+trivia_step_unique (inl a) (inr b) = absurd grind
+trivia_step_unique (inr a) (inl b) = absurd grind
+trivia_step_unique (inr a) (inr b) = comment_unique a.1 b.1
+
+pub trivia_blocked : {bs : List ℕ} {s i : ℕ} → Ended bs s → TriviaStep bs s i → ⊥
+trivia_blocked {bs} {s} (inl eof) (inl a) = absurd (omega (at_bound bs s a.2))
+trivia_blocked {bs} {s} (inl eof) (inr a) = absurd (omega (at_bound bs s a.0.0))
+trivia_blocked (inr stop) (inl a) = absurd grind
+trivia_blocked (inr stop) (inr a) = clear_excludes (stop.3 a.0) a.1
+
+pub data TriviaWalk (bs : List ℕ) (end : ℕ) : ℕ → Type 0 where
+  trivia_done : TriviaWalk bs end end
+  trivia_cons : (i j : ℕ) → TriviaStep bs i j → TriviaWalk bs end j → TriviaWalk bs end i
+
+pub trivia_before : {bs : List ℕ} {s i end : ℕ}
+    → Trivia bs s i → TriviaWalk bs end i → TriviaWalk bs end s
+trivia_before none tail = tail
+trivia_before (blank i b prev at sp) tail =
+    trivia_before prev (trivia_cons i (i + 1) (inl (b, refl, at, sp)) tail)
+trivia_before (note i j prev pair c) tail =
+    trivia_before prev (trivia_cons i j (inr (pair, c)) tail)
+
+pub trivia_rest : {bs : List ℕ} {s i end : ℕ}
+    → TriviaWalk bs end s → Ended bs end → TriviaStep bs s i → TriviaWalk bs end i
+trivia_rest trivia_done stop next = absurd (trivia_blocked stop next)
+trivia_rest {bs} {s} {i} {end} (trivia_cons _ j step tail) stop next =
+    subst (TriviaWalk bs end) (trivia_step_unique step next) tail
+
+pub trivia_finished : {bs : List ℕ} {s end : ℕ}
+    → TriviaWalk bs end s → Ended bs s → s ≡ end
+trivia_finished trivia_done stop = refl
+trivia_finished (trivia_cons _ _ step _) stop = absurd (trivia_blocked stop step)
+
+pub trivia_walk_unique : {bs : List ℕ} {i j s : ℕ}
+    → TriviaWalk bs i s → Ended bs i → TriviaWalk bs j s → Ended bs j → i ≡ j
+trivia_walk_unique trivia_done left other right = trivia_finished other left
+trivia_walk_unique (trivia_cons _ _ step tail) left other right =
+    trivia_walk_unique tail left (trivia_rest other right step) right
+
+pub trivia_forward : {bs : List ℕ} {s i : ℕ} → Trivia bs s i → s ≤ i
+trivia_forward none = omega
+trivia_forward (blank i b a at ok) = omega (trivia_forward a)
+trivia_forward (note i j a pair c) = omega (trivia_forward a)
+
+pub trivia_unique : {bs : List ℕ} {s i j : ℕ}
+    → Trivia bs s i → Ended bs i → Trivia bs s j → Ended bs j → i ≡ j
+trivia_unique a left b right =
+    trivia_walk_unique (trivia_before a trivia_done) left (trivia_before b trivia_done) right

@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.kinds.specs use Agree
+from Rattle.kinds.crate.given use same-given
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ p. (p.i ≤ length p.tag.now) × Agree p.bytes.now p.tag.now p.i;
+  loop-i-measure = λ p. length p.tag - p.i;
+}

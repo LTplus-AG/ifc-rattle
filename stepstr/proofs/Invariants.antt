@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, length, ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌-◌
+from native.List use get_elem?
+from Rattle.stepstr.specs use ValidPage, Hex2, Hex2Tail, Hex4, Hex4Tail, Decode
+from Rattle.stepstr.crate.given use decode_x2-given, decode_x4-given, decode_body-given, eq_u32-given
+
+abbrev pub decode_x2 {𝓁} : decode_x2-given {𝓁, _}
+decode_x2 = record {
+  loop-j = λ p.
+    (p.start < p.j) × (p.j ≤ p.end)
+    × ((next : ℕ) (rest : List ℕ) → Hex2Tail p.bytes.now p.end p.j next rest
+        → (chunk : List ℕ) × (p.out ++ rest ≡ p.args.out ++ chunk)
+          × Hex2 p.bytes.now p.end p.start next chunk)
+    × ((next : ℕ) (chunk : List ℕ) → Hex2 p.bytes.now p.end p.start next chunk
+        → (rest : List ℕ) × (p.args.out ++ chunk ≡ p.out ++ rest)
+          × Hex2Tail p.bytes.now p.end p.j next rest);
+  loop-j-measure = λ p. p.end - p.j;
+}
+
+abbrev pub decode_x4 {𝓁} : decode_x4-given {𝓁, _}
+decode_x4 = record {
+  loop-j = λ p.
+    (p.start < p.j) × (p.j ≤ p.end)
+    × ((next : ℕ) (rest : List ℕ) → Hex4Tail p.bytes.now p.end p.j next rest
+        → (chunk : List ℕ) × (p.out ++ rest ≡ p.args.out ++ chunk)
+          × Hex4 p.bytes.now p.end p.start next chunk)
+    × ((next : ℕ) (chunk : List ℕ) → Hex4 p.bytes.now p.end p.start next chunk
+        → (rest : List ℕ) × (p.args.out ++ chunk ≡ p.out ++ rest)
+          × Hex4Tail p.bytes.now p.end p.j next rest);
+  loop-j-measure = λ p. p.end - p.j;
+}
+
+abbrev pub decode_body {𝓁} : decode_body-given {𝓁, _}
+decode_body = record {
+  loop-pos = λ p.
+    (1 ≤ p.pos) × (p.pos ≤ p.end) × ValidPage p.page
+    × ((rest : List ℕ) → Decode p.bytes.now p.pos p.page rest
+        → Decode p.bytes.now 1 1 (p.out ++ rest))
+    × ((full : List ℕ) → Decode p.bytes.now 1 1 full
+        → (rest : List ℕ) × (full ≡ p.out ++ rest) × Decode p.bytes.now p.pos p.page rest);
+  loop-pos-measure = λ p. p.end - p.pos;
+}
+
+abbrev pub eq_u32 {𝓁} : eq_u32-given {𝓁, _}
+eq_u32 = record {
+  loop-i = λ p.
+    (p.i ≤ length p.a.now)
+    × (length p.a.now ≡ length p.b.now)
+    × ((k : ℕ) → k < p.i → get_elem? p.a.now k ≡ get_elem? p.b.now k);
+  loop-i-measure = λ p. length p.a - p.i;
+}

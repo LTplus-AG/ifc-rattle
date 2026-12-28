@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use List, ℕ, length, ◌≡◌, Option, Some, None
+from Rattle.explex.specs use Word, lex
+from Rattle.expdecl.specs use Schema, parse
+pub from Rattle.expflat.specs use Table, StrictlySorted, UniqueNames, ValidPolicies
+pub from Rattle.expheader.specs use SchemaMatches
+use Rattle.expflat.specs as F
+from Rattle.ledger.specs use Ledger
+
+-- Only the bytes are free inputs. Both the token stream and declaration
+-- database are determined before the layout, header match, and ledger relations apply.
+abbrev pub read : Word → Option Schema
+read exp = elim (lex exp) [ Some lines ↦ parse lines | None ↦ None ]
+
+abbrev pub Compiled : Word → Table → Word → Type 0
+Compiled exp t ps = (db : Schema) × (read exp ≡ Some db) × F.Compiled db t ps
+
+abbrev pub Rendered : Word → Word → Word → Type 0
+Rendered exp bytes out = (db : Schema) × (t : Table) × (ps : Word)
+    × (read exp ≡ Some db) × F.Compiled db t ps × SchemaMatches db.2 bytes × Ledger bytes t out
+
+pub compiled_sorted : {exp : Word} {t : Table} {ps : Word} → Compiled exp t ps → StrictlySorted t
+compiled_sorted ok = F.compiled_sorted {db = ok.0} ok.2
+
+pub compiled_unique : {exp : Word} {t : Table} {ps : Word} → Compiled exp t ps → UniqueNames t
+compiled_unique ok = F.compiled_unique {db = ok.0} ok.2
+
+pub compiled_policies : {exp : Word} {t : Table} {ps : Word} → Compiled exp t ps → ValidPolicies t
+compiled_policies ok = F.compiled_policies {db = ok.0} ok.2
+
+pub deterministic : {exp : Word} {t u : Table} {ps qs : Word}
+    → Compiled exp t ps → Compiled exp u qs → (t ≡ u) × (ps ≡ qs)
+deterministic a b = F.unique {db = a.0} a.2 (grind (a.1, b.1, b.2))
+
+pub malformed : {exp : Word} → read exp ≡ None → (t : Table) (ps : Word) → ¬ Compiled exp t ps
+malformed bad t ps ok = grind (bad, ok.1)
+
+pub schema_mismatch_refused : {exp bytes : Word} {db : Schema} →
+    read exp ≡ Some db → ¬ SchemaMatches db.2 bytes → (out : Word) → ¬ Rendered exp bytes out
+schema_mismatch_refused eq bad out ok = bad (grind (eq, ok.3, ok.5))

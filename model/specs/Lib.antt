@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use
+    ℕ, List, [], ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌-◌, ◌⊎◌, length, take, drop,
+    None, true, false, ⊤
+pub from Rattle.dimensions.specs use Node
+from Rattle.dimensions.specs use Compatible
+pub from Rattle.parser.specs use Row
+from Rattle.parser.specs use File
+from Rattle.graph.specs use Linked
+from Rattle.ids.specs use Index, Unique
+from Rattle.kinds.specs use Kind
+from Rattle.shape.specs use Shape
+from Rattle.magnitude.specs use Nonzero
+from Rattle.refs.specs use Refs
+
+-- A projection never loses an unknown record or any of its references.
+abbrev pub Payload : List ℕ → ℕ → List (ℕ × ℕ) → List ℕ → Type 0
+Payload args k cs refs =
+    ((k ≡ 0) × (cs ≡ []) × Refs args refs)
+  ⊎ ((k ≡ 1) × Shape args true cs refs)
+  ⊎ ((k ≡ 2) × Shape args false cs refs)
+  ⊎ ((k ≡ 3) × Shape args true cs refs × Nonzero args cs)
+
+abbrev pub Object : List ℕ → Row → Node → Type 0
+Object bs r n =
+    (r.1 < r.2) × (r.2 < r.4) × (r.4 ≤ length bs) × (r.0 ≡ n.0)
+    × Kind (drop r.1 (take r.2 bs)) n.1
+    × Payload (drop r.2 (take (r.4 - 1) bs)) n.1 n.2 n.3
+
+-- Zipping *both* lists rules out extras, omissions, and reordered rows.
+abbrev pub Objects : List ℕ → List Row → List Node → Type 0
+Objects bs [] [] = ⊤
+Objects bs [] (_ ∷ _) = ⊥
+Objects bs (_ ∷ _) [] = ⊥
+Objects bs (r ∷ rs) (n ∷ ns) = Object bs r n × Objects bs rs ns
+
+abbrev pub Model : List ℕ → List Row → List Node → Type 0
+Model bs rows nodes =
+    File bs rows None × ((ids : List ℕ) × Index rows ids × Unique ids × Linked bs rows ids (length rows))
+    × Objects bs rows nodes × Compatible nodes
+
+-- Relate the remaining rows to the output prefix in both directions.
+abbrev pub Cursor : List ℕ → List Row → List Node → List Row → Type 0
+Cursor bs rows acc pending =
+    ((tail : List Node) → Objects bs pending tail → Objects bs rows (acc ++ tail))
+  × ((all : List Node) → Objects bs rows all →
+       (tail : List Node) × (all ≡ acc ++ tail) × Objects bs pending tail)
+
+-- This is coverage of the supported geometry profile, independent of the
+-- graph's referential integrity. Only tag zero denotes an opaque record.
+abbrev pub Covered : List Node → Type 0
+Covered [] = ⊤
+Covered (n ∷ ns) = (n.1 ≢ 0) × Covered ns

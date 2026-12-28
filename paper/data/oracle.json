@@ -1,0 +1,1329 @@
+{
+ "oracle": "IfcOpenShell 0.9.0.post1",
+ "binaries": {
+  "ifc-where": "da76475ed274910c5be907d9377046985567e16cd36df8953b645f1016132874",
+  "ifc-certify": "0f0d634d38c9c595305e72517120faca6adfadaadd60e470e7261ba7559cbd77",
+  "ifc4.wherebin": "6f464831c780076f90bf19d28b1c8fbfe2798a2d06d0faf76fb68a90edd316c5",
+  "ifc4x3.wherebin": "adb01c50f0dd221f04e5e4d9fd75531fe92851133feb001c4a4b5735cd7aceb5"
+ },
+ "total": {
+  "cached": 132,
+  "compared": 127,
+  "refused": 2,
+  "no_tables": 1,
+  "absent": 2,
+  "oracle_in_refused": 0,
+  "applications": 75829,
+  "agree": 251,
+  "oracle_undecided": 6,
+  "unknown": 13,
+  "only_verified": 0,
+  "only_oracle": 0,
+  "undecided_but_failed": 0,
+  "corpus_files": 117,
+  "corpus_compared": 115,
+  "corpus_agree": 90,
+  "corpus_applications": 22963
+ },
+ "ac20": {
+  "where": 157,
+  "fields": 13,
+  "only_verified": 0,
+  "oracle": 170,
+  "matched": 170
+ },
+ "absent": [
+  "tests/models/ifcopenshell/generated_structural_coverage_ifc4x3.ifc",
+  "tests/models/modelling/saved-building.ifc"
+ ],
+ "files": {
+  "apps/viewer/public/samples/building-architecture-rev-b.ifc": {
+   "outcome": "compared",
+   "applications": 783,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "apps/viewer/public/samples/hello-wall.ifc": {
+   "outcome": "compared",
+   "applications": 505,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 11,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/base-ifc4.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/abstract-entity-instance.ifc": {
+   "outcome": "compared",
+   "applications": 196,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/aggregates-self-reference.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/axis-without-refdirection.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/defines-by-properties-on-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/direction-zero.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/door-fills-two-openings.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/door-typed-by-wall-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/duplicate-globalid.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/extrusion-in-profile-plane.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/globalid-invalid-characters.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/grid-axis-3d-curve.ifc": {
+   "outcome": "compared",
+   "applications": 197,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/grid-without-placement.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/header-author-not-list.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/local-placement-3d-under-2d.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/material-priority-out-of-range.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/opening-voids-nothing.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/ownerhistory-added-without-date.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/person-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/placement-location-2d.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/placement-parallel-axes.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 2,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/point-integer-coordinates.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/point-one-coordinate.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/polyline-mixed-dimensions.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/profile-outer-curve-3d.ifc": {
+   "outcome": "compared",
+   "applications": 197,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/project-subcontext.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/project-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/pset-duplicate-property-names.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/pset-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/quantity-negative-length.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/rectangle-zero-dimensions.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/rectangle-zero-width.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/select-untyped-value.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/shape-in-non-geometric-context.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/shape-shared-by-two-products.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/shape-without-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 1,
+   "unknown": 1,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/shape-wrong-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/slab-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/space-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/storey-contained-in-storey.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/storey-not-aggregated.ifc": {
+   "outcome": "compared",
+   "applications": 193,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/subcontext-explicit-derived.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/subcontext-userdefined-view.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/two-projects.ifc": {
+   "outcome": "compared",
+   "applications": 197,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/two-psets-same-name.ifc": {
+   "outcome": "compared",
+   "applications": 197,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/typed-value-in-plain-slot.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/unit-assignment-duplicate-type.ifc": {
+   "outcome": "compared",
+   "applications": 195,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/unit-wrong-dimensions.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-attribute-count.ifc": {
+   "outcome": "refused",
+   "oracle": 0
+  },
+  "packages/validate/parity/corpus/broken/wall-contained-twice.ifc": {
+   "outcome": "compared",
+   "applications": 195,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-enum-unknown-item.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-missing-globalid.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-name-integer.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-placement-wrong-entity.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-typed-by-slab-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wall-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/wallstandardcase-without-layer-usage.ifc": {
+   "outcome": "compared",
+   "applications": 192,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/walltype-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/broken/window-typed-by-wall-type.ifc": {
+   "outcome": "compared",
+   "applications": 194,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/base.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/abstract-entity-instance.ifc": {
+   "outcome": "compared",
+   "applications": 207,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/aggregates-self-reference.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/axis-without-refdirection.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/defines-by-properties-on-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/direction-zero.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/door-fills-two-openings.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/door-typed-by-wall-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/duplicate-globalid.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/extrusion-in-profile-plane.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/globalid-invalid-characters.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/grid-axis-3d-curve.ifc": {
+   "outcome": "compared",
+   "applications": 208,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/grid-without-placement.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/header-author-not-list.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/local-placement-3d-under-2d.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/material-priority-out-of-range.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/opening-voids-nothing.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/ownerhistory-added-without-date.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/person-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/placement-location-2d.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/placement-parallel-axes.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 2,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/point-integer-coordinates.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/point-one-coordinate.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/polyline-mixed-dimensions.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/profile-outer-curve-3d.ifc": {
+   "outcome": "compared",
+   "applications": 208,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/project-subcontext.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/project-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/pset-duplicate-property-names.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/pset-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/quantity-negative-length.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/rectangle-zero-width.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/select-untyped-value.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/shape-in-non-geometric-context.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/shape-shared-by-two-products.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/shape-without-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 1,
+   "unknown": 1,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/shape-wrong-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/slab-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/space-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/storey-contained-in-storey.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/storey-not-aggregated.ifc": {
+   "outcome": "compared",
+   "applications": 204,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/subcontext-explicit-derived.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/subcontext-userdefined-view.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/two-projects.ifc": {
+   "outcome": "compared",
+   "applications": 208,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/two-psets-same-name.ifc": {
+   "outcome": "compared",
+   "applications": 208,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/typed-value-in-plain-slot.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/unit-assignment-duplicate-type.ifc": {
+   "outcome": "compared",
+   "applications": 206,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/unit-wrong-dimensions.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-attribute-count.ifc": {
+   "outcome": "refused",
+   "oracle": 0
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-contained-twice.ifc": {
+   "outcome": "compared",
+   "applications": 206,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-enum-unknown-item.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-missing-globalid.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-name-integer.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-placement-wrong-entity.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-typed-by-slab-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 2,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wall-userdefined-without-objecttype.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/wallstandardcase-without-layer-usage.ifc": {
+   "outcome": "compared",
+   "applications": 203,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/walltype-without-name.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "packages/validate/parity/corpus/ifc4x3/broken/window-typed-by-wall-type.ifc": {
+   "outcome": "compared",
+   "applications": 205,
+   "agree": 1,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/ara3d/AC20-FZK-Haus.ifc": {
+   "outcome": "compared",
+   "applications": 39799,
+   "agree": 157,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": [],
+   "ac20": {
+    "where": 157,
+    "fields": 13,
+    "only_verified": 0,
+    "oracle": 170,
+    "matched": 170
+   }
+  },
+  "tests/models/ara3d/IfcOpenHouse_IFC4.ifc": {
+   "outcome": "compared",
+   "applications": 3167,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/ara3d/duplex.ifc": {
+   "outcome": "no tables"
+  },
+  "tests/models/buildingsmart/Building-Architecture.ifc": {
+   "outcome": "compared",
+   "applications": 732,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/Building-Structural.ifc": {
+   "outcome": "compared",
+   "applications": 680,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/Infra-Bridge.ifc": {
+   "outcome": "compared",
+   "applications": 1756,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/Infra-Road.ifc": {
+   "outcome": "compared",
+   "applications": 2137,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/annex_e/basic-geometric-shape/extruded-solid.ifc": {
+   "outcome": "compared",
+   "applications": 64,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/annex_e/tessellated-shape/polygonal-face-tessellation.ifc": {
+   "outcome": "compared",
+   "applications": 78,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/buildingsmart/wall-with-opening-and-window.ifc": {
+   "outcome": "compared",
+   "applications": 193,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/various/issue-604-door.ifc": {
+   "outcome": "compared",
+   "applications": 2972,
+   "agree": 4,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  }
+ }
+}

@@ -1,0 +1,58 @@
+//! Exact affine composition in child-to-parent order.
+#![total]
+#![targets("x86_64-linux")]
+use frame::{Row, Point};
+use compose::{Wide, Matrix};
+
+pub type Frame = (Row, Row, Row);
+
+fn narrow(x: i128) -> Option<i64>
+    ensures sound { (y : ℤ) → result ≡ Some y → (y ≡ x) × specs.Fits x }
+    ensures refused { result ≡ None → ¬ specs.Fits x }
+{
+    if x < -9223372036854775808 || x > 9223372036854775807 {
+        return None;
+    }
+    Some(x as i64)
+}
+
+fn row(r: Wide) -> Option<Point>
+    ensures sound { (q : specs.Vector) → result ≡ Some q → (q ≡ r) × specs.FitsRow r }
+    ensures refused { result ≡ None → ¬ specs.FitsRow r }
+{
+    Some((narrow(r.0)?, narrow(r.1)?, narrow(r.2)?, narrow(r.3)?))
+}
+
+fn advance(f: Frame, m: Matrix) -> Option<Matrix>
+    ensures sound {
+        (out : specs.Matrix) → result ≡ Some out →
+        specs.FitsMatrix m × (out ≡ specs.multiply f m)
+    }
+    ensures action {
+        (out : specs.Matrix) → result ≡ Some out → (p : specs.Vector) →
+        specs.apply out p ≡ specs.apply f (specs.image m.0 m.1 m.2 (pos 1) p)
+    }
+    ensures refused { result ≡ None → ¬ specs.FitsMatrix m }
+{
+    let a = row(m.0)?;
+    let b = row(m.1)?;
+    let c = row(m.2)?;
+    Some(compose::chain(f.0, f.1, f.2, a, b, c, 1))
+}
+
+/// First entry acts first. None means an intermediate matrix cannot be narrowed.
+pub fn compose_all(steps: &[Frame]) -> Option<Matrix>
+    ensures sound { (m : specs.Matrix) → result ≡ Some m → specs.Fold steps.now (length steps.now) m }
+    ensures complete { (m : specs.Matrix) → specs.Fold steps.now (length steps.now) m → result ≡ Some m }
+    ensures refused { result ≡ None → specs.Overflow steps.now }
+    ensures action { (m : specs.Matrix) → result ≡ Some m → specs.Acts steps.now (length steps.now) m }
+{
+    let mut acc: Matrix = ((1,0,0,0), (0,1,0,0), (0,0,1,0));
+    let mut i = 0;
+    while i < steps.len() {
+        let updated = advance(steps[i], acc)?;
+        acc = updated;
+        i += 1;
+    }
+    Some(acc)
+}

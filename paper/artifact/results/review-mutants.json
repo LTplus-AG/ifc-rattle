@@ -1,0 +1,97 @@
+[
+ {
+  "id": "V1",
+  "crate": "placement",
+  "function": "evaluate",
+  "mutation": "refuse every loadable file with code 9",
+  "rejected": true,
+  "strength": "fact",
+  "evidence": [
+   "proofs/Lib.antt: record `needs.evaluate-known-6` has no field `evaluate_loaded`"
+  ]
+ },
+ {
+  "id": "V2",
+  "crate": "placement",
+  "function": "parse_decimal",
+  "mutation": "drop the minus sign of a decimal",
+  "rejected": true,
+  "strength": "goal",
+  "evidence": [
+   "parse_decimal: returns-then-neg-clause-sound"
+  ]
+ },
+ {
+  "id": "V3",
+  "crate": "placement",
+  "function": "read_point",
+  "mutation": "exchange X and Y of every point",
+  "rejected": true,
+  "strength": "mismatch",
+  "evidence": [
+   "proofs/Lib.antt: if a hypothesis is needed at a variable that the goal binds, try `grind_qf` with only facts in its list; other"
+  ]
+ },
+ {
+  "id": "V4",
+  "crate": "placement",
+  "function": "walk_chain",
+  "mutation": "ignore PlacementRelTo",
+  "rejected": true,
+  "strength": "mismatch",
+  "evidence": [
+   "proofs/Lib.antt: computed as far as they go, the two types differ only where one has `None` (expected) and the other has `p.in_",
+   "proofs/Lib.antt: as printed, the two types differ only where one has `option-Option-make-None {\ud835\udcc1} \u2115 \u2261 None \u00d7 x \u2261 [] \u228e ((x' : \u2115)"
+  ]
+ },
+ {
+  "id": "V5",
+  "crate": "placement",
+  "function": "eval_axis_placement",
+  "mutation": "exchange Axis and RefDirection",
+  "rejected": true,
+  "strength": "mismatch",
+  "evidence": [
+   "proofs/Lib.antt: as printed, the two types first differ where one has `p.match-axis_opt.value-field-0` (expected), right after ",
+   "proofs/Lib.antt: list a lemma about the terms that it did not look into; list the hypothesis that the call needs, or take `only",
+   "proofs/Lib.antt: computed as far as they go, the two types differ only where one has `p.match-axis_opt.value-field-1` (expected",
+   "proofs/Lib.antt: computed as far as they go, the two types differ only where one has `p.match-axis_opt.value-field-1` (expected",
+   "proofs/Lib.antt: computed as far as they go, the two types differ only where one has `p.match-axis_opt.value-field-1` (expected",
+   "proofs/Lib.antt: computed as far as they go, the two types differ only where one has `p.match-axis_opt.value-field-1` (expected"
+  ]
+ },
+ {
+  "id": "C1a",
+  "crate": "reftypes",
+  "function": "accepts",
+  "mutation": "accept any payload of a SELECT wrapper",
+  "rejected": true,
+  "strength": "fact",
+  "evidence": [
+   "proofs/Lib.antt: record `needs.accepts-known-83` has no field `accepts-in_3`",
+   "proofs/Lib.antt: record `needs.accepts-known-83` has no field `accepts-in_3`"
+  ]
+ },
+ {
+  "id": "C1b",
+  "crate": "reftypes",
+  "function": "accepts",
+  "mutation": "accept every generic aggregate",
+  "rejected": true,
+  "strength": "goal",
+  "evidence": [
+   "accepts: returns-then-fuel-gt0-clause-sound"
+  ]
+ },
+ {
+  "id": "C1c",
+  "crate": "reftypes",
+  "function": "decide_cell",
+  "mutation": "refuse every SELECT value",
+  "rejected": true,
+  "strength": "goal",
+  "evidence": [
+   "decide_cell: returns-then-domains-eq3-clause-complete"
+  ]
+ }
+]

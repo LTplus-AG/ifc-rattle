@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.dispatch.specs use Before
+from Rattle.dispatch.crate.given use find-given
+
+abbrev pub find {𝓁} : find-given {𝓁, _}
+find = record {
+  loop-i = λ p. (p.i ≤ length p.table.now) × Before p.key.now p.table.now p.i;
+  loop-i-measure = λ p. length p.table - p.i;
+}

@@ -1,0 +1,87 @@
+//! Each node shares its row's original byte buffer. Coordinate offsets
+//! start at the end of the keyword. Reference IDs keep occurrence order.
+#![targets("x86_64-linux")]
+#![total]
+use dimensions::Node;
+use parser::Row;
+
+fn payload(args: &[u8], kind: u8) -> Option<(Vec<(usize, usize)>, Vec<u32>)>
+    ensures sound { (cs : List (ℕ × ℕ)) (ids : List ℕ) → result ≡ Some (cs, ids) → specs.Payload args.now kind cs ids }
+    ensures complete { (cs : List (ℕ × ℕ)) (ids : List ℕ) → specs.Payload args.now kind cs ids → result ≡ Some (cs, ids) }
+{
+    if kind == 0 {
+        return Some((Vec::new(), refs::collect(args)?));
+    }
+    if kind == 2 {
+        return shape::decode(args, false);
+    }
+    if kind != 1 && kind != 3 {
+        return None;
+    }
+    let (coords, targets) = shape::decode(args, true)?;
+    if kind == 3 && !magnitude::nonzero(args, &coords) {
+        return None;
+    }
+    Some((coords, targets))
+}
+
+fn decode(bytes: &[u8], row: Row) -> Option<Node>
+    ensures sound { (n : specs.Node) → result ≡ Some n → specs.Object bytes.now row n }
+    ensures complete { (n : specs.Node) → specs.Object bytes.now row n → result ≡ Some n }
+{
+    let (id, key, h, _, end) = row;
+    if key >= h || h >= end || end > bytes.len() {
+        return None;
+    }
+    let kind = kinds::classify(bytes.split_at(h).0.split_at(key).1);
+    let args = bytes.split_at(end - 1).0.split_at(h).1;
+    let (coords, refs) = payload(args, kind)?;
+    Some((id, kind, coords, refs))
+}
+
+fn project(bytes: &[u8], rows: &[Row]) -> Option<Vec<Node>>
+    ensures sound { (ns : List specs.Node) → result ≡ Some ns → specs.Objects bytes.now rows.now ns }
+    ensures complete { (ns : List specs.Node) → specs.Objects bytes.now rows.now ns → result ≡ Some ns }
+{
+    let mut nodes = Vec::new();
+    for &row in rows {
+        nodes.push(decode(bytes, row)?);
+    }
+    Some(nodes)
+}
+
+/// Load the whole graph. Unknown entity types retain the keyword span,
+/// original record and every reference, and receive tag zero.
+pub fn load(bytes: &[u8]) -> Option<(Vec<Row>, Vec<Node>)>
+    ensures sound { (rs : List specs.Row) (ns : List specs.Node) → result ≡ Some (rs, ns) → specs.Model bytes.now rs ns }
+    ensures complete { (rs : List specs.Row) (ns : List specs.Node) → specs.Model bytes.now rs ns → result ≡ Some (rs, ns) }
+{
+    let (rows, error) = parser::parse(bytes);
+    if error.is_some() {
+        return None;
+    }
+    let ids = ids::index(&rows);
+    if !ids::unique(&ids) {
+        return None;
+    }
+    if !graph::links(bytes, &rows, &ids) {
+        return None;
+    }
+    let nodes = project(bytes, &rows)?;
+    if !dimensions::valid(&nodes) {
+        return None;
+    }
+    Some((rows, nodes))
+}
+
+pub fn covered(nodes: &[Node]) -> bool
+    ensures { result ≡ true → specs.Covered nodes.now }
+    ensures refused { result ≡ false → ¬ specs.Covered nodes.now }
+{
+    for node in nodes {
+        if node.1 == 0 {
+            return false;
+        }
+    }
+    true
+}

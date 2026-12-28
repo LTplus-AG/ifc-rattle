@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, length, ◌≤◌, ◌-◌
+from RattleOwnership.References use MutValue
+from Rattle.wire.specs use Rows
+from Rattle.wire.crate.given use records-given
+
+abbrev pub number-size : MutValue (List ℕ) → ℕ → ℕ
+number-size _ n = n
+
+abbrev pub records {𝓁} : records-given {𝓁, _}
+records = record {
+  loop-i = λ p. (p.i ≤ length p.rows.now) × Rows p.rows.now p.i p.out;
+  loop-i-measure = λ p. length p.rows - p.i;
+}

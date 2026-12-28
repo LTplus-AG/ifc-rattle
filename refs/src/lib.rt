@@ -1,0 +1,39 @@
+//! Ordered reference occurrences within a validated argument slice.
+//! Single-quoted text and block comments shield all their contents.
+#![targets("x86_64-linux")]
+#![total]
+
+fn walk(bytes: &[u8]) -> Option<Vec<u32>>
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Refs bytes.now ids }
+    ensures refused { result ≡ None → specs.NoRefs bytes.now }
+{
+    let mut ids = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == 39 {
+            i = scanner::literal(bytes, i + 1)?;
+            continue;
+        } else if b == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i = scanner::comment(bytes, i + 2)?;
+            continue;
+        } else if b == b'#' {
+            let (id, end) = scanner::number(bytes, i + 1)?;
+            ids.push(id);
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    Some(ids)
+}
+
+/// Keep duplicates and source order. The slice excludes the declaration's ID.
+/// No schema or value validation here. The caller validates argument syntax.
+pub fn collect(bytes: &[u8]) -> Option<Vec<u32>>
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.Refs bytes.now ids }
+    ensures refused { result ≡ None → specs.NoRefs bytes.now }
+    ensures complete { (ids : List ℕ) → specs.Refs bytes.now ids → result ≡ Some ids }
+{
+    walk(bytes)
+}

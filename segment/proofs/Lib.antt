@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+use Rattle.segment.crate.needs as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub measure-returns-clause-sound {𝓁} : needs.measure-returns-clause-sound-goal {𝓁}
+measure-returns-clause-sound p out eq =
+    let line = p.in_ok-line.field-0 in
+    let a = p.in_ok-left.field-0 in
+    let b = p.in_ok-right.field-0 in
+    (line.1, line.2, a.1, b.1, a.2,
+      grind (p.edge-line.ensures.sound line.0 line.1 line.2 p.in_ok-line.is),
+      grind only (eq, p.vertex-left.ensures.sound a.0 a.1 a.2 p.in_ok-left.is),
+      grind only (eq, p.if-dim-other.is, p.vertex-right.ensures.sound b.0 b.1 b.2 p.in_ok-right.is),
+      grind (p.squared-squared.ensures.sound _ p.in_ok-squared.is))

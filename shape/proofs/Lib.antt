@@ -1,0 +1,208 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.shape.crate.needs as needs
+from RattleGenerated.Prelude use
+    ℕ, List, Bool, length, true, false, Some, None, [], ◌∷◌, ◌≡◌, ◌≢◌, ◌++◌, ◌+◌, ◌<◌, ◌≤◌, inl, inr, ◌⊎◌, refl
+from Rattle.shape.specs use Mark, Entry, Coords, Rest, Shape, Close, Cursor, Arity
+from Rattle.shape.specs.Rest use last, more
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.scanner.specs.Numbers use digits_unique, no_number_clash
+from Rattle.values.specs.Numbers use decimal_unique, decimal_clash
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+mark_same : {bs : List ℕ} {s b c i j : ℕ} → Mark bs s b i → Mark bs s c j → (i ≡ j) × (b ≡ c)
+mark_same x y = grind (trivia_unique x.1 x.2 y.1 y.2)
+
+entry_same : {bs : List ℕ} {p : Bool} {s i j : ℕ} {xs a b : Coords} {ys c d : List ℕ}
+    → Entry bs p s xs ys i a c → Entry bs p s xs ys j b d → (i ≡ j) × (a ≡ b) × (c ≡ d)
+entry_same {i = i} {j = j} x y =
+    let start = trivia_unique x.1 x.2 y.1 y.2 in
+    elim x.3 [
+      | inl left ↦ elim y.3 [
+          | inl right ↦ grind (start, decimal_unique {j = j} left.2 (grind start))
+          | inr right ↦ absurd grind
+        ]
+      | inr left ↦ elim y.3 [
+          | inl right ↦ absurd grind
+          | inr right ↦
+              let eq = digits_unique {j = j} {w = right.0} left.5 (grind start) left.6 right.6 in
+              grind eq
+        ]
+    ]
+
+-- Existing output is a prefix of the result. At every iteration the
+-- remaining derivation determines exactly the same final output vectors.
+rest_size : {bs : List ℕ} {p : Bool} {cs : Coords} {ds : List ℕ} {s : ℕ} {xs : Coords} {ys : List ℕ}
+    → Rest bs p cs ds s xs ys → Arity p (length cs) (length ds)
+rest_size (last _ _ _ _ item done) = done.2
+rest_size (more _ _ _ _ _ _ _ item comma tail) = rest_size tail
+
+initial : {bs : List ℕ} {p : Bool} {i j : ℕ}
+    → Mark bs 0 40 i → Mark bs i 40 j → Cursor bs p j [] []
+initial x y cs ds =
+    (λ shape.
+       let i = mark_same x shape.2 in
+       let j = mark_same {c = 40} {j = shape.1} y (grind i) in
+       grind j,
+     λ tail. (_, _, x, y, tail, rest_size tail))
+
+first_entry : {bs : List ℕ} {p : Bool} {cs : Coords} {ds : List ℕ} {s : ℕ} {xs : Coords} {ys : List ℕ}
+    → Rest bs p cs ds s xs ys → (i : ℕ) × (a : Coords) × (b : List ℕ) × Entry bs p s xs ys i a b
+first_entry (last _ i _ _ e _) = (i, _, _, e)
+first_entry (more _ i _ _ a _ b e _ _) = (i, a, b, e)
+
+consume : {bs : List ℕ} {p : Bool} {s i j : ℕ} {xs a cs : Coords} {ys b ds : List ℕ}
+    → Entry bs p s xs ys i a b → Mark bs i 44 j → Rest bs p cs ds s xs ys → Rest bs p cs ds j a b
+consume x comma (last _ _ _ _ y done) =
+    let eq = entry_same x y in
+    let sep = mark_same {c = 41} {j = done.0} comma (grind eq) in
+    absurd omega
+consume x comma (more _ _ next _ _ _ _ y other tail) =
+    let eq = entry_same x y in
+    let sep = mark_same {c = 44} {j = next} comma (grind eq) in
+    grind (eq, sep)
+
+progress : {bs : List ℕ} {p : Bool} {s i j : ℕ} {xs a : Coords} {ys b : List ℕ}
+    → Cursor bs p s xs ys → Entry bs p s xs ys i a b → Mark bs i 44 j → Cursor bs p j a b
+progress {s = s} {i = i} {j = j} {xs = xs} {a = a} {ys = ys} {b = b} before e sep cs ds =
+    (λ shape. consume e sep ((before cs ds).0 shape),
+     λ rest. (before cs ds).1 (more s i j xs a ys b e sep rest))
+
+terminal : {bs : List ℕ} {p : Bool} {s i : ℕ} {xs a cs : Coords} {ys b ds : List ℕ}
+    → Entry bs p s xs ys i a b → ((j : ℕ) → Mark bs i 44 j → ⊥)
+    → Rest bs p cs ds s xs ys → (a ≡ cs) × (b ≡ ds) × Close bs p i (length a) (length b)
+terminal e stop (last _ _ _ _ x done) =
+    let eq = entry_same e x in
+    (eq.1, eq.2, grind eq)
+terminal e stop (more _ _ next _ _ _ _ x comma tail) =
+    absurd (stop next (grind (entry_same e x)))
+
+pub mark-returns-then-bytes-b-clause-complete {𝓁} : needs.mark-returns-then-bytes-b-clause-complete-goal {𝓁}
+mark-returns-then-bytes-b-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub mark-returns-clause-complete {𝓁} : needs.mark-returns-clause-complete-goal {𝓁}
+mark-returns-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    grind (trivia_unique t.sound t.ended m.1 m.2)
+
+pub read-returns-in_err-end-clause-complete {𝓁} : needs.read-returns-in_err-end-clause-complete-goal {𝓁}
+read-returns-in_err-end-clause-complete p j cs ds m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    let bad = p.decimal-end.ensures.refused p.in_err-end.is in
+    elim m.3 [
+      | inl n ↦ absurd (decimal_clash n.2 (grind same))
+      | inr r ↦ absurd grind
+    ]
+
+pub read-returns-then-points-clause-complete {𝓁} : needs.read-returns-then-points-clause-complete-goal {𝓁}
+read-returns-then-points-clause-complete p j cs ds m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    let dec = p.decimal-end.ensures.sound _ p.in_ok-end.is in
+    elim m.3 [
+      | inl n ↦ grind (same, decimal_unique {j = j} dec (grind same))
+      | inr r ↦ absurd grind
+    ]
+
+pub read-returns-then-bytes-ne35-clause-complete {𝓁} : needs.read-returns-then-bytes-ne35-clause-complete-goal {𝓁}
+read-returns-then-bytes-ne35-clause-complete p j cs ds m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    elim m.3 [
+      | inl n ↦ absurd grind
+      | inr r ↦ absurd (grind (same, at_bound p.args.bytes.now m.0 r.2))
+    ]
+
+pub read-returns-in_err-id-clause-complete {𝓁} : needs.read-returns-in_err-id-clause-complete-goal {𝓁}
+read-returns-in_err-id-clause-complete p j cs ds m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    let bad = p.number-id.ensures.refused p.in_err-id.is in
+    elim m.3 [
+      | inl n ↦ absurd grind
+      | inr r ↦ absurd (no_number_clash (grind same) r.5 r.3 r.4 r.6)
+    ]
+
+pub read-returns-clause-sound {𝓁} : needs.read-returns-clause-sound-goal {𝓁}
+read-returns-clause-sound p j returned =
+    let t = p.trivia-i.ensures in
+    let n = p.in_ok-id.field-0 in
+    let ok = p.number-id.ensures.value n.0 n.1 p.in_ok-id.is in
+    let stop = p.number-id.ensures.maximal n.0 n.1 p.in_ok-id.is in
+    (p.trivia-i.result, t.sound, t.ended,
+      inr (n.0, grind, grind, grind ok, grind, grind ok.2, grind stop, grind, grind))
+
+pub read-returns-clause-complete {𝓁} : needs.read-returns-clause-complete-goal {𝓁}
+read-returns-clause-complete p j cs ds m =
+    let actual = read-returns-clause-sound p p.in_ok-id.field-0.1 (grind) in
+    grind (entry_same actual m)
+
+pub close-returns-clause-complete {𝓁} : needs.close-returns-clause-complete-goal {𝓁}
+close-returns-clause-complete p done =
+    let first = p.mark.ensures.complete done.0 done.3 in
+    elim p.match-mark.branch [
+      | inl absent ↦ absurd grind
+      | inr present ↦
+          let second = present.mark-in-Some.ensures.complete done.1 (grind first) in
+          elim present.match-mark-in-Some.branch [
+            | inl absent ↦ absurd grind
+            | inr checked ↦
+                let t = checked.trivia.ensures in
+                let eof = trivia_unique t.sound t.ended (grind second) (inl refl) in
+                grind eof
+          ]
+    ]
+
+pub decode-returns-in_err-outer-clause-complete {𝓁} : needs.decode-returns-in_err-outer-clause-complete-goal {𝓁}
+decode-returns-in_err-outer-clause-complete p cs ds shape =
+    absurd (grind (p.mark-outer.ensures.complete shape.0 shape.2))
+
+pub decode-returns-in_err-pos-clause-complete {𝓁} : needs.decode-returns-in_err-pos-clause-complete-goal {𝓁}
+decode-returns-in_err-pos-clause-complete p cs ds shape =
+    let first = p.mark-outer.ensures.complete shape.0 shape.2 in
+    absurd (grind (p.mark-pos.ensures.complete shape.1 (grind first)))
+
+pub decode-items-init {𝓁} : needs.decode-items-init-goal {𝓁}
+decode-items-init p =
+    let outer = p.mark-outer.ensures.sound _ p.in_ok-outer.is in
+    let inner = p.mark-pos.ensures.sound _ p.in_ok-pos.is in
+    let start = initial {p = p.args.points} outer inner in
+    (grind, λ cs ds. grind (start cs ds))
+
+pub decode-items-preserved {𝓁} : needs.decode-items-preserved-goal {𝓁}
+decode-items-preserved p =
+    let entry = p.read-end.ensures.sound _ p.in_ok-end.is in
+    let comma = p.mark.ensures.sound _ p.in-Some.is in
+    (grind, progress p.items.invariant.1 entry comma)
+
+pub decode-returns-in_err-end-clause-complete {𝓁} : needs.decode-returns-in_err-end-clause-complete-goal {𝓁}
+decode-returns-in_err-end-clause-complete p cs ds shape =
+    let e = first_entry ((p.items.invariant.1 cs ds).0 shape) in
+    absurd (grind (p.read-end.ensures.complete e.0 e.1 e.2 e.3))
+
+pub decode-returns-then-not-close-clause-complete {𝓁} : needs.decode-returns-then-not-close-clause-complete-goal {𝓁}
+decode-returns-then-not-close-clause-complete p cs ds shape =
+    let entry = p.read-end.ensures.sound _ p.in_ok-end.is in
+    let rest = (p.items.invariant.1 cs ds).0 shape in
+    let done = terminal entry (λ j comma. grind (p.mark.ensures.complete j comma)) rest in
+    absurd (grind (p.close.ensures.complete (grind done.2)))
+
+pub decode-returns-in-None-clause-sound {𝓁} : needs.decode-returns-in-None-clause-sound-goal {𝓁}
+decode-returns-in-None-clause-sound p cs ds returned =
+    let item = p.read-end.ensures.sound _ p.in_ok-end.is in
+    let done = p.close.ensures.sound p.if-not-close.is in
+    let a = p.items in
+    (a.invariant.1 cs ds).1 (last a.pos p.in_ok-end.field-0 a.xs a.ys (grind item) (grind done))
+
+pub decode-returns-in-None-clause-complete {𝓁} : needs.decode-returns-in-None-clause-complete-goal {𝓁}
+decode-returns-in-None-clause-complete p cs ds shape =
+    let entry = p.read-end.ensures.sound _ p.in_ok-end.is in
+    let rest = (p.items.invariant.1 cs ds).0 shape in
+    let done = terminal entry (λ j comma. grind (p.mark.ensures.complete j comma)) rest in
+    grind done

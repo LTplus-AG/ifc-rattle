@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.roles.specs use Clear, Count
+from Rattle.roles.crate.given use member-given, count-given
+
+abbrev pub member {𝓁} : member-given {𝓁, _}
+member = record {
+  loop-i = λ p. (p.i ≤ length p.ids.now) × Clear p.ids.now p.target p.i;
+  loop-i-measure = λ p. length p.ids - p.i;
+}
+
+abbrev pub count {𝓁} : count-given {𝓁, _}
+count = record {
+  loop-i = λ p. (p.n ≤ p.i) × (p.i ≤ length p.events.now) × Count p.events.now p.target p.tag p.i p.n;
+  loop-i-measure = λ p. length p.events - p.i;
+}

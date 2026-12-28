@@ -1,0 +1,54 @@
+//! Exact numerator for coordinates in units of 10^-18.
+#![total]
+#![targets("x86_64-linux")]
+
+pub type XYZ = (u128, u128, u128);
+
+fn delta(a: u128, b: u128) -> u128
+    ensures { result ≡ specs.delta a b }
+{
+    if a >= b { return a - b; }
+    b - a
+}
+
+fn component(a: u128, b: u128) -> Option<u128>
+    ensures sound { (v : ℕ) → result ≡ Some v → v ≡ specs.distance_component a b }
+{
+    let d = delta(a, b);
+    if d > 18446744073709551615 {
+        return None;
+    }
+    prove! { d * d ≤ 340282366920938463426481119284349108225 };
+    Some(d * d)
+}
+
+fn sum(x: u128, y: u128) -> Option<u128>
+    ensures sound { (v : ℕ) → result ≡ Some v → v ≡ x + y }
+    ensures complete { x + y ≤ 340282366920938463463374607431768211455 → result ≡ Some (x + y) }
+{
+    if x > 340282366920938463463374607431768211455 - y {
+        return None;
+    }
+    Some(x + y)
+}
+
+pub fn squared(a: XYZ, b: XYZ) -> Option<u128>
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Squared a b v }
+{
+    let x = component(a.0, b.0)?;
+    let y = component(a.1, b.1)?;
+    let z = component(a.2, b.2)?;
+    let xy = sum(x, y)?;
+    sum(xy, z)
+}
+
+pub fn number(out: &mut Vec<u8>, n: u128)
+    ensures { specs.Number out.old n out.new }
+{
+    if n < 10 {
+        out.push(b'0' + n as u8);
+        return;
+    }
+    number(out, n / 10);
+    out.push(b'0' + (n % 10) as u8);
+}

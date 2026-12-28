@@ -1,0 +1,117 @@
+//! Batch row-major frame composition. See compose/README.md for the protocol.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn read(bytes: &[u8], start: usize, separator: u8) -> Option<(i64, usize)> {
+    if start >= bytes.len() { return None; }
+    let negative = bytes[start] == b'-';
+    let mut i = if negative { start + 1 } else { start };
+    let begin = i;
+    let mut n: u128 = 0;
+    while i < bytes.len() && bytes[i] >= b'0' && bytes[i] <= b'9' {
+        n = n * 10 + (bytes[i] - b'0') as u128;
+        if n > 9223372036854775808 { return None; }
+        i += 1;
+    }
+    if i == begin || i == bytes.len() || bytes[i] != separator { return None; }
+    let signed = if negative { -(n as i128) } else { n as i128 };
+    if signed > 9223372036854775807 { return None; }
+    Some((signed as i64, i + 1))
+}
+
+fn coeff(bytes: &[u8], start: usize) -> Option<(i32, usize)> {
+    let (n, i) = read(bytes, start, b' ')?;
+    if n < -2147483648 || n > 2147483647 { return None; }
+    Some((n as i32, i))
+}
+
+fn row(bytes: &[u8], start: usize) -> Option<((i32, i32, i32, i32), usize)> {
+    let (a, i) = coeff(bytes, start)?;
+    let (b, j) = coeff(bytes, i)?;
+    let (c, k) = coeff(bytes, j)?;
+    let (d, l) = coeff(bytes, k)?;
+    Some(((a,b,c,d), l))
+}
+
+fn number(out: &mut Vec<u8>, n: i128) {
+    if n < 0 {
+        out.push(b'-');
+        precise::number(out, (-n) as u128);
+    } else {
+        precise::number(out, n as u128);
+    }
+}
+
+fn inner(bytes: &[u8], start: usize) -> Option<((i64, i64, i64, i64), usize)> {
+    let (a, i) = read(bytes, start, b' ')?;
+    let (b, j) = read(bytes, i, b' ')?;
+    let (c, k) = read(bytes, j, b' ')?;
+    let (d, l) = read(bytes, k, b' ')?;
+    Some(((a,b,c,d), l))
+}
+
+fn emit(out: &mut Vec<u8>, r: compose::Wide, end: u8) {
+    number(out, r.0);
+    out.push(b' ');
+    number(out, r.1);
+    out.push(b' ');
+    number(out, r.2);
+    out.push(b' ');
+    number(out, r.3);
+    out.push(end);
+}
+
+fn apply(bytes: &[u8], start: usize, out: &mut Vec<u8>) -> Option<usize> {
+    let (x, i) = row(bytes, start)?;
+    let (y, j) = row(bytes, i)?;
+    let (z, k) = row(bytes, j)?;
+    let (a, l) = inner(bytes, k)?;
+    let (b, m) = inner(bytes, l)?;
+    let (c, n) = inner(bytes, m)?;
+    let (w, end) = read(bytes, n, b'\n')?;
+    let product = compose::chain(x, y, z, a, b, c, w);
+    emit(out, product.0, b' ');
+    emit(out, product.1, b' ');
+    emit(out, product.2, b'\n');
+    Some(end)
+}
+
+// C followed by one space and any number of 12-entry frames, each
+// terminated by a space. LF ends the request. Child frames come first.
+fn sequence(bytes: &[u8], start: usize, out: &mut Vec<u8>) -> Option<usize> {
+    if start + 1 >= bytes.len() || bytes[start + 1] != b' ' { return None; }
+    let mut i = start + 2;
+    let mut steps = Vec::new();
+    while i < bytes.len() && bytes[i] != b'\n' {
+        let (x, j) = row(bytes, i)?;
+        let (y, k) = row(bytes, j)?;
+        let (z, end) = row(bytes, k)?;
+        steps.push((x, y, z));
+        i = end;
+    }
+    if i == bytes.len() { return None; }
+    let product = chain::compose_all(&steps)?;
+    emit(out, product.0, b' ');
+    emit(out, product.1, b' ');
+    emit(out, product.2, b'\n');
+    Some(i + 1)
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < input.len() {
+        let result = if input[i] == b'C' {
+            sequence(&input, i, &mut out)
+        } else {
+            apply(&input, i, &mut out)
+        };
+        let Some(end) = result else { return 1; };
+        i = end;
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

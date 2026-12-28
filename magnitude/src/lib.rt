@@ -1,0 +1,50 @@
+//! A direction has nonzero magnitude iff at least one decimal mantissa
+//! contains a nonzero digit. No conversion to floating point is involved.
+#![targets("x86_64-linux")]
+#![total]
+
+fn component(bytes: &[u8], start: usize, end: usize) -> bool
+    ensures { result ≡ true → specs.PositiveDigit bytes.now start end }
+    ensures refused { result ≡ false → ¬ specs.PositiveDigit bytes.now start end }
+{
+    if start >= end || end > bytes.len() {
+        return false;
+    }
+    let mut i = start;
+    while i < end {
+        let b = bytes[i];
+        if b == b'E' || b == b'e' {
+            return false;
+        }
+        if b >= b'1' && b <= b'9' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn any(bytes: &[u8], coords: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.Nonzero bytes.now coords.now }
+    ensures refused { result ≡ false → ¬ specs.Nonzero bytes.now coords.now }
+{
+    let mut i = 0;
+    while i < coords.len() {
+        let (start, end) = coords[i];
+        if component(bytes, start, end) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Use half-open decimal spans from the shape reader. Empty, reversed and
+/// out-of-range spans cannot witness a nonzero value. Syntax is checked upstream.
+pub fn nonzero(bytes: &[u8], coords: &[(usize, usize)]) -> bool
+    ensures { result ≡ true → specs.Nonzero bytes.now coords.now }
+    ensures refused { result ≡ false → ¬ specs.Nonzero bytes.now coords.now }
+    ensures complete { specs.Nonzero bytes.now coords.now → result ≡ true }
+{
+    any(bytes, coords)
+}

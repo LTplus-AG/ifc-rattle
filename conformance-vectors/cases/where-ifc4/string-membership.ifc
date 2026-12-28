@@ -1,0 +1,10 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('string-membership.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCBLOBTEXTURE(.T.,.T.,$,$,$,'\X\50NG',"0FF");
+ENDSEC;
+END-ISO-10303-21;

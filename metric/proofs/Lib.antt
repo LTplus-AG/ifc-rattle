@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.metric.crate.needs as needs
+from native.Nat use mul-le-mul
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub square-prove {𝓁} : needs.square-prove-goal {𝓁}
+square-prove p = mul-le-mul p.requires p.requires

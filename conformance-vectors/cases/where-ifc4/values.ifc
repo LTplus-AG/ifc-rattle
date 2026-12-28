@@ -1,0 +1,14 @@
+ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');
+FILE_NAME('values.ifc','2026-12-28T00:00:00',('conformance-vectors'),(''),'','','');
+FILE_SCHEMA(('IFC4'));
+ENDSEC;
+DATA;
+#1=IFCQUANTITYLENGTH('l',$,$,-1.,$);
+#2=IFCPROPERTYLISTVALUE('a',$,(IFCLABEL('x'),IFCREAL(1.)),$);
+#3=IFCTABLE($,(#4,#5),$);
+#4=IFCTABLEROW((IFCLABEL('a')),$);
+#5=IFCTABLEROW((IFCLABEL('a'),IFCLABEL('b')),$);
+ENDSEC;
+END-ISO-10303-21;

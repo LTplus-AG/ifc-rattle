@@ -1,0 +1,134 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.positive.crate.needs as needs
+from RattleGenerated.Prelude use None
+from RattleGenerated.Prelude use ℕ, List, [], ◌∷◌, ◌≡◌, refl
+from Rattle.scanner.specs.Numbers use key_unique, key_first, class_clash
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.values.specs.Numbers use decimal_clash, decimal_unique
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.magnitude.specs use Nonzero, PositiveDigit
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mark-returns-then-bytes-b-clause-complete {𝓁} : needs.mark-returns-then-bytes-b-clause-complete-goal {𝓁}
+mark-returns-then-bytes-b-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub mark-returns-clause-complete {𝓁} : needs.mark-returns-clause-complete-goal {𝓁}
+mark-returns-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    grind (trivia_unique t.sound t.ended m.1 m.2)
+
+pub inspect-returns-in_err-spans-clause-complete {𝓁} : needs.inspect-returns-in_err-spans-clause-complete-goal {𝓁}
+inspect-returns-in_err-spans-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub inspect-returns-then-field-len-clause-complete {𝓁} : needs.inspect-returns-then-field-len-clause-complete-goal {𝓁}
+inspect-returns-then-field-len-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub inspect-returns-then-b-end-clause-complete {𝓁} : needs.inspect-returns-then-b-end-clause-complete-goal {𝓁}
+inspect-returns-then-b-end-clause-complete p at witness =
+    grind (p.split-spans.ensures.complete witness.4 (grind witness.5))
+
+pub locate-returns-then-row_index-len-clause-complete {𝓁} : needs.locate-returns-then-row_index-len-clause-complete-goal {𝓁}
+locate-returns-then-row_index-len-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind parsed
+
+pub locate-returns-in_err-at-clause-complete {𝓁} : needs.locate-returns-in_err-at-clause-complete-goal {𝓁}
+locate-returns-in_err-at-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))
+
+pub locate-returns-clause-complete {𝓁} : needs.locate-returns-clause-complete-goal {𝓁}
+locate-returns-clause-complete p rows at witness =
+    let parsed = p.parse-rows.ensures.complete rows None witness.0 in
+    grind (parsed, p.inspect-at.ensures.complete at (grind parsed))
+
+
+pub name-returns-in_err-h-clause-complete {𝓁} : needs.name-returns-in_err-h-clause-complete-goal {𝓁}
+name-returns-in_err-h-clause-complete p h m =
+    let first = key_first m.0 in
+    absurd (class_clash (p.keyword-h.ensures.refused p.in_err-h.is) first.1 first.2)
+
+pub name-returns-then-not-same-clause-complete {𝓁} : needs.name-returns-then-not-same-clause-complete-goal {𝓁}
+name-returns-then-not-same-clause-complete p h m =
+    let name = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let stop = p.keyword-h.ensures.maximal _ p.in_ok-h.is in
+    grind (key_unique name m.0 stop m.1)
+
+pub name-returns-clause-complete {𝓁} : needs.name-returns-clause-complete-goal {𝓁}
+name-returns-clause-complete p h m =
+    let name = p.keyword-h.ensures.sound _ p.in_ok-h.is in
+    let stop = p.keyword-h.ensures.maximal _ p.in_ok-h.is in
+    grind (key_unique name m.0 stop m.1)
+
+pub zero-returns-in_err-end-clause-complete {𝓁} : needs.zero-returns-in_err-end-clause-complete-goal {𝓁}
+zero-returns-in_err-end-clause-complete p at end m =
+    let t = p.trivia-at.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    absurd (decimal_clash {i = end} (grind eq) (p.decimal-end.ensures.refused p.in_err-end.is))
+
+pub zero-returns-then-nonzero-clause-complete {𝓁} : needs.zero-returns-then-nonzero-clause-complete-goal {𝓁}
+zero-returns-then-nonzero-clause-complete p at end m =
+    let t = p.trivia-at.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let dec = p.decimal-end.ensures.sound _ p.in_ok-end.is in
+    let stop = decimal_unique {j = end} dec (grind eq) in
+    let n = p.nonzero.ensures.value p.if-nonzero.is in
+    absurd (m.6 (grind (eq, stop, n)))
+
+pub zero-returns-clause-complete {𝓁} : needs.zero-returns-clause-complete-goal {𝓁}
+zero-returns-clause-complete p at end m =
+    let t = p.trivia-at.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let dec = p.decimal-end.ensures.sound _ p.in_ok-end.is in
+    let stop = decimal_unique {j = end} dec (grind eq) in
+    grind (eq, stop)
+
+pub wrapped-returns-in_err-inner-clause-complete {𝓁} : needs.wrapped-returns-in_err-inner-clause-complete-goal {𝓁}
+wrapped-returns-in_err-inner-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    grind inner
+
+pub wrapped-returns-in_err-at-clause-complete {𝓁} : needs.wrapped-returns-in_err-at-clause-complete-goal {𝓁}
+wrapped-returns-in_err-at-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.zero-at.ensures.complete at m.2 (grind inner) in
+    grind z
+
+pub wrapped-returns-in_err-close-clause-complete {𝓁} : needs.wrapped-returns-in_err-close-clause-complete-goal {𝓁}
+wrapped-returns-in_err-close-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.zero-at.ensures.complete at m.2 (grind inner) in
+    grind (p.mark-close.ensures.complete p.args.end (grind z))
+
+pub wrapped-returns-then-close-end-clause-complete {𝓁} : needs.wrapped-returns-then-close-end-clause-complete-goal {𝓁}
+wrapped-returns-then-close-end-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.zero-at.ensures.complete at m.2 (grind inner) in
+    grind (p.mark-close.ensures.complete p.args.end (grind z))
+
+pub wrapped-returns-clause-complete {𝓁} : needs.wrapped-returns-clause-complete-goal {𝓁}
+wrapped-returns-clause-complete p at m =
+    let h = p.name-h.ensures.complete m.0 m.3 in
+    let inner = p.mark-inner.ensures.complete m.1 (grind h) in
+    let z = p.zero-at.ensures.complete at m.2 (grind inner) in
+    grind z
+
+pub inspect-returns-in_err-at-clause-complete {𝓁} : needs.inspect-returns-in_err-at-clause-complete-goal {𝓁}
+inspect-returns-in_err-at-clause-complete p at m =
+    let spans = p.split-spans.ensures.complete m.4 (grind m.5) in
+    grind (p.wrapped-at.ensures.complete at (grind spans))
+
+pub inspect-returns-clause-complete {𝓁} : needs.inspect-returns-clause-complete-goal {𝓁}
+inspect-returns-clause-complete p at m =
+    let spans = p.split-spans.ensures.complete m.4 (grind m.5) in
+    grind (p.wrapped-at.ensures.complete at (grind spans))

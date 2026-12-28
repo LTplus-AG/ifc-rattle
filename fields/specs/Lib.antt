@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ℕ, List, length, [], ◌∷◌, ◌≡◌, ◌++◌, ◌+◌, ◌⊎◌
+from Rattle.scanner.specs use At, Ended, Trivia
+pub from Rattle.values.specs use Parse, atom, Arguments
+
+abbrev pub Spans : Type 0
+Spans = List (ℕ × ℕ)
+
+abbrev pub Opening : List ℕ → ℕ → Type 0
+Opening bs i = (k : ℕ) × Trivia bs 0 k × Ended bs k × At bs k 40 × Trivia bs (k + 1) i × Ended bs i
+
+abbrev pub Entry : List ℕ → ℕ → ℕ → ℕ → Type 0
+Entry bs i end sep = Parse bs 127 atom i end
+    × Trivia bs end sep × Ended bs sep
+
+abbrev pub Closing : List ℕ → ℕ → Type 0
+Closing bs i = At bs i 41 × Trivia bs (i + 1) (length bs)
+
+-- Each value contributes its exact half-open span, excluding trivia.
+pub data Rest (bs : List ℕ) (out : Spans) : ℕ → Spans → Type 0 where
+  last : (i end sep : ℕ) (xs : Spans) → Entry bs i end sep → Closing bs sep
+      → out ≡ xs ++ [ (i, end) ] → Rest bs out i xs
+  more : (i end sep next : ℕ) (xs : Spans) → Entry bs i end sep → At bs sep 44
+      → Trivia bs (sep + 1) next → Ended bs next
+      → Rest bs out next (xs ++ [ (i, end) ]) → Rest bs out i xs
+
+abbrev pub Fields : List ℕ → Spans → Type 0
+Fields bs out = (i : ℕ) × Opening bs i × ((Closing bs i × (out ≡ [])) ⊎ Rest bs out i [])
+
+abbrev pub Cursor : List ℕ → ℕ → ℕ → Spans → Type 0
+Cursor bs start i xs = (out : Spans) →
+    (Rest bs out start [] → Rest bs out i xs) × (Rest bs out i xs → Rest bs out start [])

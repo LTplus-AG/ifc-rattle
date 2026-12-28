@@ -1,0 +1,122 @@
+//! Exact local coordinates in 10^-18 units, with a bias of 1000 whole units.
+#![targets("x86_64-linux")]
+#![total]
+
+fn sign(bytes: &[u8]) -> (usize, bool)
+    ensures { specs.Sign bytes.now result.0 result.1 }
+    ensures bound { result.0 ≤ length bytes.now }
+    ensures complete { (s : ℕ) (neg : Bool) → specs.Sign bytes.now s neg → result ≡ (s, neg) }
+{
+    if bytes.len() > 0 {
+        if bytes[0] == b'-' { return (1, true); }
+        if bytes[0] == b'+' { return (1, false); }
+    }
+    (0, false)
+}
+
+// Even before right-padding, a coefficient above the limit cannot fit.
+fn run(bytes: &[u8], start: usize, prefix: u128) -> Option<(usize, u128)>
+    requires { (start ≤ length bytes.now) × (prefix ≤ 1000000000000000000000) }
+    ensures sound { (j v : ℕ) → result ≡ Some (j, v) → specs.Run bytes.now start prefix j v }
+    ensures bound { (j v : ℕ) → result ≡ Some (j, v) → v ≤ 1000000000000000000000 }
+{
+    let mut i = start;
+    let mut n = prefix;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return Some((i, n));
+        }
+        n = n * 10 + (b - b'0') as u128;
+        if n > 1000000000000000000000 {
+            return None;
+        }
+        i += 1;
+    }
+    Some((i, n))
+}
+
+fn mantissa(bytes: &[u8], start: usize) -> Option<(usize, u128, usize)>
+    requires { start ≤ length bytes.now }
+    ensures sound {
+        (j v k : ℕ) → result ≡ Some (j, v, k) → specs.Mantissa bytes.now start j v k
+    }
+    ensures bound {
+        (j v k : ℕ) → result ≡ Some (j, v, k) → (j ≤ length bytes.now) × (v ≤ 1000000000000000000000)
+    }
+{
+    let (j, whole) = run(bytes, start, 0)?;
+    if j < bytes.len() && bytes[j] == b'.' {
+        let (end, raw) = run(bytes, j + 1, whole)?;
+        if j == start && end == j + 1 {
+            return None;
+        }
+        return Some((end, raw, end - (j + 1)));
+    }
+    if j == start {
+        return None;
+    }
+    Some((j, whole, 0))
+}
+
+fn exponent(bytes: &[u8], i: usize) -> Option<usize>
+    requires { i ≤ length bytes.now }
+    ensures sound { (e : ℕ) → result ≡ Some e → specs.Exponent bytes.now i e }
+    ensures complete { (e : ℕ) → specs.Exponent bytes.now i e → result ≡ Some e }
+{
+    if i == bytes.len() {
+        return Some(0);
+    }
+    if bytes.len() - i != 3 || (bytes[i] != b'E' && bytes[i] != b'e') || bytes[i + 1] != b'-' {
+        return None;
+    }
+    let b = bytes[i + 2];
+    if b < b'0' || b > b'9' {
+        return None;
+    }
+    Some((b - b'0') as usize)
+}
+
+fn pad(raw: u128, zeros: usize) -> Option<u128>
+    requires { raw ≤ 1000000000000000000000 }
+    ensures sound { (m : ℕ) → result ≡ Some m → specs.Padded raw zeros m }
+    ensures bound { (m : ℕ) → result ≡ Some m → m ≤ 1000000000000000000000 }
+{
+    let mut n = raw;
+    let mut i = 0;
+    while i < zeros {
+        n *= 10;
+        if n > 1000000000000000000000 {
+            return None;
+        }
+        i += 1;
+    }
+    Some(n)
+}
+
+fn magnitude(bytes: &[u8], start: usize) -> Option<u128>
+    requires { start ≤ length bytes.now }
+    ensures sound { (m : ℕ) → result ≡ Some m → specs.Magnitude bytes.now start m }
+    ensures bound { (m : ℕ) → result ≡ Some m → m ≤ 1000000000000000000000 }
+{
+    let (end, raw, places) = mantissa(bytes, start)?;
+    let e = exponent(bytes, end)?;
+    if places > 18 || e > 18 - places {
+        return None;
+    }
+    pad(raw, 18 - (places + e))
+}
+
+/// Parse an entire decimal token in [-1000, 1000]. A single negative
+/// exponent digit counts toward the maximum of 18 fractional places.
+pub fn parse(bytes: &[u8]) -> Option<u128>
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Wide bytes.now v }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2000000000000000000000 }
+{
+    let (start, negative) = sign(bytes);
+    let m = magnitude(bytes, start)?;
+    if negative {
+        return Some(1000000000000000000000 - m);
+    }
+    Some(1000000000000000000000 + m)
+}

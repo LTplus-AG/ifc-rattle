@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, true, eqb, ◌||◌, ◌≡◌, ◌<◌, ◌≤◌, ◌+◌, ◌-◌
+from Rattle.scanner.specs use At, digit, letter
+
+-- ASCII A-Z, a-z, 0-9, underscore or dollar.
+abbrev pub symbol : ℕ → Bool
+symbol b = letter b || digit b || eqb b 95 || eqb b 36
+
+abbrev pub Alphabet : List ℕ → ℕ → ℕ → Type 0
+Alphabet bs start end =
+    (i b : ℕ) → start ≤ i → i < end → At bs i b → symbol b ≡ true
+
+-- A raw, quoted STEP string in original byte coordinates. The leading
+-- character carries only two bits, leaving 21 six-bit symbols.
+abbrev pub Valid : List ℕ → ℕ → ℕ → Type 0
+Valid bs start end =
+    (end ≡ start + 24) × (end ≤ length bs)
+    × At bs start 39 × At bs (end - 1) 39
+    × ((b : ℕ) → At bs (start + 1) b → (48 ≤ b) × (b ≤ 51))
+    × Alphabet bs (start + 2) (end - 1)

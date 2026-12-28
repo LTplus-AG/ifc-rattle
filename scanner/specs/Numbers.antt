@@ -1,0 +1,78 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, ◌+◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, length
+from Rattle.scanner.specs.Grammar use At, Digits, digit, letter, Key, key_rest, NotClass, NoNumber
+from Rattle.scanner.specs.Grammar.Digits use empty, append_digit
+from Rattle.scanner.specs.Grammar.Key use first, more
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+pub class_clash : {bs : List ℕ} {i b : ℕ} {cls : ℕ → Bool}
+    → NotClass cls bs i → At bs i b → cls b ≡ true → ⊥
+class_clash {bs} {i} (inl end) atb ok = omega (at_bound bs i atb)
+class_clash (inr bad) atb ok = grind
+
+digits_lo : {bs : List ℕ} {s i v : ℕ} → Digits bs s i v → s ≤ i
+digits_lo empty = omega
+digits_lo (append_digit i v b prev atb ok) = omega (digits_lo prev)
+
+pub digits_stop : {bs : List ℕ} {s i v j : ℕ}
+    → Digits bs s i v → NotClass digit bs j → s ≤ j → i ≤ j
+digits_stop empty stop lo = lo
+digits_stop {j} (append_digit i v b prev atb ok) stop lo =
+    let cases : (i < j) ⊎ (i ≡ j) = omega (digits_stop prev stop lo) in
+    elim cases [
+      | inl lt ↦ omega
+      | inr eq ↦ absurd (class_clash {b = b} stop (rw (← eq) atb) ok)
+    ]
+
+pub digits_same : {bs : List ℕ} {s i v j w : ℕ}
+    → Digits bs s i v → Digits bs s j w → i ≡ j → v ≡ w
+digits_same empty empty eq = omega
+digits_same empty (append_digit k x b ds atb ok) eq = absurd (omega (digits_lo ds))
+digits_same (append_digit i v b ds atb ok) empty eq = absurd (omega (digits_lo ds))
+digits_same (append_digit i v b ds atb ok) (append_digit j w c es atc yes_c) eq =
+    grind (digits_same ds es omega)
+
+pub digits_unique : {bs : List ℕ} {s i v j w : ℕ}
+    → Digits bs s i v → Digits bs s j w → NotClass digit bs i → NotClass digit bs j
+    → (i ≡ j) × (v ≡ w)
+digits_unique ds es si sj =
+    let ends = digits_stop ds sj (digits_lo es) in
+    let starts = digits_stop es si (digits_lo ds) in
+    (omega, digits_same ds es omega)
+
+digits_le : {bs : List ℕ} {s i v j w : ℕ}
+    → Digits bs s i v → Digits bs s j w → i ≤ j → v ≤ w
+digits_le ds empty le = omega (digits_same ds empty (omega (digits_lo ds)))
+digits_le {bs} {s} {i} ds (append_digit j w c es atc ok) le =
+    let cases : (i ≤ j) ⊎ (i ≡ j + 1) = omega in
+    elim cases [
+      | inl lt ↦ omega (digits_le ds es lt)
+      | inr eq ↦ omega (digits_same ds (append_digit j w c es atc ok) eq)
+    ]
+
+pub no_number_clash : {bs : List ℕ} {s j v : ℕ}
+    → NoNumber bs s → Digits bs s j v → s < j → v ≤ 4294967295 → NotClass digit bs j → ⊥
+no_number_clash (inl stop) ds nonempty fits last = omega (digits_stop ds stop omega)
+no_number_clash (inr bad) ds nonempty fits last =
+    omega (digits_le bad.2 ds (digits_stop bad.2 last omega))
+
+pub key_first : {bs : List ℕ} {s i : ℕ} → Key bs s i → (b : ℕ) × At bs s b × (letter b ≡ true)
+key_first (first b atb ok) = (b, atb, ok)
+key_first (more i b prev atb ok) = key_first prev
+
+pub key_lo : {bs : List ℕ} {s i : ℕ} → Key bs s i → s < i
+key_lo (first b atb ok) = omega
+key_lo (more i b prev atb ok) = omega (key_lo prev)
+
+key_stop : {bs : List ℕ} {s i j : ℕ}
+    → Key bs s i → NotClass key_rest bs j → s < j → i ≤ j
+key_stop (first b atb ok) stop lo = omega
+key_stop {j} (more i b prev atb ok) stop lo =
+    let cases : (i < j) ⊎ (i ≡ j) = omega (key_stop prev stop lo) in
+    elim cases [
+      | inl lt ↦ omega
+      | inr eq ↦ absurd (class_clash {b = b} stop (rw (← eq) atb) ok)
+    ]
+
+pub key_unique : {bs : List ℕ} {s i j : ℕ}
+    → Key bs s i → Key bs s j → NotClass key_rest bs i → NotClass key_rest bs j → i ≡ j
+key_unique a b si sj = omega (key_stop a sj (key_lo b), key_stop b si (key_lo a))

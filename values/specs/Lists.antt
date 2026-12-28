@@ -1,0 +1,192 @@
+from Prim.Native.Nat use suc, zero
+from std.Path use subst
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, ◌≡◌, ◌<◌, ◌+◌, ◌-◌, ◌⊎◌, inl, inr, refl
+from Rattle.scanner.specs use Trivia, Ended, Stopped, At, Away
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.scanner.specs.Records use ended_at, clash
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.values.specs.Grammar use Parse, Fault, Arguments, Refusal
+from Rattle.values.specs.Grammar.Kind use atom, complete, pending
+from Rattle.values.specs.Grammar.Parse use begin, comma, empty, finish
+from Rattle.values.specs.Grammar.Fault use absent, item, separator
+
+-- The induction hypothesis offered to the atom lemmas at depth d.
+abbrev pub Groups : List ℕ → ℕ → Type 0
+Groups bs d = (0 < d) → (s j : ℕ) (t : Bool) → Parse bs (d - 1) (complete t) s j →
+    ((k : ℕ) → Parse bs (d - 1) (complete t) s k → j ≡ k) × (Fault bs (complete t) s (d - 1) → ⊥)
+
+-- Turn the comma-terminated prefix into a forward list with a known last item.
+-- Each cursor is at the first byte of an atom, after any leading trivia.
+data Tail (bs : List ℕ) (d : ℕ) (t : Bool) (end : ℕ) : ℕ → Type 0 where
+  last : (j k c : ℕ) → Parse bs d atom j k → Trivia bs k c → At bs c 41
+      → end ≡ c + 1 → Tail bs d t end j
+  next : (j k c n : ℕ) → Parse bs d atom j k → Trivia bs k c → At bs c 44
+      → t ≡ false → Trivia bs (c + 1) n → Tail bs d t end n → Tail bs d t end j
+
+abbrev Head : List ℕ → ℕ → Bool → ℕ → ℕ → Type 0
+Head bs d t s z = (j : ℕ) × Trivia bs (s + 1) j × Tail bs d t z j
+
+prepend : {bs : List ℕ} {d s i z : ℕ} {t : Bool}
+    → Parse bs d (pending t) s i → Tail bs d t z i → Head bs d t s z
+prepend (begin _ _ j _ _ gap) tail = (j, gap, tail)
+prepend (comma _ _ j k c n prior a tr at gap) tail =
+    prepend prior (next j k c n a tr at refl gap tail)
+
+opened : {bs : List ℕ} {d s i : ℕ} {t : Bool}
+    → Parse bs d (pending t) s i → At bs s 40
+opened (begin _ _ _ _ op _) = op
+opened (comma _ _ _ _ _ _ prior _ _ _ _) = opened prior
+
+abbrev View : List ℕ → ℕ → Bool → ℕ → ℕ → Type 0
+View bs d t s z = At bs s 40 ×
+    (((j : ℕ) × (t ≡ false) × Trivia bs (s + 1) j × At bs j 41 × (z ≡ j + 1))
+      ⊎ Head bs d t s z)
+
+view : {bs : List ℕ} {d s z : ℕ} {t : Bool}
+    → Parse bs d (complete t) s z → View bs d t s z
+view (empty d s j op gap at) = (op, inl (j, refl, gap, at, refl))
+view (finish d s j k c t prior a gap at) =
+    (opened prior, inr (prepend prior (last j k c a gap at refl)))
+
+close_stop : {bs : List ℕ} {i : ℕ} → At bs i 41 → Ended bs i
+close_stop at = ended_at at (grind) (λ p. grind)
+
+comma_stop : {bs : List ℕ} {i : ℕ} → At bs i 44 → Ended bs i
+comma_stop at = ended_at at (grind) (λ p. grind)
+
+mod _ (atom_starts_raw : (bs : List ℕ) (d i j : ℕ) → Parse bs d atom i j → Stopped bs i × Away bs i 41)
+      (atom_unique_raw : (bs : List ℕ) (d i j k : ℕ) → Groups bs d → Parse bs d atom i j → Parse bs d atom i k → j ≡ k)
+      (atom_clash_raw : (bs : List ℕ) (d i j : ℕ) → Groups bs d → Parse bs d atom i j → Fault bs atom i d → ⊥)
+      where
+
+  atom_starts : {bs : List ℕ} {d i j : ℕ} → Parse bs d atom i j → Stopped bs i × Away bs i 41
+  atom_starts {bs} {d} {i} {j} = atom_starts_raw bs d i j
+
+  atom_unique : {bs : List ℕ} {d i j k : ℕ} → Groups bs d → Parse bs d atom i j → Parse bs d atom i k → j ≡ k
+  atom_unique {bs} {d} {i} {j} {k} = atom_unique_raw bs d i j k
+
+  atom_clash : {bs : List ℕ} {d i j : ℕ} → Groups bs d → Parse bs d atom i j → Fault bs atom i d → ⊥
+  atom_clash {bs} {d} {i} {j} = atom_clash_raw bs d i j
+
+  starts : {bs : List ℕ} {d i z : ℕ} {t : Bool}
+      → Tail bs d t z i → Ended bs i × Away bs i 41
+  starts (last _ _ _ a _ _ _) = (inr (atom_starts a).0, (atom_starts a).1)
+  starts (next _ _ _ _ a _ _ _ _ _) = (inr (atom_starts a).0, (atom_starts a).1)
+
+  -- The two parses of a value and its following trivia must land on
+  -- the same separator, even if one parse expected a different separator.
+  same_sep : {bs : List ℕ} {d i j k c e : ℕ} → Groups bs d
+      → Parse bs d atom i j → Trivia bs j c → Ended bs c
+      → Parse bs d atom i k → Trivia bs k e → Ended bs e → c ≡ e
+  same_sep groups a tr stop b gap done =
+      trivia_unique tr stop (grind (atom_unique groups a b)) done
+
+  same_tail : {bs : List ℕ} {d z w : ℕ} {t : Bool} {i : ℕ} → Groups bs d
+      → Tail bs d t z i → Tail bs d t w i → z ≡ w
+  same_tail g (last _ _ _ a tr at eq) (last _ _ _ b gap bt eq2) =
+      omega (same_sep g a tr (close_stop at) b gap (close_stop bt))
+  same_tail g (last _ _ _ a tr at eq) (next _ _ _ _ b gap bt _ _ _) =
+      absurd (grind (same_sep g a tr (close_stop at) b gap (comma_stop bt)))
+  same_tail g (next _ _ _ _ a tr at _ _ _) (last _ _ _ b gap bt eq) =
+      absurd (grind (same_sep g a tr (comma_stop at) b gap (close_stop bt)))
+  same_tail g (next _ _ _ _ a tr at _ sp tail) (next _ _ _ _ b gap bt _ sp2 other) =
+      let sep = same_sep g a tr (comma_stop at) b gap (comma_stop bt) in
+      let cursor = trivia_unique sp (starts tail).0 (grind sep) (starts other).0 in
+      same_tail g tail (grind cursor)
+
+  not_empty : {bs : List ℕ} {d s z j : ℕ} {t : Bool}
+      → Head bs d t s z → Trivia bs (s + 1) j → At bs j 41 → ⊥
+  not_empty h gap at =
+      let cursor = trivia_unique h.1 (starts h.2).0 gap (close_stop at) in
+      clash (starts h.2).1 (grind cursor)
+
+  equal : {bs : List ℕ} {d s z w : ℕ} {t : Bool} → Groups bs d
+      → View bs d t s z → View bs d t s w → z ≡ w
+  equal g (_, inl a) (_, inl b) =
+      omega (trivia_unique a.2 (close_stop a.3) b.2 (close_stop b.3))
+  equal g (_, inl a) (_, inr b) = absurd (not_empty b a.2 a.3)
+  equal g (_, inr a) (_, inl b) = absurd (not_empty a b.2 b.3)
+  equal g (_, inr a) (_, inr b) =
+      let cursor = trivia_unique a.1 (starts a.2).0 b.1 (starts b.2).0 in
+      same_tail g a.2 (grind cursor)
+
+  -- Follow an independently derived pending prefix into a successful
+  -- forward walk. A comma is possible only when there is another item.
+  skip_comma : {bs : List ℕ} {d z i k c n : ℕ} {t : Bool} → Groups bs d
+      → Tail bs d t z i → Parse bs d atom i k → Trivia bs k c → At bs c 44
+      → Trivia bs (c + 1) n → Ended bs n → Tail bs d t z n
+  skip_comma g (last _ _ _ a tr at _) b gap bt sp done =
+      absurd (grind (same_sep g a tr (close_stop at) b gap (comma_stop bt)))
+  skip_comma g (next _ _ _ _ a tr at _ sp tail) b gap bt sp2 done =
+      let sep = same_sep g a tr (comma_stop at) b gap (comma_stop bt) in
+      let cursor = trivia_unique sp (starts tail).0 (grind sep) done in
+      grind cursor
+
+  remaining : {bs : List ℕ} {d s i z : ℕ} {t : Bool} → Groups bs d
+      → Parse bs d (pending t) s i → Head bs d t s z → Ended bs i → Tail bs d t z i
+  remaining g (begin _ _ j _ _ gap) h done =
+      let cursor = trivia_unique h.1 (starts h.2).0 gap done in
+      grind cursor
+  remaining g (comma _ _ j k c n prior a tr at gap) h done =
+      let tail = remaining g prior h (inr (atom_starts a).0) in
+      skip_comma g tail a tr at gap done
+
+  pending_nonempty : {bs : List ℕ} {d s i k j : ℕ} {t : Bool}
+      → Parse bs d (pending t) s i → Parse bs d atom i k
+      → Trivia bs (s + 1) j → At bs j 41 → ⊥
+  pending_nonempty (begin _ _ _ _ _ sp) a gap at =
+      let cursor = trivia_unique sp (inr (atom_starts a).0) gap (close_stop at) in
+      clash (atom_starts a).1 (grind cursor)
+  pending_nonempty (comma _ _ _ _ _ _ prior first _ _ _) a gap at =
+      pending_nonempty prior first gap at
+
+  next_item : {bs : List ℕ} {d i z : ℕ} {t : Bool} → Groups bs d
+      → Tail bs d t z i → Fault bs atom i d → ⊥
+  next_item g (last _ _ _ a _ _ _) bad = atom_clash g a bad
+  next_item g (next _ _ _ _ a _ _ _ _ _) bad = atom_clash g a bad
+
+  next_sep : {bs : List ℕ} {d i k c z : ℕ} {t : Bool} → Groups bs d
+      → Tail bs d t z i → Parse bs d atom i k → Trivia bs k c → Ended bs c
+      → Away bs c 41 → ((t ≡ true) ⊎ Away bs c 44) → ⊥
+  next_sep g (last _ _ _ a tr at _) b gap done away not_comma =
+      clash away (grind (same_sep g a tr (close_stop at) b gap done))
+  next_sep g (next _ _ _ _ a tr at typed _ _) b gap done away (inl typed_true) = grind
+  next_sep g (next _ _ _ _ a tr at typed _ _) b gap done away (inr missing) =
+      clash missing (grind (same_sep g a tr (comma_stop at) b gap done))
+
+  disjoint : {bs : List ℕ} {d s z : ℕ} {t : Bool} → Groups bs d
+      → View bs d t s z → Fault bs (complete t) s d → ⊥
+  disjoint g v (absent _ _ _ away) = clash away v.0
+  disjoint g (_, inl a) (item _ _ _ _ _ _ (inl typed) _) = grind
+  disjoint g (_, inl a) (item _ _ _ _ _ _ (inr guard) _) =
+      let cursor = trivia_unique a.2 (close_stop a.3) guard.1 guard.2 in
+      clash guard.3 (grind cursor)
+  disjoint g (_, inr h) (item _ _ _ _ p done _ bad) =
+      next_item g (remaining g p h done) bad
+  disjoint g (_, inl a) (separator _ _ _ _ _ _ p b _ _ _ _) =
+      pending_nonempty p b a.2 a.3
+  disjoint g (_, inr h) (separator _ _ _ _ _ _ p b gap done away not_comma) =
+      next_sep g (remaining g p h (inr (atom_starts b).0)) b gap done away not_comma
+
+  -- Each recursive use crosses one aggregate or typed constructor. Sibling
+  -- items use the same induction hypothesis, irrespective of list width.
+  pub group_laws : {bs : List ℕ} → (d : ℕ) → Groups bs d
+  group_laws zero pos _ _ _ _ = absurd (omega)
+  group_laws {bs} (suc d) pos s j t parsed =
+      let smaller : d ≡ suc d - 1 = omega in
+      let g = subst (Groups bs) smaller (group_laws {bs = bs} d) in
+      (λ k other. equal g (view parsed) (view other), disjoint g (view parsed))
+
+  pub arguments_clash : {bs : List ℕ} → Arguments bs (length bs) → Refusal bs → ⊥
+  arguments_clash {bs} good bad =
+      let g = group_laws {bs = bs} 127 in
+      let a = view good.3 in
+      let same = trivia_unique good.2 (ended_at a.0 (grind) (λ p. grind)) bad.1 bad.2 in
+      elim bad.3 [
+        | inl fault ↦ disjoint g a (grind same)
+        | inr more ↦
+            let right : Parse bs 127 (complete false) good.0 more.0 = grind same in
+            let end = equal g a (view right) in
+            let eof = trivia_unique good.4 (inl refl) (grind end) (inr more.4) in
+            omega (at_bound bs more.1 more.4.1)
+      ]

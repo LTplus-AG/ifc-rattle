@@ -1,0 +1,97 @@
+//! Exact coordinate spans or ordered local point references in one IFC argument slice.
+#![targets("x86_64-linux")]
+#![total]
+
+fn mark(bytes: &[u8], start: usize, b: u8) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Mark bytes.now start b j }
+    ensures complete { (j : ℕ) → specs.Mark bytes.now start b j → result ≡ Some j }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn read(bytes: &[u8], points: bool, start: usize, xs: &mut Vec<(usize, usize)>, ys: &mut Vec<u32>) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound {
+        (j : ℕ) → result ≡ Some j →
+            specs.Entry bytes.now points start xs.old ys.old j xs.new ys.new
+    }
+    ensures complete {
+        (j : ℕ) (cs : specs.Coords) (ds : List ℕ) →
+            specs.Entry bytes.now points start xs.old ys.old j cs ds →
+            (result ≡ Some j) × (xs.new ≡ cs) × (ys.new ≡ ds)
+    }
+{
+    let i = scanner::trivia(bytes, start);
+    if points {
+        if xs.len() >= 3 {
+            return None;
+        }
+        let end = values::decimal(bytes, i)?;
+        xs.push((i, end));
+        return Some(end);
+    }
+    if i == bytes.len() || bytes[i] != b'#' {
+        return None;
+    }
+    let (id, end) = scanner::number(bytes, i + 1)?;
+    ys.push(id);
+    Some(end)
+}
+
+fn close(bytes: &[u8], points: bool, start: usize, n: usize, m: usize) -> bool
+    requires { start ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.Close bytes.now points start n m }
+    ensures complete { specs.Close bytes.now points start n m → result ≡ true }
+{
+    if points {
+        if n < 2 || n > 3 || m != 0 {
+            return false;
+        }
+    } else if n != 0 || m < 2 {
+        return false;
+    }
+    match mark(bytes, start, b')') {
+        None => false,
+        Some(i) => match mark(bytes, i, b')') {
+            None => false,
+            Some(j) => scanner::trivia(bytes, j) == bytes.len(),
+        },
+    }
+}
+
+/// Read an entire argument slice, excluding the keyword and semicolon.
+/// Decimal spans are half-open byte offsets relative to the supplied slice.
+pub fn decode(bytes: &[u8], points: bool) -> Option<(Vec<(usize, usize)>, Vec<u32>)>
+    ensures sound {
+        (coords : List (ℕ × ℕ)) (ids : List ℕ) →
+            result ≡ Some (coords, ids) → specs.Shape bytes.now points coords ids
+    }
+    ensures complete {
+        (coords : List (ℕ × ℕ)) (ids : List ℕ) →
+            specs.Shape bytes.now points coords ids → result ≡ Some (coords, ids)
+    }
+{
+    let outer = mark(bytes, 0, b'(')?;
+    let mut pos = mark(bytes, outer, b'(')?;
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    'items: loop {
+        let end = read(bytes, points, pos, &mut xs, &mut ys)?;
+        match mark(bytes, end, b',') {
+            Some(next) => pos = next,
+            None => {
+                if !close(bytes, points, end, xs.len(), ys.len()) {
+                    return None;
+                }
+                return Some((xs, ys));
+            }
+        }
+    }
+}

@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.wr11.specs use Cursor
+from Rattle.wr11.crate.given use project-given
+from RattleGenerated.Prelude use length, ◌≤◌, ◌-◌
+from Rattle.wr11.specs use Rows
+from Rattle.wr11.crate.given use records-given
+
+abbrev pub project {𝓁} : project-given {𝓁, _}
+project = record {
+  loop-row = λ p. Cursor p.bytes.now p.rows.now p.nodes p.row-iterator;
+}
+
+abbrev pub records {𝓁} : records-given {𝓁, _}
+records = record {
+  loop-i = λ p. (p.i ≤ length p.nodes.now) × Rows p.nodes.now p.i p.out;
+  loop-i-measure = λ p. length p.nodes - p.i;
+}

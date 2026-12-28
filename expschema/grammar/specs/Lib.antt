@@ -1,0 +1,110 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, [], ◌∷◌, ◌++◌, ◌≡◌, ◌&&◌, ◌||◌, ◌+◌, ◌-◌, leb, ltb, eqb, cond, Option, Some, None, drop, take, true, false
+from native.List use get_elem?
+pub from Rattle.explex.specs use Word, Statement
+from Prim.Native.Nat use zero, suc
+from std.Bool use not
+from Rattle.expsign.specs use name, digits, at, has, same
+
+abbrev pub reserved : Word → Bool
+reserved w =
+    same w [ 83, 67, 72, 69, 77, 65 ] || same w [ 69, 78, 68, 95, 83, 67, 72, 69, 77, 65 ]
+    || same w [ 84, 89, 80, 69 ] || same w [ 69, 78, 68, 95, 84, 89, 80, 69 ]
+    || same w [ 69, 78, 84, 73, 84, 89 ] || same w [ 69, 78, 68, 95, 69, 78, 84, 73, 84, 89 ]
+    || same w [ 70, 85, 78, 67, 84, 73, 79, 78 ] || same w [ 69, 78, 68, 95, 70, 85, 78, 67, 84, 73, 79, 78 ]
+    || same w [ 82, 85, 76, 69 ] || same w [ 69, 78, 68, 95, 82, 85, 76, 69 ]
+    || same w [ 65, 66, 83, 84, 82, 65, 67, 84 ] || same w [ 83, 85, 80, 69, 82, 84, 89, 80, 69 ]
+    || same w [ 83, 85, 66, 84, 89, 80, 69 ] || same w [ 79, 78, 69, 79, 70 ]
+    || same w [ 79, 70 ] || same w [ 79, 80, 84, 73, 79, 78, 65, 76 ]
+    || same w [ 68, 69, 82, 73, 86, 69 ] || same w [ 73, 78, 86, 69, 82, 83, 69 ]
+    || same w [ 85, 78, 73, 81, 85, 69 ] || same w [ 87, 72, 69, 82, 69 ]
+    || same w [ 83, 69, 76, 70 ] || same w [ 70, 73, 88, 69, 68 ]
+    || same w [ 83, 69, 84 ] || same w [ 76, 73, 83, 84 ]
+    || same w [ 65, 82, 82, 65, 89 ] || same w [ 66, 65, 71 ]
+    || same w [ 83, 69, 76, 69, 67, 84 ] || same w [ 69, 78, 85, 77, 69, 82, 65, 84, 73, 79, 78 ]
+
+abbrev pub builtin_type : Word → Bool
+builtin_type w =
+    same w [ 73, 78, 84, 69, 71, 69, 82 ] || same w [ 82, 69, 65, 76 ] || same w [ 78, 85, 77, 66, 69, 82 ]
+    || same w [ 66, 79, 79, 76, 69, 65, 78 ] || same w [ 76, 79, 71, 73, 67, 65, 76 ]
+    || same w [ 83, 84, 82, 73, 78, 71 ] || same w [ 66, 73, 78, 65, 82, 89 ]
+
+abbrev pub type_name : Word → Bool
+type_name w = name w && not (reserved w)
+
+abbrev pub decl_name : Word → Bool
+decl_name w = name w && not (reserved w) && not (builtin_type w)
+
+abbrev pub names : Statement → Bool → Bool
+names [] need = not need
+names (w ∷ ws) need = cond need (name w) (same w [ 44 ]) && names ws (not need)
+
+abbrev pub decl_names : Statement → Bool → Bool
+decl_names [] need = not need
+decl_names (w ∷ ws) need = cond need (decl_name w) (same w [ 44 ]) && decl_names ws (not need)
+
+abbrev pub select_names : Statement → Bool → Statement → Option Statement
+select_names [] need acc = cond (not need) (Some acc) None
+select_names (w ∷ ws) need acc = cond need
+    (cond (type_name w) (select_names ws false (acc ++ [ w ])) None)
+    (cond (same w [ 44 ]) (select_names ws true acc) None)
+
+abbrev pub supertype : Statement → Bool
+supertype s = let n = length s in
+    eqb n 0 || (leb 8 n && has s 0 [ 83, 85, 80, 69, 82, 84, 89, 80, 69 ] && has s 1 [ 79, 70 ] && has s 2 [ 40 ]
+        && has s 3 [ 79, 78, 69, 79, 70 ] && has s 4 [ 40 ] && has s (n - 2) [ 41 ] && has s (n - 1) [ 41 ]
+        && decl_names (drop 5 (take (n - 2) s)) true)
+
+abbrev pub parent : Statement → Option Word
+parent s = let n = length s in
+    cond (leb 5 n && has s (n - 5) [ 83, 85, 66, 84, 89, 80, 69 ])
+        (cond (has s (n - 4) [ 79, 70 ] && has s (n - 3) [ 40 ] && decl_name (at s (n - 2))
+            && has s (n - 1) [ 41 ] && supertype (take (n - 5) s)) (Some (at s (n - 2))) None)
+        (cond (supertype s) (Some []) None)
+
+abbrev pub header : Statement → Option (Word × Bool)
+header s = let a = ltb 0 (length s) && has s 0 [ 65, 66, 83, 84, 82, 65, 67, 84 ] in
+    elim (parent (cond a (drop 1 s) s)) [ Some w ↦ Some (w, a) | None ↦ None ]
+
+abbrev pub scalar : Statement → Bool
+scalar s = (eqb (length s) 4 || (eqb (length s) 5 && has s 4 [ 70, 73, 88, 69, 68 ]))
+        && (has s 0 [ 83, 84, 82, 73, 78, 71 ] || has s 0 [ 66, 73, 78, 65, 82, 89 ]) && has s 1 [ 40 ] && digits (at s 2) && has s 3 [ 41 ]
+
+abbrev pub aggregate : Statement → Bool
+aggregate s = (has s 0 [ 83, 69, 84 ] || has s 0 [ 76, 73, 83, 84 ] || has s 0 [ 65, 82, 82, 65, 89 ] || has s 0 [ 66, 65, 71 ])
+    && has s 1 [ 91 ] && digits (at s 2) && has s 3 [ 58 ] && (digits (at s 4) || has s 4 [ 63 ])
+    && has s 5 [ 93 ] && has s 6 [ 79, 70 ]
+
+abbrev pub choices : Statement → Option Statement
+choices s = let n = length s in let body = take (n - 1) s in
+    cond (leb 4 n && has s (n - 1) [ 41 ])
+        (cond (has s 0 [ 83, 69, 76, 69, 67, 84 ] && has s 1 [ 40 ])
+            (select_names (drop 2 body) true [])
+            (cond (has s 0 [ 69, 78, 85, 77, 69, 82, 65, 84, 73, 79, 78 ] && has s 1 [ 79, 70 ]
+                && has s 2 [ 40 ] && names (drop 3 body) true) (Some []) None))
+        None
+
+abbrev pub base : Statement → Option (Word × Statement)
+base s = cond (eqb (length s) 1 && type_name (at s 0)) (Some (at s 0, [ at s 0 ]))
+    (cond (scalar s) (Some (at s 0, []))
+        (elim (choices s) [ Some refs ↦ Some ([], refs) | None ↦ None ]))
+
+abbrev pub target : Statement → ℕ → Option (Word × Statement)
+target s zero = base s
+target s (suc k) = elim (base s) [
+    | Some t ↦ Some t
+    | None ↦ cond (leb 8 (length s) && aggregate s)
+        (elim (target (drop (cond (has s 7 [ 85, 78, 73, 81, 85, 69 ]) 8 7) s) k) [ Some t ↦ Some ([], t.1) | None ↦ None ]) None
+    ]
+
+abbrev pub field : Statement → Option (Word × Word × Bool × Statement)
+field s = let opt = has s 2 [ 79, 80, 84, 73, 79, 78, 65, 76 ] in
+    cond (leb 3 (length s) && decl_name (at s 0) && has s 1 [ 58 ])
+        (elim (target (drop (cond opt 3 2) s) 32) [ Some t ↦ Some (at s 0, t.0, opt, t.1) | None ↦ None ]) None
+
+abbrev pub assignment : Statement → ℕ → Bool
+assignment s i = has s i [ 58 ] && has s (i + 1) [ 61 ]
+
+abbrev pub redeclare : Statement → Option (Word × Word)
+redeclare s = cond (leb 10 (length s) && has s 1 [ 92 ] && decl_name (at s 2) && has s 3 [ 46 ]
+    && decl_name (at s 4) && has s 5 [ 58 ] && type_name (at s 6) && assignment s 7)
+    (Some (at s 2, at s 4)) None

@@ -1,0 +1,189 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.values.crate.needs as needs
+from Rattle.values.specs use valid_excludes_refusal, atom_complete
+from Rattle.values.specs.Grammar.Run use nil, extend
+from Rattle.values.specs.Grammar.Decimal use integer, fraction
+from Rattle.values.specs.Grammar.Parse use marker, reference, string, binary, enumeration, numeric, aggregate, wrapped, empty, begin, comma, finish
+from Rattle.values.specs.Grammar.Kind use atom, complete, pending
+from Rattle.values.specs.Grammar.Fault use scalar, limit, nested, typed, absent, item, separator
+from Rattle.values.specs use Parse, Fault
+from RattleGenerated.Prelude use inl, inr, true, false, ◌+◌, ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub run-loop-i-init {𝓁} : needs.run-loop-i-init-goal {𝓁}
+run-loop-i-init k = (omega, k.requires, nil)
+
+pub run-loop-i-preserved {𝓁} : needs.run-loop-i-preserved-goal {𝓁}
+run-loop-i-preserved k =
+    let a = k.loop-i in
+    let step = extend a.i _ a.invariant.2 k.element-bytes.is (grind) in
+    (omega, grind, grind step)
+
+pub decimal-returns-then-bytes-eq46-clause-sound {𝓁} : needs.decimal-returns-then-bytes-eq46-clause-sound-goal {𝓁}
+decimal-returns-then-bytes-eq46-clause-sound k j returned =
+    fraction k.sign-i.result k.run-dot.result k.run-end.result j
+        k.sign-i.ensures.sound k.run-dot.ensures.sound (grind)
+        k.run-end.ensures.sound (grind) (grind k.run-end.ensures.maximal)
+        (k.exponent.ensures.sound j returned, k.exponent.ensures.maximal j returned)
+
+pub decimal-returns-clause-sound {𝓁} : needs.decimal-returns-clause-sound-goal {𝓁}
+decimal-returns-clause-sound k j returned =
+    integer k.sign-i.result k.run-dot.result j
+        k.sign-i.ensures.sound k.run-dot.ensures.sound (grind)
+        (grind) (grind k.run-dot.ensures.maximal)
+        (k.exponent-2.ensures.sound j returned, k.exponent-2.ensures.maximal j returned)
+
+pub recognize_atom-returns-then-b-eq42-clause-sound {𝓁} : needs.recognize_atom-returns-then-b-eq42-clause-sound-goal {𝓁}
+recognize_atom-returns-then-b-eq42-clause-sound k j returned =
+    let piece : Parse k.args.bytes.now k.args.depth atom k.args.start (k.args.start + 1) =
+        marker k.args.depth k.args.start (grind) in
+    grind piece
+
+pub recognize_atom-returns-then-b-eq35-clause-sound {𝓁} : needs.recognize_atom-returns-then-b-eq35-clause-sound-goal {𝓁}
+recognize_atom-returns-then-b-eq35-clause-sound k j returned =
+    let n = k.in_ok-_id.field-0 in
+    let ok = k.number-_id.ensures.value n.0 n.1 k.in_ok-_id.is in
+    reference k.args.depth k.args.start j n.0 (grind) (grind ok) (grind) (grind ok.2)
+        (grind (k.number-_id.ensures.maximal n.0 n.1 k.in_ok-_id.is))
+
+pub recognize_atom-returns-then-b-eq39-clause-sound {𝓁} : needs.recognize_atom-returns-then-b-eq39-clause-sound-goal {𝓁}
+recognize_atom-returns-then-b-eq39-clause-sound k j returned =
+    string k.args.depth k.args.start j (grind) (k.literal.ensures.sound j returned)
+
+pub recognize_atom-returns-then-b-eq34-clause-sound {𝓁} : needs.recognize_atom-returns-then-b-eq34-clause-sound-goal {𝓁}
+recognize_atom-returns-then-b-eq34-clause-sound k j returned =
+    binary k.args.depth k.args.start j (grind) (k.binary.ensures.sound j returned)
+
+pub recognize_atom-returns-then-not-byte_ok-clause-sound {𝓁} : needs.recognize_atom-returns-then-not-byte_ok-clause-sound-goal {𝓁}
+recognize_atom-returns-then-not-byte_ok-clause-sound k j returned =
+    let word = k.keyword-end.ensures.sound _ k.in_ok-end.is in
+    let piece = enumeration k.args.depth k.args.start k.in_ok-end.field-0 (grind) word (grind) in
+    grind piece
+
+pub recognize_atom-returns-then-byte_ok-clause-sound {𝓁} : needs.recognize_atom-returns-then-byte_ok-clause-sound-goal {𝓁}
+recognize_atom-returns-then-byte_ok-clause-sound k j returned =
+    numeric k.args.depth k.args.start j (k.decimal.ensures.sound j returned)
+
+pub recognize_atom-returns-then-b-eq40-clause-sound {𝓁} : needs.recognize_atom-returns-then-b-eq40-clause-sound-goal {𝓁}
+recognize_atom-returns-then-b-eq40-clause-sound k j returned =
+    aggregate k.args.depth k.args.start j (omega) (k.group.ensures.sound j returned)
+
+pub recognize_atom-returns-clause-sound {𝓁} : needs.recognize_atom-returns-clause-sound-goal {𝓁}
+recognize_atom-returns-clause-sound k j returned =
+    wrapped k.args.depth k.args.start k.in_ok-h.field-0 k.trivia.result j (omega)
+        (k.keyword-h.ensures.sound _ k.in_ok-h.is) k.trivia.ensures.sound (k.group-2.ensures.sound j returned)
+
+pub group-returns-then-bytes-eq41-clause-sound {𝓁} : needs.group-returns-then-bytes-eq41-clause-sound-goal {𝓁}
+group-returns-then-bytes-eq41-clause-sound k j returned =
+    let piece = empty k.args.depth k.args.start k.trivia-i.result (grind) k.trivia-i.ensures.sound (grind) in
+    grind piece
+
+pub group-items-init {𝓁} : needs.group-items-init-goal {𝓁}
+group-items-init k =
+    let a = k.trivia-i.result in
+    (omega, grind, begin k.args.depth k.args.start a k.args.typed (grind) k.trivia-i.ensures.sound, k.trivia-i.ensures.ended)
+
+pub group-returns-then-bytes-eq41-2-clause-sound {𝓁} : needs.group-returns-then-bytes-eq41-2-clause-sound-goal {𝓁}
+group-returns-then-bytes-eq41-2-clause-sound k j returned =
+    let a = k.items in
+    let e = k.in_ok-end.field-0 in
+    let more = k.recognize_atom-end.ensures.sound e k.in_ok-end.is in
+    let piece = finish k.args.depth k.args.start a.i e k.trivia-sep.result k.args.typed
+        a.invariant.2 more k.trivia-sep.ensures.sound (grind) in
+    grind piece
+
+pub group-items-preserved {𝓁} : needs.group-items-preserved-goal {𝓁}
+group-items-preserved k =
+    let a = k.items in
+    let e = k.in_ok-end.field-0 in
+    let more = k.recognize_atom-end.ensures.sound e k.in_ok-end.is in
+    let range = k.recognize_atom-end.ensures.value e k.in_ok-end.is in
+    let piece = comma k.args.depth k.args.start a.i e k.trivia-sep.result k.trivia-i-2.result
+        (grind a.invariant.2) more k.trivia-sep.ensures.sound (grind) k.trivia-i-2.ensures.sound in
+    (omega, grind, grind piece, k.trivia-i-2.ensures.ended)
+
+pub recognize_atom-returns-then-start-len-clause-refused {𝓁} : needs.recognize_atom-returns-then-start-len-clause-refused-goal {𝓁}
+recognize_atom-returns-then-start-len-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind)
+
+pub recognize_atom-returns-in_err-_id-clause-refused {𝓁} : needs.recognize_atom-returns-in_err-_id-clause-refused-goal {𝓁}
+recognize_atom-returns-in_err-_id-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.number-_id.ensures.refused k.in_err-_id.is))
+
+pub recognize_atom-returns-then-b-eq39-clause-refused {𝓁} : needs.recognize_atom-returns-then-b-eq39-clause-refused-goal {𝓁}
+recognize_atom-returns-then-b-eq39-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.literal.ensures.unclosed refused))
+
+pub recognize_atom-returns-then-b-eq34-clause-refused {𝓁} : needs.recognize_atom-returns-then-b-eq34-clause-refused-goal {𝓁}
+recognize_atom-returns-then-b-eq34-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.binary.ensures.refused refused))
+
+pub recognize_atom-returns-in_err-end-clause-refused {𝓁} : needs.recognize_atom-returns-in_err-end-clause-refused-goal {𝓁}
+recognize_atom-returns-in_err-end-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.keyword-end.ensures.refused k.in_err-end.is))
+
+pub recognize_atom-returns-then-bytes-ne46-clause-refused {𝓁} : needs.recognize_atom-returns-then-bytes-ne46-clause-refused-goal {𝓁}
+recognize_atom-returns-then-bytes-ne46-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.keyword-end.ensures.sound _ k.in_ok-end.is, k.keyword-end.ensures.maximal _ k.in_ok-end.is))
+
+pub recognize_atom-returns-then-byte_ok-clause-refused {𝓁} : needs.recognize_atom-returns-then-byte_ok-clause-refused-goal {𝓁}
+recognize_atom-returns-then-byte_ok-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.decimal.ensures.refused refused))
+
+pub recognize_atom-returns-then-depth-eq0-clause-refused {𝓁} : needs.recognize_atom-returns-then-depth-eq0-clause-refused-goal {𝓁}
+recognize_atom-returns-then-depth-eq0-clause-refused k refused =
+    let piece : Fault k.args.bytes.now atom k.args.start 0 = limit k.args.start (inl (grind)) in
+    grind piece
+
+pub recognize_atom-returns-then-b-eq40-clause-refused {𝓁} : needs.recognize_atom-returns-then-b-eq40-clause-refused-goal {𝓁}
+recognize_atom-returns-then-b-eq40-clause-refused k refused =
+    nested k.args.start k.args.depth (grind) (k.group.ensures.refused refused) (grind)
+
+pub recognize_atom-returns-in_err-h-clause-refused {𝓁} : needs.recognize_atom-returns-in_err-h-clause-refused-goal {𝓁}
+recognize_atom-returns-in_err-h-clause-refused k refused =
+    scalar k.args.start k.args.depth (grind (k.keyword-h.ensures.refused k.in_err-h.is))
+
+pub recognize_atom-returns-then-depth-eq0-2-clause-refused {𝓁} : needs.recognize_atom-returns-then-depth-eq0-2-clause-refused-goal {𝓁}
+recognize_atom-returns-then-depth-eq0-2-clause-refused k refused =
+    let piece : Fault k.args.bytes.now atom k.args.start 0 =
+        limit k.args.start (inr (k.in_ok-h.field-0, k.keyword-h.ensures.sound _ k.in_ok-h.is)) in
+    grind piece
+
+pub recognize_atom-returns-clause-refused {𝓁} : needs.recognize_atom-returns-clause-refused-goal {𝓁}
+recognize_atom-returns-clause-refused k refused =
+    typed k.args.start k.args.depth k.in_ok-h.field-0 k.trivia.result
+      (k.keyword-h.ensures.sound _ k.in_ok-h.is) (k.keyword-h.ensures.maximal _ k.in_ok-h.is)
+      k.trivia.ensures.sound k.trivia.ensures.ended (k.group-2.ensures.refused refused) (grind)
+
+pub group-returns-then-bytes-ne40-clause-refused {𝓁} : needs.group-returns-then-bytes-ne40-clause-refused-goal {𝓁}
+group-returns-then-bytes-ne40-clause-refused k refused =
+    absent k.args.start k.args.depth k.args.typed (grind)
+
+pub group-returns-in_err-end-clause-refused {𝓁} : needs.group-returns-in_err-end-clause-refused-goal {𝓁}
+group-returns-in_err-end-clause-refused k refused =
+    item k.args.start k.args.depth k.items.i k.args.typed k.items.invariant.2
+      k.items.invariant.3 (grind) (k.recognize_atom-end.ensures.refused k.in_err-end.is)
+
+pub group-returns-then-sep-len-clause-refused {𝓁} : needs.group-returns-then-sep-len-clause-refused-goal {𝓁}
+group-returns-then-sep-len-clause-refused k refused =
+    separator k.args.start k.args.depth k.items.i k.in_ok-end.field-0 k.trivia-sep.result k.args.typed
+      k.items.invariant.2 (k.recognize_atom-end.ensures.sound _ k.in_ok-end.is)
+      k.trivia-sep.ensures.sound k.trivia-sep.ensures.ended (grind) (grind)
+
+pub group-returns-then-bytes-ne44-clause-refused {𝓁} : needs.group-returns-then-bytes-ne44-clause-refused-goal {𝓁}
+group-returns-then-bytes-ne44-clause-refused k refused =
+    separator k.args.start k.args.depth k.items.i k.in_ok-end.field-0 k.trivia-sep.result k.args.typed
+      k.items.invariant.2 (k.recognize_atom-end.ensures.sound _ k.in_ok-end.is)
+      k.trivia-sep.ensures.sound k.trivia-sep.ensures.ended (grind) (grind)
+
+pub valid-returns-clause-complete {𝓁} : needs.valid-returns-clause-complete-goal {𝓁}
+valid-returns-clause-complete p good =
+    let excludes = valid_excludes_refusal p.args.bytes.now good in
+    grind only (excludes, p.prove)
+
+
+pub value-returns-clause-complete {𝓁} : needs.value-returns-clause-complete-goal {𝓁}
+value-returns-clause-complete p =
+    atom_complete p.recognize_atom.result p.recognize_atom.ensures.sound p.recognize_atom.ensures.refused

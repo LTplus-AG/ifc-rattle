@@ -1,0 +1,33 @@
+//! Homogeneous affine application. All 4 products, including the
+//! translation times the point denominator, are widened before summing.
+#![total]
+#![targets("x86_64-linux")]
+
+pub type Row = (i32, i32, i32, i32);
+pub type Point = (i64, i64, i64, i64);
+
+fn product(x: i32, y: i64) -> i128
+    ensures { result ≡ x *ℤ y }
+    ensures bounds {
+        (pos 0 -ℤ pos 19807040628566084398385987584 ≤ℤ result) ×
+        (result ≤ℤ pos 19807040628566084398385987584)
+    }
+{
+    (x as i128) * (y as i128)
+}
+
+fn dot(r: Row, p: Point) -> i128
+    ensures { result ≡ specs.dot r p }
+{
+    let x = product(r.0, p.0);
+    let y = product(r.1, p.1);
+    let z = product(r.2, p.2);
+    let t = product(r.3, p.3);
+    x + y + z + t
+}
+
+pub fn apply(x: Row, y: Row, z: Row, p: Point) -> (i128, i128, i128)
+    ensures { result ≡ (specs.dot x p, specs.dot y p, specs.dot z p) }
+{
+    (dot(x, p), dot(y, p), dot(z, p))
+}

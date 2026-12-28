@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "certifycli",
+    o3 = True,
+    deps = [
+        "//binding",
+        "//certify",
+        "//inverses",
+        "//uniqueness",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,215 @@
+//! One pass over complete statements. Keep type and entity namespaces disjoint.
+#![targets("x86_64-linux")]
+#![total]
+use explex::{Word, Statement};
+use expsign::{at, has, name, predicate, domain, scale, copy};
+
+pub type Alias = (Word, Word, u8, Statement);
+pub type Field = (Word, Word, bool, Statement);
+pub type Pair = (Word, Word);
+pub type Rule = (Word, u8);
+// Explicit attributes, redeclared slots, sign rules, scale names, and
+// type names from redeclarations (the complete RHS in a TYPE block).
+pub type Body = (Vec<Field>, Vec<Pair>, Vec<Rule>, Vec<Pair>, Statement);
+pub type Entity = (Word, Word, bool, Body);
+pub type Schema = (Vec<Entity>, Vec<Alias>, Word);
+// Mode 0 awaits SCHEMA, 1 a declaration, 2 TYPE, 3 ENTITY, 4 FUNCTION,
+// 5 RULE and 6 EOF. The second byte is the entity section or type sign.
+type State = (u8, u8, Entity, Schema);
+
+fn empty() -> Entity
+    ensures { result ≡ specs.empty }
+{
+    (Vec::new(), Vec::new(), false, (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()))
+}
+
+fn begin(db: Schema, s: &[Word]) -> Option<State>
+    ensures { result ≡ specs.begin db s.now }
+{
+    if s.len() == 1 && has(s, 0, b"END_SCHEMA") { return Some((6, 0, empty(), db)); }
+    if s.len() < 2 || !expgrammar::decl_name(&at(s, 1)) { return None; }
+    if has(s, 0, b"FUNCTION") { return Some((4, 0, empty(), db)); }
+    if has(s, 0, b"RULE") { return Some((5, 0, empty(), db)); }
+    let mut e = empty();
+    e.0 = at(s, 1);
+    if has(s, 0, b"TYPE") && s.len() > 3 && has(s, 2, b"=") {
+        let (t, refs) = expgrammar::target(s.split_at(3).1, 32)?;
+        e.1 = t;
+        e.3.4 = refs;
+        return Some((2, 0, e, db));
+    }
+    if !has(s, 0, b"ENTITY") { return None; }
+    let (parent, flag) = expgrammar::header(s.split_at(2).1)?;
+    e.1 = parent;
+    e.2 = flag;
+    Some((3, 0, e, db))
+}
+
+fn position(es: &[Entity], key: &Word) -> Option<usize>
+    ensures { result ≡ specs.position es.now key.now 0 }
+{
+    let mut i = 0;
+    for e in es {
+        if e.0 == *key { return None; }
+        if e.0 > *key { return Some(i); }
+        i += 1;
+    }
+    Some(i)
+}
+
+fn add(mut db: Schema, e: Entity, alias: bool, sign: u8) -> Option<Schema>
+    ensures { result ≡ specs.add db e alias sign }
+{
+    for a in &db.1 {
+        if a.0 == e.0 { return None; }
+    }
+    let i = position(&db.0, &e.0)?;
+    if i > db.0.len() { return None; }
+    if alias {
+        db.1.push((e.0, e.1, sign, e.3.4));
+    } else {
+        db.0.insert(i, e);
+    }
+    Some(db)
+}
+
+fn rename(scales: &[Pair], key: Word) -> Word
+    ensures { result ≡ specs.rename scales.now key }
+{
+    for pair in scales {
+        if pair.0 == key { return copy(&pair.1); }
+    }
+    key
+}
+
+fn restrict(mut body: Body, s: &[Word]) -> Option<Body>
+    ensures { result ≡ specs.restrict body s.now }
+{
+    if s.len() < 3 || !has(s, 1, b":") { return None; }
+    let (key, sign) = predicate(s.split_at(2).1);
+    if sign != 0 {
+        let field = rename(&body.3, key);
+        for r in &body.2 {
+            if r.0 == field && r.1 != sign { return None; }
+        }
+        body.2.push((field, sign));
+    }
+    Some(body)
+}
+
+fn derive(mut body: Body, s: &[Word]) -> Option<Body>
+    ensures { result ≡ specs.derive body s.now }
+{
+    if has(s, 0, b"SELF") {
+        let pair = expgrammar::redeclare(s)?;
+        for old in &body.1 {
+            if old.0 == pair.0 && old.1 == pair.1 { return None; }
+        }
+        body.1.push(pair);
+        body.4.push(at(s, 6));
+    } else if let Some(pair) = scale(s) {
+        body.3.push(pair);
+    }
+    Some(body)
+}
+
+fn section(s: &[Word]) -> u8
+    ensures { result ≡ specs.section s.now }
+{
+    if has(s, 0, b"DERIVE") { return 1; }
+    if has(s, 0, b"INVERSE") { return 2; }
+    if has(s, 0, b"UNIQUE") { return 3; }
+    if has(s, 0, b"WHERE") { return 4; }
+    0
+}
+
+fn clause(mut body: Body, sec: u8, s: &[Word]) -> Option<Body>
+    ensures { result ≡ specs.clause body sec s.now }
+{
+    if s.len() == 0 { return None; }
+    if sec == 0 { body.0.push(expgrammar::field(s)?); }
+    if sec == 1 { return derive(body, s); }
+    if sec == 4 { return restrict(body, s); }
+    Some(body)
+}
+
+fn entity(mut e: Entity, old: u8, s: &[Word]) -> Option<(Entity, u8)>
+    ensures { result ≡ specs.entity e old s.now }
+{
+    let next = section(s);
+    if next == 0 {
+        e.3 = clause(e.3, old, s)?;
+        return Some((e, old));
+    }
+    if next <= old || s.len() == 0 { return None; }
+    e.3 = clause(e.3, next, s.split_at(1).1)?;
+    Some((e, next))
+}
+
+fn type_sign(old: u8, s: &[Word]) -> Option<u8>
+    ensures { result ≡ specs.type_sign old s.now }
+{
+    if old != 0 {
+        if s.len() < 3 || !has(s, 1, b":") { return None; }
+        let sign = domain(s.split_at(2).1);
+        if sign == 0 { return Some(old); }
+        if old == 1 || old == sign { return Some(sign); }
+        return None;
+    }
+    if s.len() < 4 || !has(s, 0, b"WHERE") || !has(s, 2, b":") { return None; }
+    let sign = domain(s.split_at(3).1);
+    Some(if sign == 0 { 1 } else { sign })
+}
+
+fn final_sign(sec: u8) -> u8
+    ensures { result ≡ specs.final_sign sec }
+{
+    if sec == 1 { 0 } else { sec }
+}
+
+fn header_stmt(mut db: Schema, e: Entity, s: &[Word]) -> Option<State>
+    ensures { result ≡ specs.header_stmt db e s.now }
+{
+    if s.len() != 2 || !has(s, 0, b"SCHEMA") || !expgrammar::decl_name(&at(s, 1)) { return None; }
+    db.2 = at(s, 1);
+    Some((1, 0, e, db))
+}
+
+fn step(state: State, s: &[Word]) -> Option<State>
+    ensures { result ≡ specs.step state s.now }
+{
+    let (mode, sec, e, db) = state;
+    if mode == 0 { return header_stmt(db, e, s); }
+    if mode == 1 { return begin(db, s); }
+    if mode == 2 {
+        if s.len() == 1 && has(s, 0, b"END_TYPE") {
+            let sign = final_sign(sec);
+            return Some((1, 0, empty(), add(db, e, true, sign)?));
+        }
+        return Some((mode, type_sign(sec, s)?, e, db));
+    }
+    if mode == 3 {
+        if s.len() == 1 && has(s, 0, b"END_ENTITY") {
+            return Some((1, 0, empty(), add(db, e, false, 0)?));
+        }
+        let (next, section) = entity(e, sec, s)?;
+        return Some((mode, section, next, db));
+    }
+    if mode == 4 || mode == 5 {
+        if s.len() == 1 && ((mode == 4 && has(s, 0, b"END_FUNCTION")) || (mode == 5 && has(s, 0, b"END_RULE"))) {
+            return Some((1, 0, e, db));
+        }
+        return Some((mode, sec, e, db));
+    }
+    None
+}
+
+pub fn parse(lines: &[Statement]) -> Option<Schema>
+    ensures { result ≡ specs.parse lines.now }
+{
+    let mut state = (0u8, 0u8, empty(), (Vec::new(), Vec::new(), Vec::new()));
+    for s in lines {
+        state = step(state, s)?;
+    }
+    if state.0 == 6 { Some(state.3) } else { None }
+}

@@ -1,0 +1,307 @@
+//! Table-driven EXPRESS entity UNIQUE rules over one validated IFC file.
+//! Each instance is matched with the first one that holds the same key.
+#![targets("x86_64-linux")]
+#![total]
+use binding::{Entry, Node};
+use std::cmp::Ordering;
+
+/// Owner class and the slots that form its key. Classes are one-based.
+pub type Rule = (u32, Vec<usize>);
+pub type Schema = (Vec<Entry>, Vec<u32>, Vec<Rule>);
+pub type Key = Vec<Vec<u8>>;
+
+fn upper(b: u8) -> u8
+    ensures { result ≡ specs.upper b }
+{
+    if b >= b'a' && b <= b'z' { b - 32 } else { b }
+}
+
+fn folded(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.folded bytes.now }
+{
+    let mut out = Vec::new();
+    for &b in bytes {
+        out.push(upper(b));
+    }
+    out
+}
+
+fn name(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ 35 ∷ specs.stripped bytes.now }
+{
+    let mut out = Vec::new();
+    out.push(b'#');
+    let mut lead = true;
+    for &b in bytes {
+        if lead && b == b'0' { continue; }
+        lead = false;
+        out.push(b);
+    }
+    out
+}
+
+/// Dots on both ends. A real such as .5e2 has a leading dot only.
+fn enumeration(value: &[u8]) -> bool
+    ensures { result ≡ specs.enumeration value.now }
+{
+    if value.len() < 2 { return false; }
+    if value[0] != b'.' { return false; }
+    value[value.len() - 1] == b'.'
+}
+
+/// Four bytes for each code point, the most significant one first.
+fn wide(cps: &[u32]) -> Vec<u8>
+    ensures { result ≡ 39 ∷ specs.wide cps.now }
+{
+    let mut out = Vec::new();
+    out.push(b'\'');
+    for &c in cps {
+        out.push((c / 16777216) as u8);
+        out.push((c / 65536 % 256) as u8);
+        out.push((c / 256 % 256) as u8);
+        out.push((c % 256) as u8);
+    }
+    out
+}
+
+/// A malformed string keeps its bytes. Tag 0 sets it apart from any text.
+fn raw(value: &[u8]) -> Vec<u8>
+    ensures { result ≡ 0 ∷ value.now }
+{
+    let mut out = Vec::new();
+    out.push(0);
+    out.extend_from_slice(value);
+    out
+}
+
+/// Strings compare by the text that their escapes spell. Instance names lose
+/// leading zeros. Enumerations and binaries fold to upper case. Any other
+/// value stays exact, reals included.
+fn canon(value: &[u8]) -> Vec<u8>
+    ensures { specs.Canon value.now result }
+{
+    if value.len() != 0 {
+        if value[0] == b'\'' {
+            return match stepstr::decode(value) {
+                Some(cps) => wide(&cps),
+                None => raw(value),
+            };
+        }
+        if value[0] == b'#' { return name(value.split_at(1).1); }
+        if value[0] == b'"' || enumeration(value) { return folded(value); }
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(value);
+    out
+}
+
+fn marker(value: &[u8]) -> bool
+    ensures { result ≡ specs.marker value.now }
+{
+    value.len() == 1 && (value[0] == b'$' || value[0] == b'*')
+}
+
+fn field(bytes: &[u8], node: &Node, slot: usize) -> Option<Vec<u8>>
+    ensures set {
+        (out : List ℕ) → result ≡ Some out →
+            (text : List ℕ) × (specs.field bytes.now node.now slot ≡ Some text) × specs.Canon text out
+    }
+    ensures unset { result ≡ None → specs.field bytes.now node.now slot ≡ None }
+{
+    if slot >= node.3.len() { return None; }
+    let (a, b, _, _) = node.3[slot];
+    let end = if b <= bytes.len() { b } else { bytes.len() };
+    let start = if a <= end { a } else { end };
+    let value = bytes.split_at(end).0.split_at(start).1;
+    if marker(value) { return None; }
+    Some(canon(value))
+}
+
+/// The tuple of all fields, or None when any of them is indeterminate.
+fn key(bytes: &[u8], node: &Node, slots: &[usize]) -> Option<Key>
+    ensures set { (v : specs.Key) → result ≡ Some v → specs.Keyed bytes.now node.now slots.now v }
+    ensures unset { result ≡ None → specs.key bytes.now node.now slots.now ≡ None }
+{
+    let mut out = Vec::new();
+    for &slot in slots {
+        let Some(value) = field(bytes, node, slot) else { return None; };
+        out.push(value);
+    }
+    Some(out)
+}
+
+/// Every keyed instance of the owner class, sorted by key and position.
+fn index(bytes: &[u8], parents: &[u32], rule: &Rule, mask: &[bool], nodes: &[Node]) -> Vec<(Key, usize)>
+    requires { specs.Mask parents.now rule.now.0 mask.now }
+    ensures { specs.Index bytes.now parents.now rule.now nodes.now (length nodes.now) result }
+    ensures order { specs.Sorted result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < nodes.len() {
+        if !inverses::covers(mask, nodes[i].1) {
+            i += 1;
+            continue;
+        }
+        let Some(value) = key(bytes, &nodes[i], &rule.1) else {
+            i += 1;
+            continue;
+        };
+        out.push((value, i));
+        i += 1;
+    }
+    out.sort_unstable();
+    out
+}
+
+/// The first position that is not below the probe.
+fn lower(all: &[(Key, usize)], probe: &(Key, usize)) -> usize
+    requires { specs.Sorted all.now }
+    ensures { specs.Lower all.now probe.now result }
+{
+    let mut lo = 0;
+    let mut hi = all.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if all[mid].cmp(probe) == Ordering::Less { lo = mid + 1; } else { hi = mid; }
+    }
+    lo
+}
+
+/// The first instance with this key. The caller holds one such instance.
+fn first(bytes: &[u8], parents: &[u32], rule: &Rule, nodes: &[Node], all: &[(Key, usize)], value: Key, i: usize) -> usize
+    requires { specs.Index bytes.now parents.now rule.now nodes.now (length nodes.now) all.now }
+    requires order { specs.Sorted all.now }
+    requires here { specs.Held bytes.now parents.now rule.now nodes.now i value }
+    ensures { specs.First bytes.now parents.now rule.now nodes.now value result }
+{
+    let probe = (value, 0);
+    let at = lower(all, &probe);
+    prove! { at < length all.now };
+    all[at].1
+}
+
+fn skip(mut out: Vec<u8>, k: usize, id: u32) -> Vec<u8>
+    ensures { specs.Skip out k id result }
+{
+    out.push(b'N');
+    wire::field(&mut out, k);
+    wire::field(&mut out, id as usize);
+    out.push(b'\n');
+    out
+}
+
+fn line(mut out: Vec<u8>, k: usize, id: u32, origin: u32, pass: bool) -> Vec<u8>
+    ensures { specs.Line out k id origin pass result }
+{
+    out.push(b'U');
+    wire::field(&mut out, k);
+    wire::field(&mut out, id as usize);
+    wire::field(&mut out, origin as usize);
+    wire::field(&mut out, if pass { 1 } else { 0 });
+    out.push(b'\n');
+    out
+}
+
+fn step(out: Vec<u8>, bytes: &[u8], parents: &[u32], rule: &Rule, k: usize, nodes: &[Node], mask: &[bool], all: &[(Key, usize)], i: usize) -> Vec<u8>
+    requires { specs.Mask parents.now rule.now.0 mask.now }
+    requires all { specs.Index bytes.now parents.now rule.now nodes.now (length nodes.now) all.now }
+    requires order { specs.Sorted all.now }
+    requires bound { i < length nodes.now }
+    ensures { specs.Step bytes.now parents.now rule.now k nodes.now i out result }
+{
+    let node = &nodes[i];
+    if !inverses::covers(mask, node.1) { return out; }
+    let Some(value) = key(bytes, node, &rule.1) else { return skip(out, k, node.0); };
+    let j = first(bytes, parents, rule, nodes, all, value, i);
+    prove! { j < length nodes.now };
+    line(out, k, node.0, nodes[j].0, j == i)
+}
+
+fn block(mut out: Vec<u8>, bytes: &[u8], parents: &[u32], rule: &Rule, k: usize, nodes: &[Node]) -> Vec<u8>
+    requires { length parents.now ≤ 4294967295 }
+    ensures { specs.Lines bytes.now parents.now rule.now k nodes.now out (length nodes.now) result }
+{
+    let mask = inverses::mask(parents, rule.0);
+    let all = index(bytes, parents, rule, &mask, nodes);
+    let mut i = 0;
+    while i < nodes.len() {
+        out = step(out, bytes, parents, rule, k, nodes, &mask, &all, i);
+        i += 1;
+    }
+    out
+}
+
+fn blocks(bytes: &[u8], parents: &[u32], rules: &[Rule], nodes: &[Node]) -> Vec<u8>
+    requires { length parents.now ≤ 4294967295 }
+    ensures { specs.Blocks bytes.now parents.now rules.now nodes.now (length rules.now) result }
+{
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < rules.len() {
+        out = block(out, bytes, parents, &rules[k], k, nodes);
+        k += 1;
+    }
+    out
+}
+
+fn declared(table: &[Entry], class: u32, slots: &[usize]) -> bool
+    ensures sound { result ≡ true → specs.Declared table.now class slots.now (length slots.now) }
+    ensures complete { specs.Declared table.now class slots.now (length slots.now) → result ≡ true }
+{
+    let mut j = 0;
+    while j < slots.len() {
+        if !inverses::declares(table, class, slots[j]) { return false; }
+        j += 1;
+    }
+    true
+}
+
+/// Every rule has at least one slot, and its owner class declares them all.
+fn named(rules: &[Rule], table: &[Entry]) -> bool
+    ensures sound { result ≡ true → specs.Named rules.now table.now (length rules.now) }
+    ensures complete { specs.Named rules.now table.now (length rules.now) → result ≡ true }
+{
+    let mut i = 0;
+    while i < rules.len() {
+        let rule = &rules[i];
+        if rule.1.len() == 0 { return false; }
+        if !declared(table, rule.0, &rule.1) { return false; }
+        i += 1;
+    }
+    true
+}
+
+/// One line per rule and owner. U RULE ID FIRST PASS names the first holder
+/// of the same key, and N RULE ID marks an indeterminate key. None means that
+/// the file has no binding model or that the tables are malformed.
+pub fn report(bytes: &[u8], schema: &Schema) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Report bytes.now schema.now text }
+    ensures complete { (text : List ℕ) → specs.Report bytes.now schema.now text → result ≡ Some text }
+{
+    let table = &schema.0;
+    let parents = &schema.1;
+    let rules = &schema.2;
+    if !inverses::lineage(parents, table.len()) || !named(rules, table) { return None; }
+    let (_rows, nodes) = binding::load(bytes, table)?;
+    Some(blocks(bytes, parents, rules, &nodes))
+}
+
+/// Require a unique matching schema label on the very same file.
+fn checked(bytes: &[u8], x3: bool, schema: &Schema) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Checked bytes.now x3 schema.now out }
+    ensures complete { (out : List ℕ) → specs.Checked bytes.now x3 schema.now out → result ≡ Some out }
+{
+    if !profile::matches(bytes, x3) { return None; }
+    report(bytes, schema)
+}
+
+/// Bind the request byte, header family and corresponding tables together.
+pub fn select(bytes: &[u8], mode: u8, four: &Schema, three: &Schema) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Selected bytes.now mode four.now three.now out }
+    ensures complete { (out : List ℕ) → specs.Selected bytes.now mode four.now three.now out → result ≡ Some out }
+{
+    if mode == b'4' { return checked(bytes, false, four); }
+    if mode == b'3' { return checked(bytes, true, three); }
+    None
+}

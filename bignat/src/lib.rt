@@ -1,0 +1,152 @@
+//! Exact natural numbers as little-endian base-ten digits. Leading
+//! zeroes are allowed and the empty slice has value zero.
+#![total]
+#![targets("x86_64-linux")]
+
+fn digit(xs: &[u8], i: usize) -> u8
+    requires { specs.Digits xs.now }
+    ensures { result < 10 }
+    ensures split { specs.remaining xs.now i ≡ result + 10 * specs.remaining xs.now (i + 1) }
+{
+    if i < xs.len() {
+        return xs[i];
+    }
+    0
+}
+
+fn step(x: u8, d: u8, y: u8, carry: u8) -> (u8, u8)
+    requires { (x < 10) × (d < 10) × (y < 10) × (carry < 10) }
+    ensures { (result.0 < 10) × (result.1 < 10) × (x * d + y + carry ≡ result.0 + 10 * result.1) }
+{
+    prove! { x * d ≤ 81 };
+    let n = x * d + y + carry;
+    (n % 10, n / 10)
+}
+
+/// Multiply by one digit and add a second arbitrary-length number.
+pub fn accumulate(a: &[u8], d: u8, b: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now × (d < 10) × specs.Digits b.now }
+    ensures { specs.Digits result × (specs.value result ≡ specs.value a.now * d + specs.value b.now) }
+{
+    let mut out = Vec::new();
+    let mut carry: u8 = 0;
+    let mut i = 0;
+    while i < a.len() || i < b.len() {
+        let x = digit(a, i);
+        let y = digit(b, i);
+        let (low, high) = step(x, d, y, carry);
+        out.push(low);
+        carry = high;
+        i += 1;
+    }
+    if carry == 0 {
+        return out;
+    }
+    out.push(carry);
+    out
+}
+
+pub fn add(a: &[u8], b: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures { specs.Digits result × (specs.value result ≡ specs.value a.now + specs.value b.now) }
+{
+    accumulate(a, 1, b)
+}
+
+fn shift(a: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now }
+    ensures { specs.Digits result × (specs.value result ≡ 10 * specs.value a.now) }
+{
+    let mut out = Vec::new();
+    out.push(0);
+    for &d in a {
+        out.push(d);
+    }
+    out
+}
+
+/// Horner evaluation, visiting the multiplier from most significant digit.
+pub fn mul(a: &[u8], b: &[u8]) -> Vec<u8>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures { specs.Digits result × (specs.value result ≡ specs.value a.now * specs.value b.now) }
+{
+    let mut out = Vec::new();
+    let mut i = b.len();
+    while i > 0 {
+        let d = digit(b, i - 1);
+        let high = shift(&out);
+        out = accumulate(a, d, &high);
+        i -= 1;
+    }
+    out
+}
+
+fn subtract_digit(x: u8, y: u8, borrow: u8) -> (u8, u8)
+    requires { (x < 10) × (y < 10) × (borrow ≤ 1) }
+    ensures { (result.0 < 10) × (result.1 ≤ 1) × (x + 10 * result.1 ≡ y + borrow + result.0) }
+{
+    let debt = y + borrow;
+    if x < debt {
+        return (x + 10 - debt, 1);
+    }
+    (x - debt, 0)
+}
+
+/// Underflow is explicit. No negative difference can be mistaken for zero.
+pub fn sub(a: &[u8], b: &[u8]) -> Option<Vec<u8>>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures sound {
+        (xs : List ℕ) → result ≡ Some xs →
+        specs.Digits xs × (specs.value a.now ≡ specs.value b.now + specs.value xs)
+    }
+    ensures underflow { result ≡ None → specs.value a.now < specs.value b.now }
+{
+    let mut out = Vec::new();
+    let mut borrow: u8 = 0;
+    let mut i = 0;
+    while i < a.len() || i < b.len() {
+        let x = digit(a, i);
+        let y = digit(b, i);
+        let (low, high) = subtract_digit(x, y, borrow);
+        out.push(low);
+        borrow = high;
+        i += 1;
+    }
+    if borrow != 0 {
+        return None;
+    }
+    Some(out)
+}
+
+/// Establish the digit-vector requirement at an untrusted input boundary.
+pub fn valid(xs: &[u8]) -> bool
+    ensures { result ≡ true → specs.Digits xs.now }
+    ensures complete { specs.Digits xs.now → result ≡ true }
+{
+    for &d in xs {
+        if d >= 10 {
+            return false;
+        }
+    }
+    true
+}
+
+/// A nonnegative difference b - a witnesses a ≤ b, regardless of padding.
+pub fn le(a: &[u8], b: &[u8]) -> bool
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures sound { result ≡ true → specs.value a.now ≤ specs.value b.now }
+    ensures complete { specs.value a.now ≤ specs.value b.now → result ≡ true }
+{
+    match sub(b, a) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+pub fn lt(a: &[u8], b: &[u8]) -> bool
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures sound { result ≡ true → specs.value a.now < specs.value b.now }
+    ensures complete { specs.value a.now < specs.value b.now → result ≡ true }
+{
+    !le(b, a)
+}

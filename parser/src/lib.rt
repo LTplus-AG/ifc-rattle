@@ -1,0 +1,196 @@
+//! An ordered index into the original file. No token or string copying.
+#![targets("x86_64-linux")]
+#![total]
+
+pub type Row = (u32, usize, usize, usize, usize);
+
+ghost { from Rattle.envelope.specs use EnvelopeMulti, NoEnvelopeMulti };
+
+fn body(bytes: &[u8], base: usize) -> (Vec<Row>, Option<usize>)
+    requires { base + length bytes.now < 2 ^ 64 }
+    ensures { specs.Outcome bytes.now base result.0 result.1 }
+{
+    let mut rows = Vec::new();
+    let mut pos = 0;
+    'scan: loop {
+        match scanner::next(bytes, pos) {
+            Ok(None) => return (rows, None),
+            Err(at) => return (rows, Some(base + at)),
+            Ok(Some((id, k, h, start, end))) => {
+                let args = bytes.split_at(end - 1).0.split_at(h).1;
+                if !values::valid(args) {
+                    return (rows, Some(base + start));
+                }
+                rows.push((id, base + k, base + h, base + start, base + end));
+                pos = end;
+            }
+        }
+    }
+}
+
+/// Parse a single section. On refusal retain exactly the rows built so far.
+pub fn parse(bytes: &[u8]) -> (Vec<Row>, Option<usize>)
+    ensures { specs.File bytes.now result.0 result.1 }
+    ensures arguments { specs.ValidRows bytes.now result.0 }
+    ensures complete {
+        (rows : List specs.Row) (status : Option ℕ) → specs.File bytes.now rows status →
+            (result.0 ≡ rows) × (result.1 ≡ status)
+    }
+{
+    let output = match envelope::section(bytes) {
+        None => (Vec::new(), Some(0)),
+        Some((base, stop)) => body(bytes.split_at(stop).0.split_at(base).1, base),
+    };
+    prove! { specs.File bytes.now output.0 output.1 };
+    output
+}
+
+fn locate_all_scan(bytes: &[u8]) -> Option<Vec<(usize, usize)>>
+    ensures sound {
+        (secs : List (ℕ × ℕ)) → result ≡ Some secs →
+            EnvelopeMulti bytes.now secs
+    }
+    ensures bounds {
+        (secs : List (ℕ × ℕ)) → result ≡ Some secs →
+            specs.ValidSections bytes.now secs
+    }
+    ensures refused { result ≡ None → NoEnvelopeMulti bytes.now }
+{
+    let fields = envelope::preamble(bytes)?;
+    let (b0, s0, first_end) = envelope::next_section(bytes, fields)?;
+    let mut out = Vec::new();
+    out.push((b0, s0));
+    let mut pos = first_end;
+    'sections: loop {
+        match envelope::next_section(bytes, pos) {
+            Some((b, s, next_pos)) => {
+                out.push((b, s));
+                pos = next_pos;
+            }
+            None => {
+                if envelope::trailer_end(bytes, pos) {
+                    return Some(out);
+                }
+                return None;
+            }
+        }
+    }
+}
+
+/// Locate all `DATA[...]; ... ENDSEC;` sections in a STEP-21 file in source order.
+pub fn locate_all(bytes: &[u8]) -> Option<Vec<(usize, usize)>>
+    ensures sound {
+        (secs : List (ℕ × ℕ)) → result ≡ Some secs →
+            EnvelopeMulti bytes.now secs
+    }
+    ensures bounds {
+        (secs : List (ℕ × ℕ)) → result ≡ Some secs →
+            specs.ValidSections bytes.now secs
+    }
+    ensures refused { result ≡ None → NoEnvelopeMulti bytes.now }
+    ensures complete {
+        (secs : List (ℕ × ℕ)) → EnvelopeMulti bytes.now secs →
+            result ≡ Some secs
+    }
+{
+    locate_all_scan(bytes)
+}
+
+fn complex_valid(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.ComplexArgs bytes.now }
+    ensures refused { result ≡ false → specs.BadComplexArgs bytes.now }
+{
+    let op = scanner::trivia(bytes, 0);
+    if op == bytes.len() || bytes[op] != b'(' {
+        return false;
+    }
+    let mut i = op + 1;
+    let mut seen = false;
+    'subs: loop {
+        let j = scanner::trivia(bytes, i);
+        if j < bytes.len() && bytes[j] == b')' {
+            if !seen {
+                return false;
+            }
+            return scanner::trivia(bytes, j + 1) == bytes.len();
+        }
+        let Some(kw_end) = scanner::keyword(bytes, j) else {
+            return false;
+        };
+        let g_open = scanner::trivia(bytes, kw_end);
+        let Some(g_close) = scanner::group(bytes, g_open) else {
+            return false;
+        };
+        let sub_args = bytes.split_at(g_close).0.split_at(g_open).1;
+        if !values::valid(sub_args) {
+            return false;
+        }
+        i = g_close;
+        seen = true;
+    }
+}
+
+fn body_any(bytes: &[u8], base: usize, mut rows: Vec<Row>) -> (Vec<Row>, Option<usize>)
+    requires { base + length bytes.now < 2 ^ 64 }
+    ensures {
+        (added : List specs.Row) × (result.0 ≡ rows ++ added)
+        × specs.OutcomeAny bytes.now base added result.1
+    }
+{
+    let mut pos = 0;
+    'scan: loop {
+        match scanner::next_any(bytes, pos) {
+            Ok(None) => return (rows, None),
+            Err(at) => return (rows, Some(base + at)),
+            Ok(Some((id, k, h, rec_start, rec_end))) => {
+                let args = bytes.split_at(rec_end - 1).0.split_at(h).1;
+                let ok = if k == h {
+                    complex_valid(args)
+                } else {
+                    values::valid(args)
+                };
+                if !ok {
+                    return (rows, Some(base + rec_start));
+                }
+                rows.push((id, base + k, base + h, base + rec_start, base + rec_end));
+                pos = rec_end;
+            }
+        }
+    }
+}
+
+fn parse_sections(bytes: &[u8], sections: &[(usize, usize)]) -> (Vec<Row>, Option<usize>)
+    requires { specs.ValidSections bytes.now sections.now }
+    ensures { specs.MultiOutcome bytes.now sections.now result.0 result.1 }
+{
+    let mut rows = Vec::new();
+    let mut idx: usize = 0;
+    while idx < sections.len() {
+        let (base, stop) = sections[idx];
+        let slice = bytes.split_at(stop).0.split_at(base).1;
+        let (next_rows, err) = body_any(slice, base, rows);
+        rows = next_rows;
+        if let Some(at) = err {
+            return (rows, Some(at));
+        }
+        idx += 1;
+    }
+    (rows, None)
+}
+
+/// Parse all `DATA[...]; ... ENDSEC;` sections in source order, supporting both
+/// simple records and complex entity instances.
+pub fn parse_multi(bytes: &[u8]) -> (Vec<Row>, Option<usize>)
+    ensures { specs.MultiFile bytes.now result.0 result.1 }
+    ensures complete {
+        (rows : List specs.Row) (status : Option ℕ) → specs.MultiFile bytes.now rows status →
+            (result.0 ≡ rows) × (result.1 ≡ status)
+    }
+{
+    let output = match locate_all(bytes) {
+        None => (Vec::new(), Some(0)),
+        Some(sections) => parse_sections(bytes, &sections),
+    };
+    prove! { specs.MultiFile bytes.now output.0 output.1 };
+    output
+}

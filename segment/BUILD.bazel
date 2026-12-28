@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "segment",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//parser", "//dimensions", "//lookup", "//fixed", "//metric", "@rattle//library/std"],
+)

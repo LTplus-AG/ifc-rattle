@@ -1,0 +1,426 @@
+from RattleGenerated.Prelude use
+    List, ℕ, ℤ, Bool, true, false, Option, Some, None, pos,
+    length, drop, take, cond, eqb, leb, not, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌-ℤ◌,
+    ◌≡◌, ◌≤◌, ◌<◌, ◌<ℤ◌, ◌||◌, ◌&&◌, ◌⊎◌, ⊤
+from native.List use get_elem?
+pub from Rattle.profile.specs use Matches
+pub from Rattle.dispatch.specs use Table
+pub from Rattle.binding.specs use Row
+pub from Rattle.graph.specs use Checked
+pub from Rattle.ledger.specs use Selected as LedgerSelected
+pub from Rattle.inverses.specs use Rule as InvRule, Selected as InvSelected
+pub from Rattle.uniqueness.specs use Rule as UniqRule, Selected as UniqSelected
+pub from Rattle.wr11.specs use Selected as Wr11Selected
+pub from Rattle.project.specs use
+    Accepted as ProjectAccepted, Violation as ProjectViolation,
+    Valid as ProjectValid, Syntax as ProjectSyntax
+pub from Rattle.placement.specs use
+    RationalFrame, IrrationalBasis, ScaledFrame, Vec3, SortedRows, UniqueRows, CheckedWith, Index, Unique,
+    Chain, DistinctLinks, EvalRationalChain, EvalIrrationalChain, UnitChain,
+    ValidFrame, ScaledActs, NotSquare, OrthogonalBasis, local_placement_kw
+pub from Rattle.expschema.specs use Rendered as ExpRendered
+pub from Rattle.wire.specs use Field, Number
+pub from Rattle.kinds.specs use Exact
+pub from Rattle.sources.specs use Slice
+pub from Rattle.scanner.specs use At, Literal, Trivia, Ended
+pub from Rattle.stepstr.specs use Decoded
+
+abbrev pub PinnedSchema : Type 0
+PinnedSchema = Table × List ℕ × List InvRule × List UniqRule
+
+abbrev pub LedgerCounts : Type 0
+LedgerCounts = ℕ × ℕ × ℕ × ℕ
+
+abbrev pub FlagCounts : Type 0
+FlagCounts = ℕ × ℕ
+
+abbrev pub PlaceCounts : Type 0
+PlaceCounts = ℕ × ℕ × ℕ
+
+abbrev pub Summary : Type 0
+Summary = LedgerCounts × FlagCounts × FlagCounts × FlagCounts × ℕ × PlaceCounts
+
+-- ---- Canonical wire specifications ----
+
+abbrev pub SignedField : List ℕ → ℤ → List ℕ → Type 0
+SignedField before n after =
+    ((mag : ℕ) × (n ≡ pos mag) × Number (before ++ [ 32 ]) mag after)
+    ⊎ ((mag : ℕ) × (0 < mag) × (n ≡ pos 0 -ℤ pos mag) × Number (before ++ [ 32, 45 ]) mag after)
+
+abbrev pub UnsignedField : List ℕ → ℕ → List ℕ → Type 0
+UnsignedField before n after = Number (before ++ [ 32 ]) n after
+
+abbrev pub Vec3Field : List ℕ → Vec3 → List ℕ → Type 0
+Vec3Field before v after =
+    (a b : List ℕ) × SignedField before v.0 a × SignedField a v.1 b × SignedField b v.2 after
+
+abbrev pub RationalLine : List ℕ → ℕ → RationalFrame → List ℕ → Type 0
+RationalLine before id f after =
+    (x0 x1 x2 a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 : List ℕ) ×
+    Field (before ++ [ 80 ]) id x0 × Field x0 f.0 x1 × SignedField x1 f.1 x2 ×
+    SignedField x2 f.2.0.0 a0 × SignedField a0 f.2.0.1 a1 × SignedField a1 f.2.0.2 a2 × SignedField a2 f.2.0.3 a3 ×
+    SignedField a3 f.2.1.0 b0 × SignedField b0 f.2.1.1 b1 × SignedField b1 f.2.1.2 b2 × SignedField b2 f.2.1.3 b3 ×
+    SignedField b3 f.2.2.0 c0 × SignedField c0 f.2.2.1 c1 × SignedField c1 f.2.2.2 c2 × SignedField c2 f.2.2.3 c3 ×
+    (after ≡ c3 ++ [ 10 ])
+
+abbrev pub IrrationalLine : List ℕ → ℕ → IrrationalBasis → List ℕ → Type 0
+IrrationalLine before id w after =
+    (x0 x1 x2 x3 x4 x5 x6 v0 v1 v2 v3 s0 : List ℕ) ×
+    Field (before ++ [ 81 ]) id x0 × Field x0 w.2 x1 ×
+    UnsignedField x1 w.4 x2 × UnsignedField x2 w.5 x3 ×
+    Field x3 w.3 x4 × Field x4 w.0 x5 × Field x5 w.1 x6 ×
+    Vec3Field x6 w.6 v0 × Vec3Field v0 w.7 v1 × Vec3Field v1 w.8 v2 × Vec3Field v2 w.9 v3 ×
+    SignedField v3 w.10 s0 × (after ≡ s0 ++ [ 10 ])
+
+abbrev pub PlaceErrorLine : List ℕ → ℕ → ℕ → List ℕ → Type 0
+PlaceErrorLine before id code after =
+    (x y : List ℕ) × Field (before ++ [ 69 ]) id x × Field x code y × (after ≡ y ++ [ 10 ])
+
+abbrev pub RowFindingLine : List ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+RowFindingLine before id idx arity status after =
+    (x0 x1 x2 x3 : List ℕ) ×
+    Field (before ++ [ 65 ]) id x0 × Field x0 idx x1 × Field x1 arity x2 × Field x2 status x3 ×
+    (after ≡ x3 ++ [ 10 ])
+
+abbrev pub CellFindingLine : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+CellFindingLine before id slot start end policy verdict after =
+    (x0 x1 x2 x3 x4 x5 : List ℕ) ×
+    Field (before ++ [ 76 ]) id x0 × Field x0 slot x1 × Field x1 start x2 ×
+    Field x2 end x3 × Field x3 policy x4 × Field x4 verdict x5 × (after ≡ x5 ++ [ 10 ])
+
+abbrev pub ProjectLine : List ℕ → ℕ → List ℕ → Type 0
+ProjectLine before status after =
+    ((status ≡ 0) × (after ≡ before))
+    ⊎ ((0 < status) × (x : List ℕ) × Field (before ++ [ 74 ]) status x × (after ≡ x ++ [ 10 ]))
+
+abbrev pub has_violations : Summary → Bool
+has_violations s =
+    not (eqb s.0.1 0) || not (eqb s.0.2 0) || not (eqb s.0.3 0)
+    || not (eqb s.1.1 0) || not (eqb s.2.1 0) || not (eqb s.3.1 0)
+    || not (eqb s.4 0) || not (eqb s.5.2 0)
+
+-- "CERTIFY 1\nS"
+abbrev pub header_prefix : List ℕ
+header_prefix = [ 67, 69, 82, 84, 73, 70, 89, 32, 49, 10, 83 ]
+
+abbrev pub HeaderSummary : Summary → List ℕ → Type 0
+HeaderSummary s out =
+    (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 : List ℕ) ×
+    Field header_prefix s.0.0 a0 ×
+    Field a0 s.0.1 a1 ×
+    Field a1 s.0.2 a2 ×
+    Field a2 s.0.3 a3 ×
+    Field a3 s.1.0 a4 ×
+    Field a4 s.1.1 a5 ×
+    Field a5 s.2.0 a6 ×
+    Field a6 s.2.1 a7 ×
+    Field a7 s.3.0 a8 ×
+    Field a8 s.3.1 a9 ×
+    Field a9 s.4 a10 ×
+    Field a10 s.5.0 a11 ×
+    Field a11 s.5.1 a12 ×
+    Field a12 s.5.2 a13 ×
+    (out ≡ a13 ++ [ 10 ])
+
+-- ---- Line and decimal scanners ----
+
+abbrev pub NextNl : List ℕ → ℕ → ℕ → Type 0
+NextNl bs st end =
+    (st ≤ end) × (end ≤ length bs) ×
+    ((j : ℕ) → st ≤ j → j < end → ¬ (get_elem? bs j ≡ Some 10)) ×
+    (end < length bs → get_elem? bs end ≡ Some 10)
+
+abbrev pub NextPos : List ℕ → ℕ → ℕ → Type 0
+NextPos bs end next =
+    ((end < length bs) × (next ≡ end + 1)) ⊎ ((end ≡ length bs) × (next ≡ length bs))
+
+abbrev pub FlagLineStep : List ℕ → ℕ → Bool → ℕ → ℕ → FlagCounts → FlagCounts → List ℕ → List ℕ → Type 0
+FlagLineStep bs tag emit p end c0 c1 a b =
+    (((end ≤ p + 1) ⊎ ¬ (get_elem? bs p ≡ Some tag)) × (c1 ≡ c0) × (b ≡ a))
+    ⊎ ((p + 1 < end) × (get_elem? bs p ≡ Some tag) ×
+       ((¬ (get_elem? bs (end - 1) ≡ Some 48) × (c1 ≡ (c0.0 + 1, c0.1)) × (b ≡ a))
+        ⊎ ((get_elem? bs (end - 1) ≡ Some 48) × (c1 ≡ (c0.0 + 1, c0.1 + 1)) ×
+           (b ≡ cond emit (a ++ Slice bs p end ++ [ 10 ]) a))))
+
+pub data FlagSteps (bs : List ℕ) (tag : ℕ) (emit : Bool) (out0 : List ℕ)
+    : ℕ → FlagCounts → List ℕ → Type 0 where
+  begin : FlagSteps bs tag emit out0 0 (0, 0) out0
+  step : (p end next : ℕ) (c0 c1 : FlagCounts) (a b : List ℕ) →
+      FlagSteps bs tag emit out0 p c0 a →
+      p < length bs →
+      NextNl bs p end →
+      NextPos bs end next →
+      FlagLineStep bs tag emit p end c0 c1 a b →
+      FlagSteps bs tag emit out0 next c1 b
+
+abbrev pub FlagScan : List ℕ → ℕ → Bool → List ℕ → FlagCounts → List ℕ → Type 0
+FlagScan bs tag emit out0 counts out1 = FlagSteps bs tag emit out0 (length bs) counts out1
+
+pub data UintRun (bs : List ℕ) (st : ℕ) : ℕ → ℕ → Type 0 where
+  empty : UintRun bs st st 0
+  snoc : (i b acc : ℕ) →
+      UintRun bs st i acc →
+      get_elem? bs i ≡ Some b → 48 ≤ b → b ≤ 57 →
+      UintRun bs st (i + 1) (acc * 10 + (b - 48))
+
+abbrev pub SpaceUint : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+SpaceUint bs p end v next =
+    (p + 1 < next) × (next ≤ end) × (v ≤ 18446744073709551615) ×
+    (get_elem? bs p ≡ Some 32) ×
+    UintRun bs (p + 1) next v ×
+    ((b : ℕ) → next < end → get_elem? bs next ≡ Some b → (b < 48) ⊎ (57 < b))
+
+abbrev pub NoSpaceUint : List ℕ → ℕ → ℕ → Type 0
+NoSpaceUint bs p end = (v next : ℕ) → ¬ SpaceUint bs p end v next
+
+abbrev pub CellTuple : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+CellTuple bs cur end c_s c_e pol verd p1 p2 p3 p4 =
+    SpaceUint bs cur end c_s p1 × SpaceUint bs p1 end c_e p2 ×
+    SpaceUint bs p2 end pol p3 × SpaceUint bs p3 end verd p4
+
+abbrev pub NoCellTuple : List ℕ → ℕ → ℕ → Type 0
+NoCellTuple bs cur end =
+    (c_s c_e pol verd p1 p2 p3 p4 : ℕ) → ¬ CellTuple bs cur end c_s c_e pol verd p1 p2 p3 p4
+
+pub data CellSteps (bs : List ℕ) (st end id : ℕ) (emit : Bool) (out0 : List ℕ)
+    : ℕ → ℕ → ℕ → List ℕ → Type 0 where
+  begin : CellSteps bs st end id emit out0 st 0 0 out0
+  pass : (cur p1 p2 p3 p4 c_s c_e pol slot f : ℕ) (a : List ℕ) →
+      CellSteps bs st end id emit out0 cur slot f a →
+      SpaceUint bs cur end c_s p1 → SpaceUint bs p1 end c_e p2 →
+      SpaceUint bs p2 end pol p3 → SpaceUint bs p3 end 0 p4 →
+      CellSteps bs st end id emit out0 p4 (slot + 1) f a
+  fail : (cur p1 p2 p3 p4 c_s c_e pol verd slot f : ℕ) (a b : List ℕ) →
+      CellSteps bs st end id emit out0 cur slot f a →
+      SpaceUint bs cur end c_s p1 → SpaceUint bs p1 end c_e p2 →
+      SpaceUint bs p2 end pol p3 → SpaceUint bs p3 end verd p4 →
+      0 < verd →
+      (((emit ≡ true) × CellFindingLine a id slot c_s c_e pol verd b) ⊎ ((emit ≡ false) × (b ≡ a))) →
+      CellSteps bs st end id emit out0 p4 (slot + 1) (f + 1) b
+
+abbrev pub CellScan : List ℕ → ℕ → ℕ → ℕ → Bool → List ℕ → ℕ → List ℕ → Type 0
+CellScan bs st end id emit out0 f out1 =
+    (cur slot : ℕ) × (cur ≤ end) ×
+    CellSteps bs st end id emit out0 cur slot f out1 ×
+    NoCellTuple bs cur end
+
+abbrev pub RowHeader : List ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+RowHeader bs p end id idx arity status p1 p2 p3 p4 =
+    (p < end) × (get_elem? bs p ≡ Some 82) ×
+    SpaceUint bs (p + 1) end id p1 × SpaceUint bs p1 end idx p2 ×
+    SpaceUint bs p2 end arity p3 × SpaceUint bs p3 end status p4
+
+abbrev pub NoRowHeader : List ℕ → ℕ → ℕ → Type 0
+NoRowHeader bs p end =
+    (id idx arity status p1 p2 p3 p4 : ℕ) → ¬ RowHeader bs p end id idx arity status p1 p2 p3 p4
+
+abbrev pub LedgerRowScan : List ℕ → ℕ → ℕ → Bool → List ℕ → LedgerCounts → List ℕ → Type 0
+LedgerRowScan bs p end emit out0 counts out1 =
+    (NoRowHeader bs p end × (counts ≡ (0, 0, 0, 0)) × (out1 ≡ out0))
+    ⊎ ((id idx arity status p1 p2 p3 p4 f : ℕ) × (mid : List ℕ) ×
+       RowHeader bs p end id idx arity status p1 p2 p3 p4 ×
+       (((0 < status) × (emit ≡ true) × RowFindingLine out0 id idx arity status mid)
+        ⊎ (((status ≡ 0) ⊎ (emit ≡ false)) × (mid ≡ out0))) ×
+       CellScan bs p4 end id emit mid f out1 ×
+       (counts ≡ (1, f, cond (eqb status 2 || eqb status 3) 1 0, cond (eqb status 1 || eqb status 3) 1 0)))
+
+pub data LedgerSteps (bs : List ℕ) (emit : Bool) (out0 : List ℕ)
+    : ℕ → LedgerCounts → List ℕ → Type 0 where
+  begin : LedgerSteps bs emit out0 0 (0, 0, 0, 0) out0
+  step : (p end next : ℕ) (c0 d : LedgerCounts) (a b : List ℕ) →
+      LedgerSteps bs emit out0 p c0 a →
+      p < length bs →
+      NextNl bs p end →
+      NextPos bs end next →
+      LedgerRowScan bs p end emit a d b →
+      LedgerSteps bs emit out0 next (c0.0 + d.0, c0.1 + d.1, c0.2 + d.2, c0.3 + d.3) b
+
+abbrev pub LedgerScan : List ℕ → Bool → List ℕ → LedgerCounts → List ℕ → Type 0
+LedgerScan bs emit out0 counts out1 = LedgerSteps bs emit out0 (length bs) counts out1
+
+-- ---- Placements scan ----
+
+abbrev pub LocalPlacementRow : List ℕ → Row → Type 0
+LocalPlacementRow bs r =
+    (r.1 ≤ r.2) × (r.2 ≤ length bs) × Exact (drop r.1 (take r.2 bs)) local_placement_kw
+
+abbrev pub PlaceRowStep : List ℕ → List Row → Bool → Row → PlaceCounts → PlaceCounts → List ℕ → List ℕ → Type 0
+PlaceRowStep bs rows emit_rat r c0 c1 a b =
+    (¬ LocalPlacementRow bs r × (c1 ≡ c0) × (b ≡ a))
+    ⊎ (LocalPlacementRow bs r × (
+        ((f : RationalFrame) ×
+         (links : List (ℕ × ℕ)) × (dims : List ℕ) × (steps : List ScaledFrame) ×
+         Chain bs rows r.0 links × DistinctLinks links ×
+         (length links ≡ f.0) × (1 ≤ f.0) × (f.0 ≤ 64) ×
+         EvalRationalChain bs rows links dims steps ×
+         ValidFrame f.2 f.1 × ScaledActs steps f.0 f.2 f.1 ×
+         (c1 ≡ (c0.0 + 1, c0.1, c0.2)) ×
+         (((emit_rat ≡ true) × RationalLine a r.0 f b) ⊎ ((emit_rat ≡ false) × (b ≡ a))))
+        ⊎ ((w : IrrationalBasis) ×
+           (links : List (ℕ × ℕ)) × (dims : List ℕ) ×
+           Chain bs rows r.0 links × DistinctLinks links ×
+           (length links ≡ w.2) × (1 ≤ w.2) × (w.2 ≤ 64) ×
+           EvalIrrationalChain bs rows links dims w ×
+           NotSquare w.4 w.5 × OrthogonalBasis w.6 w.7 w.8 × (pos 0 <ℤ w.10) ×
+           (c1 ≡ (c0.0, c0.1 + 1, c0.2)) ×
+           IrrationalLine a r.0 w b)
+        ⊎ ((code : ℕ) × (2 ≤ code) × (code ≤ 9) ×
+           ((links : List (ℕ × ℕ)) → ¬ UnitChain bs rows r.0 links) ×
+           (c1 ≡ (c0.0, c0.1, c0.2 + 1)) ×
+           PlaceErrorLine a r.0 code b)))
+
+pub data PlacementsEval (bs : List ℕ) (rows : List Row) (emit_rat : Bool) (out0 : List ℕ)
+    : ℕ → PlaceCounts → List ℕ → Type 0 where
+  empty : PlacementsEval bs rows emit_rat out0 0 (0, 0, 0) out0
+  step : (i : ℕ) (r : Row) (c0 c1 : PlaceCounts) (a b : List ℕ) →
+      PlacementsEval bs rows emit_rat out0 i c0 a →
+      get_elem? rows i ≡ Some r →
+      PlaceRowStep bs rows emit_rat r c0 c1 a b →
+      PlacementsEval bs rows emit_rat out0 (i + 1) c1 b
+
+-- ---- ISO 10303-21 string escapes ----
+
+-- Where a byte stands in a string's escape directives:
+--   0 text                       5, 6 the two digits of \X\
+--   1 after a backslash          7    the backslash that ends \X2\ or \X4\
+--   2 after \X                   8    the digits of \X2\ or \X4\, up to a backslash
+--   3, 4 the last two bytes, or the last byte, of a directive without digits
+abbrev pub next_state : ℕ → ℕ → ℕ
+next_state s b =
+    cond (eqb s 0) (cond (eqb b 92) 1 0)
+    (cond (eqb s 1) (cond (eqb b 88) 2 (cond (eqb b 83 || eqb b 80) 3 (cond (eqb b 78 || eqb b 70) 4 0)))
+    (cond (eqb s 2) (cond (eqb b 92) 5 (cond (eqb b 50 || eqb b 52) 7 (cond (eqb b 48) 4 0)))
+    (cond (eqb s 3) 4
+    (cond (eqb s 5) 6
+    (cond (eqb s 7) 8
+    (cond (eqb s 8) (cond (eqb b 92) 1 8) 0))))))
+
+-- A lower-case a-f where a hexadecimal digit stands.
+abbrev pub lower_hex : ℕ → ℕ → Bool
+lower_hex s b = (eqb s 5 || eqb s 6 || eqb s 8) && leb 97 b && leb b 102
+
+pub data HexWalk (bs : List ℕ) : ℕ → ℕ → Type 0 where
+  begin : HexWalk bs 0 0
+  step : (i s b : ℕ) → HexWalk bs i s → At bs i b → lower_hex s b ≡ false → HexWalk bs (i + 1) (next_state s b)
+
+abbrev pub UpperHex : List ℕ → Type 0
+UpperHex bs = (s : ℕ) × HexWalk bs (length bs) s
+
+-- `Decoded` also reads lower-case digits, which ISO 10303-21 does not have.
+abbrev pub StrictString : List ℕ → Type 0
+StrictString bs = ((cps : List ℕ) × Decoded bs cps) × UpperHex bs
+
+abbrev pub StringLine : List ℕ → ℕ → ℕ → ℕ → List ℕ → Type 0
+StringLine before id start end after =
+    (x0 x1 x2 : List ℕ) ×
+    Field (before ++ [ 88 ]) id x0 × Field x0 start x1 × Field x1 end x2 × (after ≡ x2 ++ [ 10 ])
+
+abbrev pub Token : List ℕ → ℕ → ℕ → Bool → Type 0
+Token bs at end quoted =
+    ((quoted ≡ true) × At bs at 39 × Literal bs (at + 1) end)
+    ⊎ ((quoted ≡ false) × (end ≡ at + 1) ×
+       (¬ At bs at 39 ⊎ ((j : ℕ) → ¬ Literal bs (at + 1) j)))
+
+-- One token, judged. Only a string literal that breaks ISO 10303-21 gives a finding.
+abbrev pub TokenStep : List ℕ → ℕ → ℕ → Bool → ℕ → ℕ → Bool → Bool → List ℕ → List ℕ → Type 0
+TokenStep bs base id emit at end v0 v1 a b =
+    (Token bs at end false × (v1 ≡ v0) × (b ≡ a))
+    ⊎ (Token bs at end true × StrictString (Slice bs at end) × (v1 ≡ v0) × (b ≡ a))
+    ⊎ (Token bs at end true × ¬ StrictString (Slice bs at end) × (v1 ≡ true) ×
+       (((emit ≡ true) × StringLine a id (base + at) (base + end) b) ⊎ ((emit ≡ false) × (b ≡ a))))
+
+-- Tokens follow each other with only trivia between them, so no literal is passed over.
+pub data StringSteps (bs : List ℕ) (base id : ℕ) (emit : Bool) (out0 : List ℕ)
+    : ℕ → Bool → List ℕ → Type 0 where
+  begin : StringSteps bs base id emit out0 0 false out0
+  step : (p at end : ℕ) (v0 v1 : Bool) (a b : List ℕ) →
+      StringSteps bs base id emit out0 p v0 a →
+      Trivia bs p at → Ended bs at →
+      TokenStep bs base id emit at end v0 v1 a b →
+      StringSteps bs base id emit out0 end v1 b
+
+abbrev pub StringScan : List ℕ → ℕ → ℕ → Bool → List ℕ → Bool → List ℕ → Type 0
+StringScan bs base id emit out0 v out1 =
+    (p : ℕ) × StringSteps bs base id emit out0 p v out1 × Trivia bs p (length bs)
+
+abbrev pub RowInside : List ℕ → Row → Type 0
+RowInside bs r = (r.3 ≤ r.4) × (r.4 ≤ length bs)
+
+abbrev pub RowStrings : List ℕ → Row → Bool → List ℕ → Bool → List ℕ → Type 0
+RowStrings bs r emit a v b =
+    (¬ RowInside bs r × (v ≡ false) × (b ≡ a))
+    ⊎ (RowInside bs r × StringScan (Slice bs r.3 r.4) r.3 r.0 emit a v b)
+
+pub data StringsEval (bs : List ℕ) (rows : List Row) (emit : Bool) (out0 : List ℕ)
+    : ℕ → Bool → List ℕ → Type 0 where
+  begin : StringsEval bs rows emit out0 0 false out0
+  step : (i : ℕ) (r : Row) (v w : Bool) (a b : List ℕ) →
+      StringsEval bs rows emit out0 i v a →
+      get_elem? rows i ≡ Some r →
+      RowStrings bs r emit a w b →
+      StringsEval bs rows emit out0 (i + 1) (v || w) b
+
+-- ---- Unified Certification Predicates ----
+
+abbrev pub ProjectStatus : List ℕ → ℕ → Type 0
+ProjectStatus bs status =
+    ((status ≡ 0) × ProjectAccepted bs) ⊎ ((status ≡ 2) × ProjectViolation bs)
+
+-- "WERR\n"
+abbrev pub wr11_err_line : List ℕ
+wr11_err_line = [ 87, 69, 82, 82, 10 ]
+
+abbrev pub Wr11Result : List ℕ → ℕ → Table → Table → Bool → List ℕ → FlagCounts → List ℕ → List ℕ → Type 0
+Wr11Result bs mode four three emit b3 wc b4 raw =
+    ((wr11_buf : List ℕ) ×
+     Wr11Selected bs mode four three wr11_buf ×
+     FlagScan wr11_buf 87 emit b3 wc b4 ×
+     (raw ≡ wr11_buf))
+    ⊎ (((out : List ℕ) → ¬ Wr11Selected bs mode four three out) ×
+       (wc ≡ (0, 1)) ×
+       (raw ≡ wr11_err_line) ×
+       (b4 ≡ b3 ++ wr11_err_line))
+
+abbrev pub CertifiedPinned : List ℕ → ℕ → Bool → PinnedSchema → PinnedSchema → List ℕ → Bool → Type 0
+CertifiedPinned bs mode full four three text viol =
+    ((mode ≡ 52) ⊎ (mode ≡ 51)) ×
+    Matches bs (eqb mode 51) ×
+    (ledger_buf inv_buf uniq_buf wr11_raw : List ℕ) ×
+    LedgerSelected bs mode four.0 three.0 ledger_buf ×
+    InvSelected bs mode (four.0, four.1, four.2) (three.0, three.1, three.2) inv_buf ×
+    UniqSelected bs mode (four.0, four.1, four.3) (three.0, three.1, three.3) uniq_buf ×
+    (proj : ℕ) × ProjectStatus bs proj ×
+    (rows : List Row) × CheckedWith bs rows ×
+    (lc : LedgerCounts) × (ic uc wc : FlagCounts) × (pc : PlaceCounts) ×
+    (b1 b2 b3 b4 b5 place_buf head : List ℕ) ×
+    LedgerScan ledger_buf (not full) [] lc b1 ×
+    FlagScan inv_buf 73 (not full) b1 ic b2 ×
+    FlagScan uniq_buf 85 (not full) b2 uc b3 ×
+    Wr11Result bs mode four.0 three.0 (not full) b3 wc b4 wr11_raw ×
+    (((full ≡ true) × (b5 ≡ b4)) ⊎ ((full ≡ false) × ProjectLine b4 proj b5)) ×
+    PlacementsEval bs rows full [] (length rows) pc place_buf ×
+    HeaderSummary (lc, ic, uc, wc, proj, pc) head ×
+    (bad : Bool) × (string_buf : List ℕ) ×
+    StringsEval bs rows (not full) [] (length rows) bad string_buf ×
+    (viol ≡ (has_violations (lc, ic, uc, wc, proj, pc) || bad)) ×
+    (((full ≡ true) × (pout : List ℕ) ×
+      ProjectLine (head ++ ledger_buf ++ inv_buf ++ uniq_buf ++ wr11_raw) proj pout ×
+      (text ≡ pout ++ place_buf))
+     ⊎ ((full ≡ false) × (text ≡ head ++ b5 ++ place_buf ++ string_buf)))
+
+abbrev pub CertifiedDynamic : List ℕ → List ℕ → List ℕ → Bool → Type 0
+CertifiedDynamic exp_bs ifc_bs text viol =
+    (ledger_buf : List ℕ) ×
+    ExpRendered exp_bs ifc_bs ledger_buf ×
+    (proj : ℕ) × ProjectStatus ifc_bs proj ×
+    (rows : List Row) × CheckedWith ifc_bs rows ×
+    (lc : LedgerCounts) × (pc : PlaceCounts) ×
+    (b1 b2 place_buf head : List ℕ) ×
+    LedgerScan ledger_buf true [] lc b1 ×
+    ProjectLine b1 proj b2 ×
+    PlacementsEval ifc_bs rows false [] (length rows) pc place_buf ×
+    HeaderSummary (lc, (0, 0), (0, 0), (0, 0), proj, pc) head ×
+    (bad : Bool) × (string_buf : List ℕ) ×
+    StringsEval ifc_bs rows true [] (length rows) bad string_buf ×
+    (viol ≡ (has_violations (lc, (0, 0), (0, 0), (0, 0), proj, pc) || bad)) ×
+    (text ≡ head ++ b2 ++ place_buf ++ string_buf)

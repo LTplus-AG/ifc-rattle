@@ -1,0 +1,34 @@
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌≡◌, ◌⊎◌, ⊤, cond, eqb, ◌&&◌
+pub from Rattle.ids.specs use Sorted
+from Rattle.ids.specs use Resolved, Missing
+from Rattle.core.specs.Sequences.Slice use HasAt
+from std.List use Perm
+
+abbrev pub Node : Type 0
+Node = ℕ × ℕ × List (ℕ × ℕ) × List ℕ
+
+-- In source order, retain just the IDs of points of dimension d.
+abbrev pub Points : ℕ → List Node → List ℕ
+Points d [] = []
+Points d (n ∷ ns) =
+    let rest = Points d ns in
+    cond (eqb n.1 1 && eqb (length n.2) d) (n.0 ∷ rest) rest
+
+-- The disjunction outside Resolved selects one dimension per polyline.
+abbrev pub All : List ℕ → List ℕ → List Node → Type 0
+All plane space [] = ⊤
+All plane space (n ∷ ns) =
+    (n.1 ≡ 2 → Resolved plane n.3 ⊎ Resolved space n.3) × All plane space ns
+
+abbrev pub Compatible : List Node → Type 0
+Compatible ns = All (Points 2 ns) (Points 3 ns) ns
+
+-- Only the implementation's binary searches need sorted indexes.
+abbrev pub Catalog : ℕ → List Node → List ℕ → Type 0
+Catalog d ns ids = Perm (Points d ns) ids × Sorted ids
+
+-- One polyline with two failures. The IDs can differ, as when one
+-- target is a 2D point and another is a 3D point.
+abbrev pub Conflict : List Node → Type 0
+Conflict ns = (i : ℕ) × (n : Node) × HasAt ns i n × (n.1 ≡ 2)
+    × Missing (Points 2 ns) n.3 × Missing (Points 3 ns) n.3

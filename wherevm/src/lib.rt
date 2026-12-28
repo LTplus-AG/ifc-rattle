@@ -1,0 +1,3488 @@
+//! Total EXPRESS WHERE-rule bytecode VM directly over validated IFC bytes.
+//! Evaluates 3-valued EXPRESS LOGICAL (0=False, 1=True, 2=Unknown) against
+//! raw STEP fields, inheritance chains, references, lists, inverse roles,
+//! ISO 10303-21 escaped strings, arbitrary-precision decimals, and geometry dims.
+#![targets("x86_64-linux")]
+#![total]
+
+use binding::{Entry, Node};
+use std::marker::Model;
+
+ghost { from native.List use get_elem? };
+
+/// Prefix bytecode instruction: (op, a, b, c, d, lit).
+/// Opcodes:
+///   0  Const(a)                                   a in 0..=2
+///   1  Not                                        unary prefix combinator
+///   2  And                                        binary prefix combinator
+///   3  Or                                         binary prefix combinator
+///   4  Xor                                        binary prefix combinator
+///   5  Exists(slot=a)
+///   6  EnumEq(slot=a, lit)
+///   7  StrNonEmpty(slot=a)                        ISO 10303-21 escape-aware via stepstr
+///   8  StrEq(slot=a, lit)                         ISO 10303-21 escape-aware via stepstr
+///   9  SignCheck(slot=a, mode=b)                  mode: 0:>0, 1:>=0, 2:<0, 3:=0, 4:<=0, 5:<>0
+///  10  TypeOf(slot=a, class=b)                    absent '$' => 0 (False, empty TYPEOF set)
+///  11  DerefExists(slot=a, tslot=b)
+///  12  DerefEnumEq(slot=a, tslot=b, lit)
+///  13  DerefTypeOf(slot=a, tslot=b, class=c)
+///  14  ListLenCmp(slot=a, op=b, n=c)              op: 0:=, 1:>=, 2:<=, 3:>, 4:<, 5:<>
+///  15  InvCountCmp(rcls=a, fslot=b, flags=c, n=d) flags: 0..5 bag, 6..11 distinct set
+///  16  SelfTypeOf(class=a)
+///  17  InvFirstTypeOf(rcls=a, fslot=b, class=c)
+///  18  InvFirstDerefTypeOf(rcls=a, fslot=b, tslot=c, class=d)
+///  19  SlotContainsSelf(slot=a)
+///  20  RefEq(slot1=a, slot2=b)
+///  21  DecCmpConst(slot=a, op=b, lit)             exact decimal slot <op> lit
+///  22  DecCmpScaled(s1=a, s2=b, op=c, scale=d)    scale: 0:(1,1), 1:(2,1), 2:(1,2)
+///  23  DecLinear3(s1=a, s2=b, s3=c, mode_cmp=d)   mode=d/6: 0:a+b, 1:2a+b, 2:2a+2b vs c
+///  24  ListQueryTypeOf(slot=a, cls=b, flags=c, n=d, lit=extra_u16_cls)
+///  25  DerefListQueryTypeOf(slot=a, tslot=b, cls=c, flags_n=d, lit=extra_u16_cls)
+///  26  InvDerefTypeOfCount(rcls=a, fslot=b, tslot=c, tcls=d, lit=[op, n])
+///  27  InvFirstListQueryTypeOf(rcls=a, fslot=b, tslot=c, tcls=d, lit=extra_u16_cls)
+///  28  DerefDimCmp(slot=a, op=b, dim=c, lit=dim_table)
+///  29  DerefDimEqSlot(s1=a, s2=b, lit=dim_table)
+///  30  ListQueryDimNeq(slot=a, exp_dim=b, op=c, n=d, lit=dim_table)  exp_dim=0 => vs first
+///  31  SlotContainsRef(list_slot=a, ref_slot=b)
+///  32  ListLenCmpSlot(s1=a, s2=b, op=c, off2=d)   len(s1) <op> len(s2) + off2
+///  33  DerefListLenCmp(slot=a, tslot=b, op=c, n=d)
+///  34  ListQuerySign(slot=a, mode=b, op=c, n=d)
+///  35  ListElemSign(slot=a, idx=b, mode=c)
+///  36  BlengthMod(slot=a, divisor=b, rem=c)
+///  37  ListQueryEnum(slot=a, tslot=b, op=c, n=d, lit)  empty lit => != first elem's tslot
+///  38  SlotEnumEqDeref(s1=a, ref_slot=b, tslot=c)
+///  39  ListQueryTypeOfDiff(slot=a, incl=b, excl=c, op=d, lit=extra_excl_u16)
+///  40  ListUniqueStr(slot=a, name_slot=b, filter_cls=c)
+///  41  InvUniqueDefNames(rel_cls=a, fslot=b, def_slot=c, pset_cls=d, lit=[name_slot, def_cls_hi, def_cls_lo])
+///  42  WrapperCheck(slot=a, mode=b, lit)               mode 0: wrapper TYPEOF, 1: unwrap StrEq
+///  43  SameTypeOfSlot(s1=a, s2=b)
+///  44  ListUniformTypeOf(slot=a, mode=b)               mode 0: all same as [0], 1: [0] == [1]
+///  45  ListSubsetDerefList(slot=a, ref_slot=b, tslot=c)
+///  46  BSplineParamCheck(deg=a, cp=b, mult=c, knots=d, lit=[is_v_dir])
+///  47  NestedListCheck(s1=a, s2=b, mode=c)            mode 0: dims match, 1: all > 0
+///  48  ConsecutiveSegments(slot=a)
+///  49  EdgeListChain(slot=a, oe_cls=b, mode=c, lit=[start, end, elem, orient])
+///  50  PixelCheck(s1=a, s2=b, s3=c, mode=d)           mode 0: blength%8==0 & uniform, 1: len==w*h
+///  51  ListDerefListLenUniform(slot=a, tslot=b)
+///  52  ListAllInRange(slot=a, lo=b, hi=c)
+///  53  CorrectDimensions(dim=a, ut=b, si_cls=c, si_name=d, lit=packed_dim_tables)
+///  54  CorrectUnitAssignment(slot=a, named=b, derived=c, money=d, lit=[named_ut, derived_ut])
+///  55  SlotRefEqDeref(s1=a, ref_slot=b, tslot=c)
+///  56  Sub(slot=a, sel=b, len=c, agg=d)           structural: run the next c instructions on other rows
+///                                                sel 0: referenced row, 1: first of list, 2: last, 3: all
+///                                                agg%8 = 6: AND of the verdicts; 0..5: #TRUE <op> agg/8
+///  57  If(len_true=a, len_else=b)                 structural: guard, a instructions, b instructions
+///  58  PairRefEq(slot=a, tslot=b)                 list[1].tslot = list[2].tslot by value: same row 1, other class 0, else 2
+///  59  SelfDimCmp(op=a, dim=b, lit=dim_table)
+///  60  WrappedSign(slot=a, mode=b)                SignCheck through a defined-type wrapper
+///  61  MinorNeq(s1=a, s2=b, tslot=c, ij=d)        p[i]*q[j] <> p[j]*q[i], i = d/3, j = d%3
+///  62  BasisSurface(pcurve=a, surf_curve=b, composite=c, curve_seg=d, lit=[surface, geometry, segments, parent, other_parent])
+///                                                the row's curve lies on a surface that all its segments share
+pub type Instr = (u8, u32, u32, u32, u32, Vec<u8>);
+
+/// Compiled WHERE rule: (rule_id, owner_class_1based, prefix_program).
+pub type Rule = (u32, u32, Vec<Instr>);
+
+/// One link of the table: (instance ID, key, row index, next link + 1 or 0).
+/// Key 0: the row declares the ID. Key s + 1: slot s of the row refers to the ID.
+type Link = (u32, usize, usize, usize);
+
+/// Chain heads by bucket (link index + 1, or 0), and all links.
+/// Every chain runs through the rows in ascending order.
+type Table = (Vec<usize>, Vec<Link>);
+
+/// The bound rows with their table. A clause sees only the rows.
+#[derive(Drop)]
+struct Graph<'a> {
+    list: &'a [Node],
+    table: &'a Table,
+    ghost indexed: { (bs : List ℕ) × specs.Indexed bs list.now table.now },
+}
+
+impl<'a> Model for Graph<'a> {
+    ghost Value = { List specs.Node };
+    ghost Graph = { λ list table. list.now };
+}
+
+fn is_bin(op: u8) -> bool
+    ensures { result ≡ specs.is_bin op }
+{
+    op == 2 || op == 3 || op == 4
+}
+
+fn tri_not(x: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.tri_not x }
+{
+    if x == 0 { return 1; }
+    if x == 1 { return 0; }
+    2
+}
+
+fn tri_and(x: u8, y: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.tri_and x y }
+{
+    if x == 0 || y == 0 { return 0; }
+    if x == 2 || y == 2 { return 2; }
+    1
+}
+
+fn tri_or(x: u8, y: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.tri_or x y }
+{
+    if x == 1 || y == 1 { return 1; }
+    if x == 2 || y == 2 { return 2; }
+    0
+}
+
+fn tri_xor(x: u8, y: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.tri_xor x y }
+{
+    if x == 2 || y == 2 { return 2; }
+    if x == y { 0 } else { 1 }
+}
+
+fn tri_bin(op: u8, x: u8, y: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.tri_bin op x y }
+{
+    if op == 2 { return tri_and(x, y); }
+    if op == 3 { return tri_or(x, y); }
+    tri_xor(x, y)
+}
+
+fn cmp_nat(lhs: usize, op: u32, rhs: usize) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.cmp_nat lhs op rhs }
+{
+    if op == 0 { return if lhs == rhs { 1 } else { 0 }; }
+    if op == 1 { return if lhs >= rhs { 1 } else { 0 }; }
+    if op == 2 { return if lhs <= rhs { 1 } else { 0 }; }
+    if op == 3 { return if lhs > rhs { 1 } else { 0 }; }
+    if op == 4 { return if lhs < rhs { 1 } else { 0 }; }
+    if lhs != rhs { 1 } else { 0 }
+}
+
+fn cmp_ord(ord: u8, op: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.cmp_ord ord op }
+{
+    if op == 0 { return if ord == 0 { 1 } else { 0 }; }
+    if op == 1 { return if ord == 0 || ord == 2 { 1 } else { 0 }; }
+    if op == 2 { return if ord == 0 || ord == 1 { 1 } else { 0 }; }
+    if op == 3 { return if ord == 2 { 1 } else { 0 }; }
+    if op == 4 { return if ord == 1 { 1 } else { 0 }; }
+    if ord != 0 { 1 } else { 0 }
+}
+
+fn cmp_sign(sign: u8, mode: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.cmp_sign sign mode }
+{
+    if sign == 0 || sign > 6 { return 2; }
+    let neg = sign == 1 || sign == 4;
+    let zero = sign == 2 || sign == 5;
+    let pos = sign == 3 || sign == 6;
+    if mode == 0 { return if pos { 1 } else { 0 }; }
+    if mode == 1 { return if zero || pos { 1 } else { 0 }; }
+    if mode == 2 { return if neg { 1 } else { 0 }; }
+    if mode == 3 { return if zero { 1 } else { 0 }; }
+    if mode == 4 { return if neg || zero { 1 } else { 0 }; }
+    if neg || pos { 1 } else { 0 }
+}
+
+fn class_id(idx: usize) -> u32
+    ensures { result ≡ specs.class_id idx }
+{
+    if idx >= 4294967295 { return 0; }
+    (idx + 1) as u32
+}
+
+fn matches_class(parents: &[u32], node: &Node, target: u32) -> bool
+    ensures sound { result ≡ true → specs.MatchesClass parents.now node.now target }
+    ensures refused { result ≡ false → ¬ specs.MatchesClass parents.now node.now target }
+{
+    conformance::accepts(parents, class_id(node.1), &[target])
+}
+
+fn u16_at(bs: &[u8], off: usize) -> u32
+    requires { off + 2 ≤ length bs.now }
+    ensures { result ≡ specs.u16_at bs.now off }
+{
+    (bs[off] as u32) * 256 + (bs[off + 1] as u32)
+}
+
+fn matches_extra_classes(parents: &[u32], node: &Node, extra: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.MatchesExtra parents.now node.now extra.now }
+    ensures refused { result ≡ false → ¬ specs.MatchesExtra parents.now node.now extra.now }
+{
+    let mut i = 0;
+    while i + 2 <= extra.len() {
+        if matches_class(parents, node, u16_at(extra, i)) {
+            return true;
+        }
+        i += 2;
+    }
+    false
+}
+
+fn matches_any_class(parents: &[u32], node: &Node, primary: u32, extra: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.MatchesAnyClass parents.now node.now primary extra.now }
+    ensures refused { result ≡ false → ¬ specs.MatchesAnyClass parents.now node.now primary extra.now }
+{
+    if matches_class(parents, node, primary) { return true; }
+    matches_extra_classes(parents, node, extra)
+}
+
+fn slot_span(bytes: &[u8], node: &Node, slot: u32) -> Option<(usize, usize)>
+    ensures bounds { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.SlotSpan bytes.now node.now slot a b }
+    ensures absent { result ≡ None → (a b : ℕ) → ¬ specs.SlotSpan bytes.now node.now slot a b }
+    ensures complete { (a b : ℕ) → specs.SlotSpan bytes.now node.now slot a b → result ≡ Some (a, b) }
+{
+    let idx = slot as usize;
+    if idx >= node.3.len() { return None; }
+    let (a, b, _, _) = node.3[idx];
+    if a >= b || b > bytes.len() { return None; }
+    Some((a, b))
+}
+
+fn is_absent(bytes: &[u8], a: usize, b: usize) -> bool
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.IsAbsent bytes.now a b }
+    ensures refused { result ≡ false → ¬ specs.IsAbsent bytes.now a b }
+{
+    b - a == 1 && (bytes[a] == b'$' || bytes[a] == b'*')
+}
+
+fn supplied_span(bytes: &[u8], node: &Node, slot: u32) -> Option<(usize, usize)>
+    ensures bounds { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.Supplied bytes.now node.now slot a b }
+    ensures absent { result ≡ None → (a b : ℕ) → ¬ specs.Supplied bytes.now node.now slot a b }
+    ensures complete { (a b : ℕ) → specs.Supplied bytes.now node.now slot a b → result ≡ Some (a, b) }
+{
+    let (a, b) = slot_span(bytes, node, slot)?;
+    if is_absent(bytes, a, b) { return None; }
+    Some((a, b))
+}
+
+fn span_ref(bytes: &[u8], a: usize, b: usize) -> Option<u32>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.SpanRef bytes.now a b id }
+    ensures absent { result ≡ None → (id : ℕ) → ¬ specs.SpanRef bytes.now a b id }
+    ensures complete { (id : ℕ) → specs.SpanRef bytes.now a b id → result ≡ Some id }
+{
+    if bytes[a] != b'#' { return None; }
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let ids = refs::collect(slice)?;
+    if ids.len() != 1 { return None; }
+    Some(ids[0])
+}
+
+fn slot_ref(bytes: &[u8], node: &Node, slot: u32) -> Option<u32>
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.SlotRef bytes.now node.now slot id }
+    ensures absent { result ≡ None → (id : ℕ) → ¬ specs.SlotRef bytes.now node.now slot id }
+    ensures complete { (id : ℕ) → specs.SlotRef bytes.now node.now slot id → result ≡ Some id }
+{
+    let (a, b) = supplied_span(bytes, node, slot)?;
+    span_ref(bytes, a, b)
+}
+
+fn bucket(id: u32, key: usize, size: usize) -> usize
+    requires { 0 < size }
+    ensures bound { result < size }
+    ensures { result ≡ specs.bucket id key size }
+{
+    ((id as usize) * 64 + key % 4294967296) % size
+}
+
+fn next_link(links: &[Link], id: u32, key: usize, from: usize, start: usize) -> Option<(usize, usize)>
+    ensures less { (k next : ℕ) → result ≡ Some (k, next) → next < start }
+    ensures hit {
+        (bs : List ℕ) (ns : List specs.Node) → specs.Chain bs ns links.now id key from start →
+            (k next : ℕ) → result ≡ Some (k, next) → specs.NextRow bs ns links.now id key from k next
+    }
+    ensures miss {
+        (bs : List ℕ) (ns : List specs.Node) → specs.Chain bs ns links.now id key from start →
+            result ≡ None → (k : ℕ) → from ≤ k → ¬ specs.Mentions bs ns id key k
+    }
+{
+    let mut at = start;
+    while at > 0 {
+        if at > links.len() { return None; }
+        let (t, s, k, next) = links[at - 1];
+        if next >= at { return None; }
+        if t == id && s == key && k >= from { return Some((k, next)); }
+        at = next;
+    }
+    None
+}
+
+fn first_link(table: &Table, id: u32, key: usize) -> usize
+    ensures {
+        (bs : List ℕ) (ns : List specs.Node) → specs.Indexed bs ns table.now →
+            specs.Chain bs ns table.now.1 id key 0 result
+    }
+{
+    if table.0.len() == 0 { return 0; }
+    table.0[bucket(id, key, table.0.len())]
+}
+
+fn add_link(mut table: Table, id: u32, key: usize, row: usize) -> Table
+    requires { 0 < length table.0 }
+    ensures { result ≡ specs.add_link table id key row }
+{
+    let b = bucket(id, key, table.0.len());
+    let head = table.0[b];
+    table.1.push((id, key, row, head));
+    table.0[b] = table.1.len();
+    table
+}
+
+fn slot_ids(bytes: &[u8], node: &Node, slot: usize) -> Option<Vec<u32>>
+    requires { slot < 4294967296 }
+    ensures sound { (ids : List ℕ) → result ≡ Some ids → specs.SlotIds bytes.now node.now slot ids }
+    ensures absent { result ≡ None → (ids : List ℕ) → ¬ specs.SlotIds bytes.now node.now slot ids }
+    ensures complete { (ids : List ℕ) → specs.SlotIds bytes.now node.now slot ids → result ≡ Some ids }
+{
+    let (a, b) = supplied_span(bytes, node, slot as u32)?;
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    refs::collect(slice)
+}
+
+fn add_ids(mut table: Table, ids: &[u32], key: usize, row: usize) -> Table
+    requires { 0 < length table.0 }
+    ensures { result ≡ specs.add_ids table ids.now key row }
+{
+    let mut j = 0;
+    while j < ids.len() {
+        table = add_link(table, ids[j], key, row);
+        j += 1;
+    }
+    table
+}
+
+fn add_row(bytes: &[u8], node: &Node, row: usize, mut table: Table) -> Table
+    requires { 0 < length table.0 }
+    ensures step {
+        (ns : List specs.Node) → get_elem? ns row ≡ Some node.now →
+            specs.IndexedFrom bytes.now ns table (row + 1) → specs.IndexedFrom bytes.now ns result row
+    }
+{
+    let mut slot = node.3.len();
+    if slot > 4294967296 { slot = 4294967296; }
+    while slot > 0 {
+        slot -= 1;
+        if let Some(ids) = slot_ids(bytes, node, slot) {
+            table = add_ids(table, &ids, slot + 1, row);
+        }
+    }
+    add_link(table, node.0, 0, row)
+}
+
+fn build_table(bytes: &[u8], nodes: &[Node]) -> Table
+    ensures { specs.Indexed bytes.now nodes.now result }
+{
+    let mut heads: Vec<usize> = Vec::new();
+    heads.push(0);
+    let mut h = 0;
+    while h < nodes.len() {
+        heads.push(0);
+        heads.push(0);
+        h += 1;
+    }
+    let mut table: Table = (heads, Vec::new());
+    let mut i = nodes.len();
+    while i > 0 {
+        i -= 1;
+        table = add_row(bytes, &nodes[i], i, table);
+    }
+    table
+}
+
+fn find_node(nodes: &Graph, id: u32) -> Option<usize>
+    ensures bounds { (i : ℕ) → result ≡ Some i → i < length nodes.now }
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.Found nodes.now id i }
+    ensures first { (i : ℕ) → result ≡ Some i → specs.Before nodes.now id i }
+    ensures absent { result ≡ None → (i : ℕ) → ¬ specs.Found nodes.now id i }
+    ensures complete {
+        (i : ℕ) → specs.Found nodes.now id i → specs.Before nodes.now id i → result ≡ Some i
+    }
+{
+    let (k, _) = next_link(&nodes.table.1, id, 0, 0, first_link(nodes.table, id, 0))?;
+    Some(k)
+}
+
+fn deref_node(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32) -> Option<usize>
+    ensures bounds { (k : ℕ) → result ≡ Some k → k < length nodes.now }
+    ensures sound { (k : ℕ) → result ≡ Some k → specs.DerefNode bytes.now nodes.now node.now slot k }
+    ensures absent { result ≡ None → (k : ℕ) → ¬ specs.DerefNode bytes.now nodes.now node.now slot k }
+    ensures complete { (k : ℕ) → specs.DerefNode bytes.now nodes.now node.now slot k → result ≡ Some k }
+{
+    let id = slot_ref(bytes, node, slot)?;
+    find_node(nodes, id)
+}
+
+fn elem_deref(bytes: &[u8], nodes: &Graph, base: usize, span: (usize, usize)) -> Option<usize>
+    requires { base ≤ length bytes.now }
+    ensures bounds { (k : ℕ) → result ≡ Some k → k < length nodes.now }
+    ensures sound { (k : ℕ) → result ≡ Some k → specs.ElemDeref bytes.now nodes.now base span k }
+    ensures absent { result ≡ None → (k : ℕ) → ¬ specs.ElemDeref bytes.now nodes.now base span k }
+    ensures complete { (k : ℕ) → specs.ElemDeref bytes.now nodes.now base span k → result ≡ Some k }
+{
+    let s = span.0;
+    let e = span.1;
+    if s >= e || e > bytes.len() - base { return None; }
+    let id = span_ref(bytes, base + s, base + e)?;
+    find_node(nodes, id)
+}
+
+fn list_spans(bytes: &[u8], node: &Node, slot: u32) -> Option<(usize, Vec<(usize, usize)>)>
+    ensures bounds { (a : ℕ) (ss : specs.Spans) → result ≡ Some (a, ss) → a ≤ length bytes.now }
+    ensures sound { (a : ℕ) (ss : specs.Spans) → result ≡ Some (a, ss) → specs.ListSpans bytes.now node.now slot a ss }
+    ensures absent { result ≡ None → (a : ℕ) (ss : specs.Spans) → ¬ specs.ListSpans bytes.now node.now slot a ss }
+    ensures complete { (a : ℕ) (ss : specs.Spans) → specs.ListSpans bytes.now node.now slot a ss → result ≡ Some (a, ss) }
+{
+    let (a, b) = supplied_span(bytes, node, slot)?;
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let spans = fields::split(slice)?;
+    Some((a, spans))
+}
+
+fn has_ref(ids: &[u32], target: u32) -> bool
+    ensures sound { result ≡ true → specs.HasRef ids.now target }
+    ensures refused { result ≡ false → ¬ specs.HasRef ids.now target }
+{
+    let mut i = 0;
+    while i < ids.len() {
+        if ids[i] == target { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn count_ref(ids: &[u32], target: u32) -> usize
+    ensures { specs.CountRef ids.now target (length ids.now) result }
+    ensures bound { result ≤ length ids.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < ids.len() {
+        if ids[i] == target {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn cap_add(total: usize, add: usize) -> usize
+    requires { total ≤ 4294967296 }
+    ensures { result ≡ specs.cap_add total add }
+    ensures bound { result ≤ 4294967296 }
+{
+    let rem = 4294967296 - total;
+    if add >= rem { return 4294967296; }
+    total + add
+}
+
+fn inv_contrib(bytes: &[u8], parents: &[u32], other: &Node, ref_class: u32, fslot: u32, distinct: bool, target: u32) -> usize
+    ensures sound { specs.InvContrib bytes.now parents.now other.now ref_class fslot distinct target result }
+    ensures complete { (c : ℕ) → specs.InvContrib bytes.now parents.now other.now ref_class fslot distinct target c → result ≡ c }
+{
+    if !matches_class(parents, other, ref_class) { return 0; }
+    let Some((a, b)) = supplied_span(bytes, other, fslot) else { return 0; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let Some(ids) = refs::collect(slice) else { return 0; };
+    if distinct {
+        if has_ref(&ids, target) { 1 } else { 0 }
+    } else {
+        count_ref(&ids, target)
+    }
+}
+
+fn inv_count(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], ref_class: u32, fslot: u32, distinct: bool, target: u32) -> usize
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures sound { specs.InvCount bytes.now nodes.now parents.now ref_class fslot distinct target (length nodes.now) result }
+    ensures bound { result ≤ 4294967296 }
+    ensures complete { (n : ℕ) → specs.InvCount bytes.now nodes.now parents.now ref_class fslot distinct target (length nodes.now) n → result ≡ n }
+{
+    let mut i = 0;
+    let mut total = 0;
+    let mut at = first_link(table, target, fslot as usize + 1);
+    'walk: while let Some((k, next)) = next_link(&table.1, target, fslot as usize + 1, i, at) {
+        let c = if distinct {
+            if matches_class(parents, &nodes.list[k], ref_class) { 1 } else { 0 }
+        } else {
+            inv_contrib(bytes, parents, &nodes.list[k], ref_class, fslot, distinct, target)
+        };
+        total = cap_add(total, c);
+        i = k + 1;
+        at = next;
+    }
+    total
+}
+
+fn inv_first(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], ref_class: u32, fslot: u32, target: u32) -> Option<usize>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bounds { (i : ℕ) → result ≡ Some i → i < length nodes.now }
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.InvFound bytes.now nodes.now parents.now ref_class fslot target i }
+    ensures first { (i : ℕ) → result ≡ Some i → specs.InvBefore bytes.now nodes.now parents.now ref_class fslot target i }
+    ensures absent { result ≡ None → (i : ℕ) → ¬ specs.InvFound bytes.now nodes.now parents.now ref_class fslot target i }
+    ensures complete {
+        (i : ℕ) → specs.InvFound bytes.now nodes.now parents.now ref_class fslot target i
+            → specs.InvBefore bytes.now nodes.now parents.now ref_class fslot target i
+            → result ≡ Some i
+    }
+{
+    let mut i = 0;
+    let mut at = first_link(table, target, fslot as usize + 1);
+    'walk: while let Some((k, next)) = next_link(&table.1, target, fslot as usize + 1, i, at) {
+        if matches_class(parents, &nodes.list[k], ref_class) { return Some(k); }
+        i = k + 1;
+        at = next;
+    }
+    None
+}
+
+// --- Exact arbitrary-precision decimal helpers (precision + bignat + scale) ---
+
+fn digits_is_zero(ds: &[u8]) -> bool
+    requires { specs.Digits ds.now }
+    ensures sound { result ≡ true → specs.value ds.now ≡ 0 }
+    ensures refused { result ≡ false → 0 < specs.value ds.now }
+{
+    let mut i = 0;
+    while i < ds.len() {
+        if ds[i] != 0 { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn exp_bounded(ds: &[u8]) -> Option<u32>
+    requires { specs.Digits ds.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 1000000 }
+    ensures sound { (v : ℕ) → result ≡ Some v → v ≡ specs.value ds.now }
+    ensures absent { result ≡ None → 1000000 < specs.value ds.now }
+{
+    let mut acc: u32 = 0;
+    let mut i = ds.len();
+    while i > 0 {
+        i -= 1;
+        let d = ds[i] as u32;
+        if acc > 100000 { return None; }
+        let next = acc * 10 + d;
+        if next > 1000000 { return None; }
+        acc = next;
+    }
+    Some(acc)
+}
+
+fn parse_dec(slice: &[u8]) -> Option<(bool, Vec<u8>, i32)>
+    ensures sound {
+        (s : Bool) (ds : List ℕ) (e : ℤ) → result ≡ Some (s, ds, e) →
+            specs.Digits ds × specs.DecVal slice.now s (specs.value ds) e
+    }
+    ensures absent { result ≡ None → (s : Bool) (m : ℕ) (e : ℤ) → ¬ specs.DecVal slice.now s m e }
+{
+    let (neg, coeff, frac, exp_neg, exp_ds) = precision::parse(slice)?;
+    if frac > 1000000 { return None; }
+    let emag = exp_bounded(&exp_ds)?;
+    let signed_e: i32 = if exp_neg { -(emag as i32) } else { emag as i32 };
+    Some((neg, coeff, signed_e - (frac as i32)))
+}
+
+fn scale_coeff(coeff: &[u8], k: u8) -> Vec<u8>
+    requires { specs.Digits coeff.now × (k < 10) }
+    ensures { specs.Digits result × (specs.value result ≡ specs.value coeff.now * k) }
+{
+    let zero: Vec<u8> = Vec::new();
+    bignat::accumulate(coeff, k, &zero)
+}
+
+fn diff_ord(neg: bool, ds: &[u8]) -> u8
+    requires { specs.Digits ds.now }
+    ensures bound { result ≤ 2 }
+    ensures { result ≡ specs.diff_ord neg (specs.value ds.now) }
+{
+    if digits_is_zero(ds) { return 0; }
+    if neg { 1 } else { 2 }
+}
+
+fn dec_sub_ord(a: &[u8], sa: bool, ea: i32, b: &[u8], sb: bool, eb: i32) -> Option<u8>
+    requires { specs.Digits a.now × specs.Digits b.now }
+    ensures bound { (o : ℕ) → result ≡ Some o → o ≤ 2 }
+    ensures sound { (o : ℕ) → result ≡ Some o → specs.DecOrd sa (specs.value a.now) ea sb (specs.value b.now) eb o }
+    ensures absent { result ≡ None → specs.Excessive ea eb }
+    ensures complete { (o : ℕ) → specs.DecOrd sa (specs.value a.now) ea sb (specs.value b.now) eb o → result ≡ Some o }
+{
+    let (_, _, _, neg, ds) = scale::sum_at(true, a, sa, ea, b, sb, eb)?;
+    Some(diff_ord(neg, &ds))
+}
+
+fn slot_dec(bytes: &[u8], node: &Node, slot: u32) -> Option<(bool, Vec<u8>, i32)>
+    ensures sound {
+        (s : Bool) (ds : List ℕ) (e : ℤ) → result ≡ Some (s, ds, e) →
+            specs.Digits ds × specs.SlotDec bytes.now node.now slot s (specs.value ds) e
+    }
+    ensures absent { result ≡ None → (s : Bool) (m : ℕ) (e : ℤ) → ¬ specs.SlotDec bytes.now node.now slot s m e }
+{
+    let (a, b) = supplied_span(bytes, node, slot)?;
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    parse_dec(slice)
+}
+
+// --- Geometric dimension helpers ---
+
+fn dim_lookup(parents: &[u32], node: &Node, tbl: &[u8]) -> Option<(u8, u8)>
+    ensures sound { (k a : ℕ) → result ≡ Some (k, a) → specs.DimHit parents.now node.now tbl.now k a }
+    ensures absent { result ≡ None → (k a : ℕ) → ¬ specs.DimHit parents.now node.now tbl.now k a }
+    ensures complete { (k a : ℕ) → specs.DimHit parents.now node.now tbl.now k a → result ≡ Some (k, a) }
+{
+    let mut i = 0;
+    while i + 4 <= tbl.len() {
+        if matches_class(parents, node, u16_at(tbl, i)) {
+            return Some((tbl[i + 2], tbl[i + 3]));
+        }
+        i += 4;
+    }
+    None
+}
+
+fn list_first_deref(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32) -> Option<usize>
+    ensures bounds { (k : ℕ) → result ≡ Some k → k < length nodes.now }
+    ensures sound { (k : ℕ) → result ≡ Some k → specs.ListFirstDeref bytes.now nodes.now node.now slot k }
+    ensures absent { result ≡ None → (k : ℕ) → ¬ specs.ListFirstDeref bytes.now nodes.now node.now slot k }
+    ensures complete { (k : ℕ) → specs.ListFirstDeref bytes.now nodes.now node.now slot k → result ≡ Some k }
+{
+    let (a, spans) = list_spans(bytes, node, slot)?;
+    if spans.len() == 0 { return None; }
+    elem_deref(bytes, nodes, a, spans[0])
+}
+
+fn entity_dim(bytes: &[u8], nodes: &Graph, parents: &[u32], tbl: &[u8], k: usize, depth: usize) -> Option<usize>
+    requires { k < length nodes.now }
+    ensures sound { specs.EntityDim bytes.now nodes.now parents.now tbl.now depth k result }
+    ensures complete { (r : Option ℕ) → specs.EntityDim bytes.now nodes.now parents.now tbl.now depth k r → result ≡ r }
+{
+    if depth == 0 { return None; }
+    let (kind, arg) = dim_lookup(parents, &nodes.list[k], tbl)?;
+    if kind == 1 { return Some(arg as usize); }
+    if kind == 2 {
+        let (_, spans) = list_spans(bytes, &nodes.list[k], arg as u32)?;
+        return Some(spans.len());
+    }
+    if kind == 3 {
+        let next = deref_node(bytes, nodes, &nodes.list[k], arg as u32)?;
+        return entity_dim(bytes, nodes, parents, tbl, next, depth - 1);
+    }
+    if kind == 4 {
+        let next = list_first_deref(bytes, nodes, &nodes.list[k], arg as u32)?;
+        return entity_dim(bytes, nodes, parents, tbl, next, depth - 1);
+    }
+    if kind == 5 {
+        if supplied_span(bytes, &nodes.list[k], arg as u32).is_none() {
+            if let Some(p) = deref_node(bytes, nodes, &nodes.list[k], 0) {
+                if let Some(d) = entity_dim(bytes, nodes, parents, tbl, p, depth - 1) {
+                    if d == 2 { return Some(2); }
+                }
+            }
+        }
+        return Some(3);
+    }
+    None
+}
+
+fn elem_dim(bytes: &[u8], nodes: &Graph, parents: &[u32], tbl: &[u8], base: usize, span: (usize, usize)) -> Option<usize>
+    requires { base ≤ length bytes.now }
+    ensures sound { (d : ℕ) → result ≡ Some d → specs.ElemDim bytes.now nodes.now parents.now tbl.now base span d }
+    ensures absent { result ≡ None → (d : ℕ) → ¬ specs.ElemDim bytes.now nodes.now parents.now tbl.now base span d }
+    ensures complete { (d : ℕ) → specs.ElemDim bytes.now nodes.now parents.now tbl.now base span d → result ≡ Some d }
+{
+    let k = elem_deref(bytes, nodes, base, span)?;
+    entity_dim(bytes, nodes, parents, tbl, k, 8)
+}
+
+// --- STEP binary literal bit-length helper ---
+
+fn is_hex_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_hex_byte b }
+{
+    (b >= b'0' && b <= b'9') || (b >= b'A' && b <= b'F') || (b >= b'a' && b <= b'f')
+}
+
+fn all_hex(bytes: &[u8], start: usize, end: usize) -> bool
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.AllHex bytes.now start end }
+    ensures refused { result ≡ false → ¬ specs.AllHex bytes.now start end }
+{
+    let mut i = start;
+    while i < end {
+        if !is_hex_byte(bytes[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn step_blength(bytes: &[u8], a: usize, b: usize) -> Option<usize>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (bits : ℕ) → result ≡ Some bits → specs.StepBlength bytes.now a b bits }
+    ensures absent { result ≡ None → (bits : ℕ) → ¬ specs.StepBlength bytes.now a b bits }
+    ensures complete { (bits : ℕ) → specs.StepBlength bytes.now a b bits → result ≡ Some bits }
+{
+    let len = b - a;
+    if len < 3 || len > 4294967296 { return None; }
+    if bytes[a] != b'"' || bytes[b - 1] != b'"' { return None; }
+    let ubyte = bytes[a + 1];
+    if ubyte < b'0' || ubyte > b'3' { return None; }
+    let unused = (ubyte - b'0') as usize;
+    let hex_len = len - 3;
+    if hex_len == 0 && unused > 0 { return None; }
+    if !all_hex(bytes, a + 2, b - 1) { return None; }
+    Some(hex_len * 4 - unused)
+}
+
+// --- Leaf evaluators (Ops 5..39) ---
+
+fn eval_exists(bytes: &[u8], node: &Node, slot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalExists bytes.now node.now slot result }
+    ensures complete { (v : ℕ) → specs.EvalExists bytes.now node.now slot v → result ≡ v }
+{
+    if supplied_span(bytes, node, slot).is_some() { 1 } else { 0 }
+}
+
+fn eval_enum_eq(bytes: &[u8], node: &Node, slot: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalEnumEq bytes.now node.now slot lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalEnumEq bytes.now node.now slot lit.now v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    if kinds::same(slice, lit) { 1 } else { 0 }
+}
+
+fn eval_str_non_empty(bytes: &[u8], node: &Node, slot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalStrNonEmpty bytes.now node.now slot result }
+    ensures complete { (v : ℕ) → specs.EvalStrNonEmpty bytes.now node.now slot v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let Some(n) = stepstr::char_len(slice) else { return 2; };
+    if n > 0 { 1 } else { 0 }
+}
+
+fn eval_str_eq(bytes: &[u8], node: &Node, slot: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalStrEq bytes.now node.now slot lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalStrEq bytes.now node.now slot lit.now v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let Some(eq) = stepstr::equal(slice, lit) else { return 2; };
+    if eq { 1 } else { 0 }
+}
+
+fn eval_sign(bytes: &[u8], node: &Node, slot: u32, mode: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSign bytes.now node.now slot mode result }
+    ensures complete { (v : ℕ) → specs.EvalSign bytes.now node.now slot mode v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    cmp_sign(signs::classify(bytes, a, b), mode)
+}
+
+fn eval_type_of(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, target_class: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalTypeOf bytes.now nodes.now parents.now node.now slot target_class result }
+    ensures complete { (v : ℕ) → specs.EvalTypeOf bytes.now nodes.now parents.now node.now slot target_class v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 0; };
+    if matches_class(parents, &nodes.list[k], target_class) { 1 } else { 0 }
+}
+
+fn eval_deref_exists(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefExists bytes.now nodes.now node.now slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalDerefExists bytes.now nodes.now node.now slot tslot v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 0; };
+    eval_exists(bytes, &nodes.list[k], tslot)
+}
+
+fn eval_deref_enum_eq(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefEnumEq bytes.now nodes.now node.now slot tslot lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalDerefEnumEq bytes.now nodes.now node.now slot tslot lit.now v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 2; };
+    eval_enum_eq(bytes, &nodes.list[k], tslot, lit)
+}
+
+fn eval_deref_type_of(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, tslot: u32, target_class: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefTypeOf bytes.now nodes.now parents.now node.now slot tslot target_class result }
+    ensures complete { (v : ℕ) → specs.EvalDerefTypeOf bytes.now nodes.now parents.now node.now slot tslot target_class v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 0; };
+    eval_type_of(bytes, nodes, parents, &nodes.list[k], tslot, target_class)
+}
+
+fn eval_list_len(bytes: &[u8], node: &Node, slot: u32, cmp_op: u32, n: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListLen bytes.now node.now slot cmp_op n result }
+    ensures complete { (v : ℕ) → specs.EvalListLen bytes.now node.now slot cmp_op n v → result ≡ v }
+{
+    let Some((_, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    cmp_nat(spans.len(), cmp_op, n as usize)
+}
+
+fn eval_inv_count(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, ref_class: u32, fslot: u32, flags: u32, n: u32) -> u8
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    requires { flags ≤ 11 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalInvCount bytes.now nodes.now parents.now node.now ref_class fslot flags n result }
+    ensures complete { (v : ℕ) → specs.EvalInvCount bytes.now nodes.now parents.now node.now ref_class fslot flags n v → result ≡ v }
+{
+    let distinct = flags >= 6;
+    let cmp_op = if distinct { flags - 6 } else { flags };
+    let total = inv_count(bytes, nodes, table, parents, ref_class, fslot, distinct, node.0);
+    cmp_nat(total, cmp_op, n as usize)
+}
+
+fn eval_self_type_of(parents: &[u32], node: &Node, target_class: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSelfTypeOf parents.now node.now target_class result }
+    ensures complete { (v : ℕ) → specs.EvalSelfTypeOf parents.now node.now target_class v → result ≡ v }
+{
+    if matches_class(parents, node, target_class) { 1 } else { 0 }
+}
+
+fn eval_inv_first_type_of(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, ref_class: u32, fslot: u32, target_class: u32) -> u8
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalInvFirstTypeOf bytes.now nodes.now parents.now node.now ref_class fslot target_class result }
+    ensures complete { (v : ℕ) → specs.EvalInvFirstTypeOf bytes.now nodes.now parents.now node.now ref_class fslot target_class v → result ≡ v }
+{
+    let Some(k) = inv_first(bytes, nodes, table, parents, ref_class, fslot, node.0) else { return 0; };
+    if matches_class(parents, &nodes.list[k], target_class) { 1 } else { 0 }
+}
+
+fn eval_inv_first_deref_type_of(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, ref_class: u32, fslot: u32, tslot: u32, target_class: u32) -> u8
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalInvFirstDerefTypeOf bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class result }
+    ensures complete { (v : ℕ) → specs.EvalInvFirstDerefTypeOf bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class v → result ≡ v }
+{
+    let Some(k) = inv_first(bytes, nodes, table, parents, ref_class, fslot, node.0) else { return 0; };
+    eval_type_of(bytes, nodes, parents, &nodes.list[k], tslot, target_class)
+}
+
+fn eval_slot_contains_self(bytes: &[u8], node: &Node, slot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSlotContainsSelf bytes.now node.now slot result }
+    ensures complete { (v : ℕ) → specs.EvalSlotContainsSelf bytes.now node.now slot v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let Some(ids) = refs::collect(slice) else { return 2; };
+    if has_ref(&ids, node.0) { 1 } else { 0 }
+}
+
+fn eval_ref_eq(bytes: &[u8], node: &Node, s1: u32, s2: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalRefEq bytes.now node.now s1 s2 result }
+    ensures complete { (v : ℕ) → specs.EvalRefEq bytes.now node.now s1 s2 v → result ≡ v }
+{
+    let Some(id1) = slot_ref(bytes, node, s1) else { return 2; };
+    let Some(id2) = slot_ref(bytes, node, s2) else { return 2; };
+    if id1 == id2 { 1 } else { 0 }
+}
+
+// Op 21: DecCmpConst
+fn eval_dec_cmp_const(bytes: &[u8], node: &Node, slot: u32, cmp_op: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDecCmpConst bytes.now node.now slot cmp_op lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalDecCmpConst bytes.now node.now slot cmp_op lit.now v → result ≡ v }
+{
+    let Some((sa, da, ea)) = slot_dec(bytes, node, slot) else { return 2; };
+    let Some((sb, db, eb)) = parse_dec(lit) else { return 2; };
+    let Some(ord) = dec_sub_ord(&da, sa, ea, &db, sb, eb) else { return 2; };
+    cmp_ord(ord, cmp_op)
+}
+
+// Op 22: DecCmpScaled (scale_mode: 0:(1,1), 1:(2,1), 2:(1,2))
+fn eval_dec_cmp_scaled(bytes: &[u8], node: &Node, s1: u32, s2: u32, cmp_op: u32, scale_mode: u32) -> u8
+    requires { scale_mode ≤ 2 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDecCmpScaled bytes.now node.now s1 s2 cmp_op scale_mode result }
+    ensures complete { (v : ℕ) → specs.EvalDecCmpScaled bytes.now node.now s1 s2 cmp_op scale_mode v → result ≡ v }
+{
+    let Some((sa, da, ea)) = slot_dec(bytes, node, s1) else { return 2; };
+    let Some((sb, db, eb)) = slot_dec(bytes, node, s2) else { return 2; };
+    let ka: u8 = if scale_mode == 1 { 2 } else { 1 };
+    let kb: u8 = if scale_mode == 2 { 2 } else { 1 };
+    let pa = scale_coeff(&da, ka);
+    let pb = scale_coeff(&db, kb);
+    let Some(ord) = dec_sub_ord(&pa, sa, ea, &pb, sb, eb) else { return 2; };
+    cmp_ord(ord, cmp_op)
+}
+
+// Op 23: DecLinear3 (mode = mode_cmp / 6 in 0..=2, cmp_op = mode_cmp % 6)
+fn eval_dec_linear3(bytes: &[u8], node: &Node, s1: u32, s2: u32, s3: u32, mode_cmp: u32) -> u8
+    requires { mode_cmp ≤ 17 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDecLinear3 bytes.now node.now s1 s2 s3 mode_cmp result }
+    ensures complete { (v : ℕ) → specs.EvalDecLinear3 bytes.now node.now s1 s2 s3 mode_cmp v → result ≡ v }
+{
+    let mode = mode_cmp / 6;
+    let cmp_op = mode_cmp % 6;
+    let Some((sa, da, ea)) = slot_dec(bytes, node, s1) else { return 2; };
+    let Some((sb, db, eb)) = slot_dec(bytes, node, s2) else { return 2; };
+    let Some((sc, dc, ec)) = slot_dec(bytes, node, s3) else { return 2; };
+    let ka: u8 = if mode == 0 { 1 } else { 2 };
+    let kb: u8 = if mode == 2 { 2 } else { 1 };
+    let pa = scale_coeff(&da, ka);
+    let pb = scale_coeff(&db, kb);
+    let Some((eab, _, _, sab, dab)) = scale::sum_at(false, &pa, sa, ea, &pb, sb, eb) else { return 2; };
+    let Some(ord) = dec_sub_ord(&dab, sab, eab, &dc, sc, ec) else { return 2; };
+    cmp_ord(ord, cmp_op)
+}
+
+// Op 24: ListQueryTypeOf
+fn elem_matches_typeof(bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, span: (usize, usize), primary: u32, extra: &[u8], invert: bool) -> bool
+    requires { base ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.ElemTypeOfHit bytes.now nodes.now parents.now base span primary extra.now invert }
+    ensures refused { result ≡ false → ¬ specs.ElemTypeOfHit bytes.now nodes.now parents.now base span primary extra.now invert }
+{
+    let hit = if let Some(k) = elem_deref(bytes, nodes, base, span) {
+        matches_any_class(parents, &nodes.list[k], primary, extra)
+    } else {
+        false
+    };
+    if invert { !hit } else { hit }
+}
+
+fn count_list_typeof(bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, spans: &[(usize, usize)], primary: u32, extra: &[u8], invert: bool) -> usize
+    requires { base ≤ length bytes.now }
+    ensures { specs.CountListTypeOf bytes.now nodes.now parents.now base spans.now primary extra.now invert (length spans.now) result }
+    ensures bound { result ≤ length spans.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < spans.len() {
+        if elem_matches_typeof(bytes, nodes, parents, base, spans[i], primary, extra, invert) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn eval_list_query_typeof(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, target_class: u32, flags: u32, n: u32, extra: &[u8]) -> u8
+    requires { flags ≤ 11 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListQueryTypeOf bytes.now nodes.now parents.now node.now slot target_class flags n extra.now result }
+    ensures complete { (v : ℕ) → specs.EvalListQueryTypeOf bytes.now nodes.now parents.now node.now slot target_class flags n extra.now v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    let invert = flags >= 6;
+    let cmp_op = if invert { flags - 6 } else { flags };
+    let c = count_list_typeof(bytes, nodes, parents, a, &spans, target_class, extra, invert);
+    cmp_nat(c, cmp_op, n as usize)
+}
+
+// Op 25: DerefListQueryTypeOf
+fn eval_deref_list_query_typeof(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, tslot: u32, target_class: u32, flags_n: u32, extra: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefListQueryTypeOf bytes.now nodes.now parents.now node.now slot tslot target_class flags_n extra.now result }
+    ensures complete { (v : ℕ) → specs.EvalDerefListQueryTypeOf bytes.now nodes.now parents.now node.now slot tslot target_class flags_n extra.now v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 2; };
+    eval_list_query_typeof(bytes, nodes, parents, &nodes.list[k], tslot, target_class, flags_n % 12, flags_n / 12, extra)
+}
+
+// Op 26: InvDerefTypeOfCount
+fn inv_deref_typeof_hit(bytes: &[u8], nodes: &Graph, parents: &[u32], other: &Node, ref_class: u32, fslot: u32, tslot: u32, target_class: u32, self_id: u32) -> bool
+    requires named { specs.Named bytes.now other.now (fslot + 1) self_id }
+    ensures sound { result ≡ true → specs.InvDerefTypeOfHit bytes.now nodes.now parents.now other.now ref_class fslot tslot target_class self_id }
+    ensures refused { result ≡ false → ¬ specs.InvDerefTypeOfHit bytes.now nodes.now parents.now other.now ref_class fslot tslot target_class self_id }
+{
+    if !matches_class(parents, other, ref_class) { return false; }
+    eval_type_of(bytes, nodes, parents, other, tslot, target_class) == 1
+}
+
+fn count_inv_deref_typeof(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], ref_class: u32, fslot: u32, tslot: u32, target_class: u32, self_id: u32) -> usize
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures { specs.CountInvDerefTypeOf bytes.now nodes.now parents.now ref_class fslot tslot target_class self_id (length nodes.now) result }
+    ensures bound { result ≤ length nodes.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    let mut at = first_link(table, self_id, fslot as usize + 1);
+    'walk: while let Some((k, next)) = next_link(&table.1, self_id, fslot as usize + 1, i, at) {
+        if inv_deref_typeof_hit(bytes, nodes, parents, &nodes.list[k], ref_class, fslot, tslot, target_class, self_id) {
+            n += 1;
+        }
+        i = k + 1;
+        at = next;
+    }
+    n
+}
+
+fn eval_inv_deref_typeof_count(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, ref_class: u32, fslot: u32, tslot: u32, target_class: u32, lit: &[u8]) -> Option<u8>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.EvalInvDerefTypeOfCount bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class lit.now v }
+    ensures complete { (v : ℕ) → specs.EvalInvDerefTypeOfCount bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class lit.now v → result ≡ Some v }
+{
+    if lit.len() != 2 || lit[0] > 5 { return None; }
+    let total = count_inv_deref_typeof(bytes, nodes, table, parents, ref_class, fslot, tslot, target_class, node.0);
+    Some(cmp_nat(total, lit[0] as u32, lit[1] as usize))
+}
+
+// Op 27: InvFirstListQueryTypeOf
+fn eval_inv_first_list_query_typeof(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, ref_class: u32, fslot: u32, tslot: u32, target_class: u32, extra: &[u8]) -> u8
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalInvFirstListQueryTypeOf bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class extra.now result }
+    ensures complete { (v : ℕ) → specs.EvalInvFirstListQueryTypeOf bytes.now nodes.now parents.now node.now ref_class fslot tslot target_class extra.now v → result ≡ v }
+{
+    let Some(k) = inv_first(bytes, nodes, table, parents, ref_class, fslot, node.0) else { return 2; };
+    eval_list_query_typeof(bytes, nodes, parents, &nodes.list[k], tslot, target_class, 6, 0, extra)
+}
+
+// Op 28: DerefDimCmp
+fn eval_deref_dim_cmp(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, cmp_op: u32, expected: u32, tbl: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefDimCmp bytes.now nodes.now parents.now node.now slot cmp_op expected tbl.now result }
+    ensures complete { (v : ℕ) → specs.EvalDerefDimCmp bytes.now nodes.now parents.now node.now slot cmp_op expected tbl.now v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 2; };
+    let Some(d) = entity_dim(bytes, nodes, parents, tbl, k, 8) else { return 2; };
+    cmp_nat(d, cmp_op, expected as usize)
+}
+
+// Op 29: DerefDimEqSlot
+fn eval_deref_dim_eq_slot(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, s1: u32, s2: u32, tbl: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefDimEqSlot bytes.now nodes.now parents.now node.now s1 s2 tbl.now result }
+    ensures complete { (v : ℕ) → specs.EvalDerefDimEqSlot bytes.now nodes.now parents.now node.now s1 s2 tbl.now v → result ≡ v }
+{
+    let Some(k1) = deref_node(bytes, nodes, node, s1) else { return 2; };
+    let Some(k2) = deref_node(bytes, nodes, node, s2) else { return 2; };
+    let Some(d1) = entity_dim(bytes, nodes, parents, tbl, k1, 8) else { return 2; };
+    let Some(d2) = entity_dim(bytes, nodes, parents, tbl, k2, 8) else { return 2; };
+    if d1 == d2 { 1 } else { 0 }
+}
+
+// Op 30: ListQueryDimNeq
+fn elem_dim_neq(bytes: &[u8], nodes: &Graph, parents: &[u32], tbl: &[u8], base: usize, span: (usize, usize), want: usize) -> bool
+    requires { base ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.ElemDimNeq bytes.now nodes.now parents.now tbl.now base span want }
+    ensures refused { result ≡ false → ¬ specs.ElemDimNeq bytes.now nodes.now parents.now tbl.now base span want }
+{
+    let Some(d) = elem_dim(bytes, nodes, parents, tbl, base, span) else { return false; };
+    d != want
+}
+
+fn count_list_dim_neq(bytes: &[u8], nodes: &Graph, parents: &[u32], tbl: &[u8], base: usize, spans: &[(usize, usize)], want: usize) -> usize
+    requires { base ≤ length bytes.now }
+    ensures { specs.CountListDimNeq bytes.now nodes.now parents.now tbl.now base spans.now want (length spans.now) result }
+    ensures bound { result ≤ length spans.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < spans.len() {
+        if elem_dim_neq(bytes, nodes, parents, tbl, base, spans[i], want) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn eval_list_query_dim_neq(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, expected: u32, cmp_op: u32, n: u32, tbl: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListQueryDimNeq bytes.now nodes.now parents.now node.now slot expected cmp_op n tbl.now result }
+    ensures complete { (v : ℕ) → specs.EvalListQueryDimNeq bytes.now nodes.now parents.now node.now slot expected cmp_op n tbl.now v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    if expected > 0 {
+        let c = count_list_dim_neq(bytes, nodes, parents, tbl, a, &spans, expected as usize);
+        return cmp_nat(c, cmp_op, n as usize);
+    }
+    if spans.len() == 0 {
+        return cmp_nat(0, cmp_op, n as usize);
+    }
+    let Some(first_d) = elem_dim(bytes, nodes, parents, tbl, a, spans[0]) else {
+        return cmp_nat(0, cmp_op, n as usize);
+    };
+    let c = count_list_dim_neq(bytes, nodes, parents, tbl, a, &spans, first_d);
+    cmp_nat(c, cmp_op, n as usize)
+}
+
+// Op 31: SlotContainsRef
+fn eval_slot_contains_ref(bytes: &[u8], node: &Node, list_slot: u32, ref_slot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSlotContainsRef bytes.now node.now list_slot ref_slot result }
+    ensures complete { (v : ℕ) → specs.EvalSlotContainsRef bytes.now node.now list_slot ref_slot v → result ≡ v }
+{
+    let Some(id) = slot_ref(bytes, node, ref_slot) else { return 2; };
+    let Some((a, b)) = supplied_span(bytes, node, list_slot) else { return 2; };
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let Some(ids) = refs::collect(slice) else { return 2; };
+    if has_ref(&ids, id) { 1 } else { 0 }
+}
+
+// Op 32: ListLenCmpSlot
+fn eval_list_len_cmp_slot(bytes: &[u8], node: &Node, s1: u32, s2: u32, cmp_op: u32, off2: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListLenCmpSlot bytes.now node.now s1 s2 cmp_op off2 result }
+    ensures complete { (v : ℕ) → specs.EvalListLenCmpSlot bytes.now node.now s1 s2 cmp_op off2 v → result ≡ v }
+{
+    let Some((_, sp1)) = list_spans(bytes, node, s1) else { return 2; };
+    let Some((_, sp2)) = list_spans(bytes, node, s2) else { return 2; };
+    if sp2.len() > 4294967296 { return 2; }
+    cmp_nat(sp1.len(), cmp_op, sp2.len() + (off2 as usize))
+}
+
+// Op 33: DerefListLenCmp
+fn eval_deref_list_len_cmp(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32, cmp_op: u32, n: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalDerefListLenCmp bytes.now nodes.now node.now slot tslot cmp_op n result }
+    ensures complete { (v : ℕ) → specs.EvalDerefListLenCmp bytes.now nodes.now node.now slot tslot cmp_op n v → result ≡ v }
+{
+    let Some(k) = deref_node(bytes, nodes, node, slot) else { return 2; };
+    eval_list_len(bytes, &nodes.list[k], tslot, cmp_op, n)
+}
+
+// Op 34: ListQuerySign
+fn elem_sign_hit(bytes: &[u8], base: usize, span: (usize, usize), mode: u32) -> bool
+    requires { base ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.ElemSignHit bytes.now base span mode }
+    ensures refused { result ≡ false → ¬ specs.ElemSignHit bytes.now base span mode }
+{
+    let s = span.0;
+    let e = span.1;
+    if s >= e || e > bytes.len() - base { return false; }
+    cmp_sign(signs::classify(bytes, base + s, base + e), mode) == 1
+}
+
+fn count_list_sign(bytes: &[u8], base: usize, spans: &[(usize, usize)], mode: u32) -> usize
+    requires { base ≤ length bytes.now }
+    ensures { specs.CountListSign bytes.now base spans.now mode (length spans.now) result }
+    ensures bound { result ≤ length spans.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < spans.len() {
+        if elem_sign_hit(bytes, base, spans[i], mode) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn eval_list_query_sign(bytes: &[u8], node: &Node, slot: u32, mode: u32, cmp_op: u32, n: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListQuerySign bytes.now node.now slot mode cmp_op n result }
+    ensures complete { (v : ℕ) → specs.EvalListQuerySign bytes.now node.now slot mode cmp_op n v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    let c = count_list_sign(bytes, a, &spans, mode);
+    cmp_nat(c, cmp_op, n as usize)
+}
+
+// Op 35: ListElemSign
+fn eval_list_elem_sign(bytes: &[u8], node: &Node, slot: u32, idx: u32, mode: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListElemSign bytes.now node.now slot idx mode result }
+    ensures complete { (v : ℕ) → specs.EvalListElemSign bytes.now node.now slot idx mode v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    let i = idx as usize;
+    if i >= spans.len() { return 2; }
+    let (s, e) = spans[i];
+    if s >= e || e > bytes.len() - a { return 2; }
+    cmp_sign(signs::classify(bytes, a + s, a + e), mode)
+}
+
+// Op 36: BlengthMod
+fn eval_blength_mod(bytes: &[u8], node: &Node, slot: u32, divisor: u32, rem: u32) -> u8
+    requires { 0 < divisor }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalBlengthMod bytes.now node.now slot divisor rem result }
+    ensures complete { (v : ℕ) → specs.EvalBlengthMod bytes.now node.now slot divisor rem v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let Some(bits) = step_blength(bytes, a, b) else { return 2; };
+    if bits % (divisor as usize) == (rem as usize) { 1 } else { 0 }
+}
+
+// Op 37: ListQueryEnum
+fn elem_enum_hit(bytes: &[u8], nodes: &Graph, base: usize, span: (usize, usize), tslot: u32, lit: &[u8], want_neq: bool) -> bool
+    requires { base ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.ElemEnumHit bytes.now nodes.now base span tslot lit.now want_neq }
+    ensures refused { result ≡ false → ¬ specs.ElemEnumHit bytes.now nodes.now base span tslot lit.now want_neq }
+{
+    let Some(k) = elem_deref(bytes, nodes, base, span) else { return false; };
+    let v = eval_enum_eq(bytes, &nodes.list[k], tslot, lit);
+    if want_neq { v == 0 } else { v == 1 }
+}
+
+fn count_list_enum(bytes: &[u8], nodes: &Graph, base: usize, spans: &[(usize, usize)], tslot: u32, lit: &[u8], want_neq: bool) -> usize
+    requires { base ≤ length bytes.now }
+    ensures { specs.CountListEnum bytes.now nodes.now base spans.now tslot lit.now want_neq (length spans.now) result }
+    ensures bound { result ≤ length spans.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < spans.len() {
+        if elem_enum_hit(bytes, nodes, base, spans[i], tslot, lit, want_neq) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn eval_list_query_enum(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32, cmp_op: u32, n: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListQueryEnum bytes.now nodes.now node.now slot tslot cmp_op n lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalListQueryEnum bytes.now nodes.now node.now slot tslot cmp_op n lit.now v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    if lit.len() > 0 {
+        let c = count_list_enum(bytes, nodes, a, &spans, tslot, lit, false);
+        return cmp_nat(c, cmp_op, n as usize);
+    }
+    if spans.len() == 0 {
+        return cmp_nat(0, cmp_op, n as usize);
+    }
+    let Some(k0) = elem_deref(bytes, nodes, a, spans[0]) else {
+        return cmp_nat(0, cmp_op, n as usize);
+    };
+    let Some((fa, fb)) = supplied_span(bytes, &nodes.list[k0], tslot) else {
+        return cmp_nat(0, cmp_op, n as usize);
+    };
+    let first_slice = bytes.split_at(fb).0.split_at(fa).1;
+    let c = count_list_enum(bytes, nodes, a, &spans, tslot, first_slice, true);
+    cmp_nat(c, cmp_op, n as usize)
+}
+
+// Op 38: SlotEnumEqDeref
+fn eval_slot_enum_eq_deref(bytes: &[u8], nodes: &Graph, node: &Node, s1: u32, ref_slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSlotEnumEqDeref bytes.now nodes.now node.now s1 ref_slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalSlotEnumEqDeref bytes.now nodes.now node.now s1 ref_slot tslot v → result ≡ v }
+{
+    let Some((a1, b1)) = supplied_span(bytes, node, s1) else { return 2; };
+    let Some(k) = deref_node(bytes, nodes, node, ref_slot) else { return 2; };
+    let slice1 = bytes.split_at(b1).0.split_at(a1).1;
+    eval_enum_eq(bytes, &nodes.list[k], tslot, slice1)
+}
+
+// Op 39: ListQueryTypeOfDiff
+fn elem_typeof_diff_hit(bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, span: (usize, usize), incl: u32, excl: u32, extra: &[u8]) -> bool
+    requires { base ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.ElemTypeOfDiffHit bytes.now nodes.now parents.now base span incl excl extra.now }
+    ensures refused { result ≡ false → ¬ specs.ElemTypeOfDiffHit bytes.now nodes.now parents.now base span incl excl extra.now }
+{
+    let Some(k) = elem_deref(bytes, nodes, base, span) else { return false; };
+    if !matches_class(parents, &nodes.list[k], incl) { return false; }
+    !matches_any_class(parents, &nodes.list[k], excl, extra)
+}
+
+fn count_list_typeof_diff(bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, spans: &[(usize, usize)], incl: u32, excl: u32, extra: &[u8]) -> usize
+    requires { base ≤ length bytes.now }
+    ensures { specs.CountListTypeOfDiff bytes.now nodes.now parents.now base spans.now incl excl extra.now (length spans.now) result }
+    ensures bound { result ≤ length spans.now }
+{
+    let mut i = 0;
+    let mut n = 0;
+    while i < spans.len() {
+        if elem_typeof_diff_hit(bytes, nodes, parents, base, spans[i], incl, excl, extra) {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+fn eval_list_query_typeof_diff(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, incl: u32, excl: u32, cmp_op: u32, extra: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListQueryTypeOfDiff bytes.now nodes.now parents.now node.now slot incl excl cmp_op extra.now result }
+    ensures complete { (v : ℕ) → specs.EvalListQueryTypeOfDiff bytes.now nodes.now parents.now node.now slot incl excl cmp_op extra.now v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    let c = count_list_typeof_diff(bytes, nodes, parents, a, &spans, incl, excl, extra);
+    cmp_nat(c, cmp_op, 0)
+}
+
+// --- Wave 1 helpers & Ops 40..45 (uniqueness, wrapper/TYPEOF, value membership) ---
+
+fn upper_byte(b: u8) -> u8
+    ensures { result ≡ specs.upper_byte b }
+{
+    if b >= b'a' && b <= b'z' { b - 32 } else { b }
+}
+
+fn bytes_eq_ci(a: &[u8], b: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.EqCi a.now b.now }
+    ensures refused { result ≡ false → ¬ specs.EqCi a.now b.now }
+{
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    while i < a.len() {
+        if upper_byte(a[i]) != upper_byte(b[i]) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn find_byte(bs: &[u8], target: u8) -> Option<usize>
+    ensures bounds { (i : ℕ) → result ≡ Some i → i < length bs.now }
+    ensures sound { (i : ℕ) → result ≡ Some i → specs.FirstByte bs.now target i }
+    ensures absent { result ≡ None → (i : ℕ) → ¬ specs.FirstByte bs.now target i }
+    ensures complete { (i : ℕ) → specs.FirstByte bs.now target i → result ≡ Some i }
+{
+    let mut i = 0;
+    while i < bs.len() {
+        if bs[i] == target { return Some(i); }
+        i += 1;
+    }
+    None
+}
+
+fn split_wrapper(bytes: &[u8], a: usize, b: usize) -> Option<(usize, usize, usize, usize)>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures bounds {
+        (ws we is_ ie : ℕ) → result ≡ Some (ws, we, is_, ie) →
+            (ws < we) × (we < is_) × (is_ < ie) × (ie < length bytes.now)
+    }
+    ensures sound { (ws we is_ ie : ℕ) → result ≡ Some (ws, we, is_, ie) → specs.WrapperSpan bytes.now a b ws we is_ ie }
+    ensures absent { result ≡ None → (ws we is_ ie : ℕ) → ¬ specs.WrapperSpan bytes.now a b ws we is_ ie }
+    ensures complete { (ws we is_ ie : ℕ) → specs.WrapperSpan bytes.now a b ws we is_ ie → result ≡ Some (ws, we, is_, ie) }
+{
+    if bytes[b - 1] != b')' { return None; }
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let p = find_byte(slice, b'(')?;
+    if p == 0 || p + 2 >= b - a { return None; }
+    Some((a, a + p, a + p + 1, b - 1))
+}
+
+fn span_deref(bytes: &[u8], nodes: &Graph, a: usize, b: usize) -> Option<usize>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures bounds { (k : ℕ) → result ≡ Some k → k < length nodes.now }
+    ensures sound { (k : ℕ) → result ≡ Some k → specs.SpanDeref bytes.now nodes.now a b k }
+    ensures absent { result ≡ None → (k : ℕ) → ¬ specs.SpanDeref bytes.now nodes.now a b k }
+    ensures complete { (k : ℕ) → specs.SpanDeref bytes.now nodes.now a b k → result ≡ Some k }
+{
+    let id = span_ref(bytes, a, b)?;
+    find_node(nodes, id)
+}
+
+fn vec_has_usize(xs: &[usize], val: usize) -> bool
+    ensures sound { result ≡ true → specs.HasUsize xs.now val }
+    ensures refused { result ≡ false → ¬ specs.HasUsize xs.now val }
+{
+    let mut i = 0;
+    while i < xs.len() {
+        if xs[i] == val { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn node_active_str(bytes: &[u8], parents: &[u32], node: &Node, name_slot: u32, filter_cls: u32) -> Option<(bool, usize, usize)>
+    ensures bounds {
+        (a b : ℕ) → result ≡ Some (true, a, b) → (a < b) × (b ≤ length bytes.now)
+    }
+    ensures sound { specs.NodeActiveStr bytes.now parents.now node.now name_slot filter_cls result }
+    ensures complete { (r : Option (Bool × ℕ × ℕ)) → specs.NodeActiveStr bytes.now parents.now node.now name_slot filter_cls r → result ≡ r }
+{
+    if filter_cls > 0 && !matches_class(parents, node, filter_cls) {
+        return Some((false, 0, 0));
+    }
+    let Some((na, nb)) = supplied_span(bytes, node, name_slot) else { return None; };
+    Some((true, na, nb))
+}
+
+fn check_dup_before(bytes: &[u8], nodes: &Graph, parents: &[u32], idxs: &[usize], limit: usize, a_i: usize, b_i: usize, name_slot: u32, filter_cls: u32) -> u8
+    requires {
+        (limit ≤ length idxs.now) × (a_i < b_i) × (b_i ≤ length bytes.now)
+        × specs.AllInBounds idxs.now (length nodes.now) (length idxs.now)
+    }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.CheckDupBefore bytes.now nodes.now parents.now idxs.now a_i b_i name_slot filter_cls limit result }
+    ensures complete { (v : ℕ) → specs.CheckDupBefore bytes.now nodes.now parents.now idxs.now a_i b_i name_slot filter_cls limit v → result ≡ v }
+{
+    let slice_i = bytes.split_at(b_i).0.split_at(a_i).1;
+    let mut j = 0;
+    while j < limit {
+        let kj = idxs[j];
+        if let Some((act, aj, bj)) = node_active_str(bytes, parents, &nodes.list[kj], name_slot, filter_cls) {
+            if act {
+                let slice_j = bytes.split_at(bj).0.split_at(aj).1;
+                let Some(eq) = stepstr::equal(slice_i, slice_j) else { return 2; };
+                if eq { return 0; }
+            }
+        }
+        j += 1;
+    }
+    1
+}
+
+fn check_nodes_unique_str(bytes: &[u8], nodes: &Graph, parents: &[u32], idxs: &[usize], name_slot: u32, filter_cls: u32) -> u8
+    requires { specs.AllInBounds idxs.now (length nodes.now) (length idxs.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.UniqueNodeNames bytes.now nodes.now parents.now idxs.now name_slot filter_cls (length idxs.now) result }
+    ensures complete { (v : ℕ) → specs.UniqueNodeNames bytes.now nodes.now parents.now idxs.now name_slot filter_cls (length idxs.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < idxs.len() {
+        let ki = idxs[i];
+        let Some((act, ai, bi)) = node_active_str(bytes, parents, &nodes.list[ki], name_slot, filter_cls) else {
+            return 0;
+        };
+        if act {
+            let slice_i = bytes.split_at(bi).0.split_at(ai).1;
+            if stepstr::char_len(slice_i).is_none() { return 2; }
+            let d = check_dup_before(bytes, nodes, parents, idxs, i, ai, bi, name_slot, filter_cls);
+            if d != 1 { return d; }
+        }
+        i += 1;
+    }
+    1
+}
+
+fn collect_list_nodes(bytes: &[u8], nodes: &Graph, base: usize, spans: &[(usize, usize)], allow_missing: bool) -> Option<Vec<usize>>
+    requires { base ≤ length bytes.now }
+    ensures bounds { (out : List ℕ) → result ≡ Some out → specs.AllInBounds out (length nodes.now) (length out) }
+    ensures sound { specs.CollectListNodes bytes.now nodes.now base spans.now allow_missing (length spans.now) result }
+    ensures complete { (r : Option (List ℕ)) → specs.CollectListNodes bytes.now nodes.now base spans.now allow_missing (length spans.now) r → result ≡ r }
+{
+    let mut out: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < spans.len() {
+        if let Some(k) = elem_deref(bytes, nodes, base, spans[i]) {
+            out.push(k);
+        } else if !allow_missing {
+            return None;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+// Op 40: ListUniqueStr
+fn eval_list_unique_str(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, name_slot: u32, filter_cls: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListUniqueStr bytes.now nodes.now parents.now node.now slot name_slot filter_cls result }
+    ensures complete { (v : ℕ) → specs.EvalListUniqueStr bytes.now nodes.now parents.now node.now slot name_slot filter_cls v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    let Some(idxs) = collect_list_nodes(bytes, nodes, a, &spans, filter_cls > 0) else { return 0; };
+    check_nodes_unique_str(bytes, nodes, parents, &idxs, name_slot, filter_cls)
+}
+
+// Op 41: InvUniqueDefNames
+fn push_unique_ids(nodes: &Graph, ids: &[u32], mut out: Vec<usize>) -> Vec<usize>
+    requires { specs.AllInBounds out (length nodes.now) (length out) }
+    ensures bounds { specs.AllInBounds result (length nodes.now) (length result) }
+    ensures sound { specs.PushUniqueIds nodes.now ids.now (length ids.now) out result }
+    ensures complete { (r : List ℕ) → specs.PushUniqueIds nodes.now ids.now (length ids.now) out r → result ≡ r }
+{
+    let mut i = 0;
+    while i < ids.len() {
+        if let Some(k) = find_node(nodes, ids[i]) {
+            if !vec_has_usize(&out, k) {
+                out.push(k);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn collect_def_step(bytes: &[u8], nodes: &Graph, parents: &[u32], rel: &Node, rel_cls: u32, fslot: u32, def_slot: u32, def_cls: u32, self_id: u32, mut out: Vec<usize>) -> Vec<usize>
+    requires named { specs.Named bytes.now rel.now (fslot + 1) self_id }
+    requires { specs.AllInBounds out (length nodes.now) (length out) }
+    ensures bounds { specs.AllInBounds result (length nodes.now) (length result) }
+    ensures sound { specs.CollectDefStep bytes.now nodes.now parents.now rel.now rel_cls fslot def_slot def_cls self_id out result }
+    ensures complete { (r : List ℕ) → specs.CollectDefStep bytes.now nodes.now parents.now rel.now rel_cls fslot def_slot def_cls self_id out r → result ≡ r }
+{
+    if !matches_class(parents, rel, rel_cls) { return out; }
+    let Some((da, db)) = supplied_span(bytes, rel, def_slot) else { return out; };
+    if let Some(k) = span_deref(bytes, nodes, da, db) {
+        if matches_class(parents, &nodes.list[k], def_cls) && !vec_has_usize(&out, k) {
+            out.push(k);
+        }
+        return out;
+    }
+    let Some((ws, we, is_, ie)) = split_wrapper(bytes, da, db) else { return out; };
+    let w = bytes.split_at(we).0.split_at(ws).1;
+    if !kinds::same(w, b"IFCPROPERTYSETDEFINITIONSET") { return out; }
+    let inner = bytes.split_at(ie).0.split_at(is_).1;
+    let Some(ids) = refs::collect(inner) else { return out; };
+    push_unique_ids(nodes, &ids, out)
+}
+
+fn collect_inv_defs(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], rel_cls: u32, fslot: u32, def_slot: u32, def_cls: u32, self_id: u32) -> Vec<usize>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bounds { specs.AllInBounds result (length nodes.now) (length result) }
+    ensures sound { specs.CollectInvDefs bytes.now nodes.now parents.now rel_cls fslot def_slot def_cls self_id (length nodes.now) result }
+    ensures complete { (r : List ℕ) → specs.CollectInvDefs bytes.now nodes.now parents.now rel_cls fslot def_slot def_cls self_id (length nodes.now) r → result ≡ r }
+{
+    let mut i = 0;
+    let mut out = Vec::new();
+    let mut at = first_link(table, self_id, fslot as usize + 1);
+    'walk: while let Some((k, next)) = next_link(&table.1, self_id, fslot as usize + 1, i, at) {
+        out = collect_def_step(bytes, nodes, parents, &nodes.list[k], rel_cls, fslot, def_slot, def_cls, self_id, out);
+        i = k + 1;
+        at = next;
+    }
+    out
+}
+
+fn eval_inv_unique_def_names(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], node: &Node, rel_cls: u32, fslot: u32, def_slot: u32, pset_cls: u32, lit: &[u8]) -> Option<u8>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.EvalInvUniqueDefNames bytes.now nodes.now parents.now node.now rel_cls fslot def_slot pset_cls lit.now v }
+    ensures complete { (v : ℕ) → specs.EvalInvUniqueDefNames bytes.now nodes.now parents.now node.now rel_cls fslot def_slot pset_cls lit.now v → result ≡ Some v }
+{
+    if lit.len() != 3 { return None; }
+    let name_slot = lit[0] as u32;
+    let def_cls = u16_at(lit, 1);
+    let props = collect_inv_defs(bytes, nodes, table, parents, rel_cls, fslot, def_slot, def_cls, node.0);
+    Some(check_nodes_unique_str(bytes, nodes, parents, &props, name_slot, pset_cls))
+}
+
+// Op 42: WrapperCheck
+fn eval_wrapper_check(bytes: &[u8], node: &Node, slot: u32, mode: u32, lit: &[u8]) -> u8
+    requires { mode ≤ 1 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalWrapperCheck bytes.now node.now slot mode lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalWrapperCheck bytes.now node.now slot mode lit.now v → result ≡ v }
+{
+    if mode == 0 {
+        let Some((a, b)) = supplied_span(bytes, node, slot) else { return 0; };
+        let Some((ws, we, _, _)) = split_wrapper(bytes, a, b) else { return 0; };
+        let w = bytes.split_at(we).0.split_at(ws).1;
+        return if kinds::same(w, lit) { 1 } else { 0 };
+    }
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let (sa, sb) = if let Some((_, _, is_, ie)) = split_wrapper(bytes, a, b) {
+        (is_, ie)
+    } else {
+        (a, b)
+    };
+    let slice = bytes.split_at(sb).0.split_at(sa).1;
+    let Some(eq) = stepstr::equal(slice, lit) else { return 2; };
+    if eq { 1 } else { 0 }
+}
+
+// Op 43: SameTypeOfSlot
+fn span_same_typeof(bytes: &[u8], nodes: &Graph, a1: usize, b1: usize, a2: usize, b2: usize) -> Option<bool>
+    requires { (a1 < b1) × (b1 ≤ length bytes.now) × (a2 < b2) × (b2 ≤ length bytes.now) }
+    ensures sound { specs.SameTypeOf bytes.now nodes.now a1 b1 a2 b2 result }
+    ensures complete { (r : Option Bool) → specs.SameTypeOf bytes.now nodes.now a1 b1 a2 b2 r → result ≡ r }
+{
+    if let Some(k1) = span_deref(bytes, nodes, a1, b1) {
+        if let Some(k2) = span_deref(bytes, nodes, a2, b2) {
+            return Some(nodes.list[k1].1 == nodes.list[k2].1);
+        }
+        if split_wrapper(bytes, a2, b2).is_some() {
+            return Some(false);
+        }
+        return None;
+    }
+    if let Some((w1a, w1b, _, _)) = split_wrapper(bytes, a1, b1) {
+        if span_deref(bytes, nodes, a2, b2).is_some() {
+            return Some(false);
+        }
+        if let Some((w2a, w2b, _, _)) = split_wrapper(bytes, a2, b2) {
+            let s1 = bytes.split_at(w1b).0.split_at(w1a).1;
+            let s2 = bytes.split_at(w2b).0.split_at(w2a).1;
+            return Some(bytes_eq_ci(s1, s2));
+        }
+        return None;
+    }
+    None
+}
+
+fn eval_same_typeof_slot(bytes: &[u8], nodes: &Graph, node: &Node, s1: u32, s2: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSameTypeOfSlot bytes.now nodes.now node.now s1 s2 result }
+    ensures complete { (v : ℕ) → specs.EvalSameTypeOfSlot bytes.now nodes.now node.now s1 s2 v → result ≡ v }
+{
+    let Some((a1, b1)) = supplied_span(bytes, node, s1) else { return 2; };
+    let Some((a2, b2)) = supplied_span(bytes, node, s2) else { return 2; };
+    let Some(same) = span_same_typeof(bytes, nodes, a1, b1, a2, b2) else { return 2; };
+    if same { 1 } else { 0 }
+}
+
+// Op 44: ListUniformTypeOf
+fn elem_same_typeof(bytes: &[u8], nodes: &Graph, base: usize, sp1: (usize, usize), sp2: (usize, usize)) -> Option<bool>
+    requires { base ≤ length bytes.now }
+    ensures sound { specs.ElemSameTypeOf bytes.now nodes.now base sp1 sp2 result }
+    ensures complete { (r : Option Bool) → specs.ElemSameTypeOf bytes.now nodes.now base sp1 sp2 r → result ≡ r }
+{
+    let (s1, e1) = sp1;
+    let (s2, e2) = sp2;
+    if s1 >= e1 || e1 > bytes.len() - base || s2 >= e2 || e2 > bytes.len() - base {
+        return None;
+    }
+    span_same_typeof(bytes, nodes, base + s1, base + e1, base + s2, base + e2)
+}
+
+fn check_list_uniform_typeof(bytes: &[u8], nodes: &Graph, base: usize, spans: &[(usize, usize)]) -> u8
+    requires { (base ≤ length bytes.now) × (0 < length spans.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.ListUniformTypeOfRun bytes.now nodes.now base spans.now (length spans.now) result }
+    ensures complete { (v : ℕ) → specs.ListUniformTypeOfRun bytes.now nodes.now base spans.now (length spans.now) v → result ≡ v }
+{
+    let first = spans[0];
+    let mut i = 1;
+    while i < spans.len() {
+        let Some(same) = elem_same_typeof(bytes, nodes, base, first, spans[i]) else { return 2; };
+        if !same { return 0; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_list_uniform_typeof(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, mode: u32) -> u8
+    requires { mode ≤ 1 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListUniformTypeOf bytes.now nodes.now node.now slot mode result }
+    ensures complete { (v : ℕ) → specs.EvalListUniformTypeOf bytes.now nodes.now node.now slot mode v → result ≡ v }
+{
+    let Some((a, spans)) = list_spans(bytes, node, slot) else { return 2; };
+    if mode == 0 {
+        if spans.len() <= 1 { return 1; }
+        return check_list_uniform_typeof(bytes, nodes, a, &spans);
+    }
+    if spans.len() < 2 { return 2; }
+    let Some(same) = elem_same_typeof(bytes, nodes, a, spans[0], spans[1]) else { return 2; };
+    if same { 1 } else { 0 }
+}
+
+// Op 45: ListSubsetDerefList
+fn span_value_eq(bytes: &[u8], a1: usize, b1: usize, a2: usize, b2: usize) -> Option<bool>
+    requires { (a1 < b1) × (b1 ≤ length bytes.now) × (a2 < b2) × (b2 ≤ length bytes.now) }
+    ensures sound { specs.ValueEq bytes.now a1 b1 a2 b2 result }
+    ensures complete { (r : Option Bool) → specs.ValueEq bytes.now a1 b1 a2 b2 r → result ≡ r }
+{
+    let (w1a, w1b, i1a, i1b) = split_wrapper(bytes, a1, b1)?;
+    let (w2a, w2b, i2a, i2b) = split_wrapper(bytes, a2, b2)?;
+    let w1 = bytes.split_at(w1b).0.split_at(w1a).1;
+    let w2 = bytes.split_at(w2b).0.split_at(w2a).1;
+    // EXPRESS compares the values of compatible types, so another type name decides nothing.
+    if !bytes_eq_ci(w1, w2) { return None; }
+    let in1 = bytes.split_at(i1b).0.split_at(i1a).1;
+    let in2 = bytes.split_at(i2b).0.split_at(i2a).1;
+    if bytes[i1a] == b'\'' && bytes[i2a] == b'\'' {
+        return stepstr::equal(in1, in2);
+    }
+    if let Some((s1, d1, e1)) = parse_dec(in1) {
+        if let Some((s2, d2, e2)) = parse_dec(in2) {
+            let ord = dec_sub_ord(&d1, s1, e1, &d2, s2, e2)?;
+            return Some(ord == 0);
+        }
+    }
+    Some(bytes_eq_ci(in1, in2))
+}
+
+fn elem_in_list_vals(bytes: &[u8], a1: usize, sp1: (usize, usize), a2: usize, sp2: &[(usize, usize)]) -> bool
+    requires { (a1 ≤ length bytes.now) × (a2 ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.ElemInVals bytes.now a1 sp1 a2 sp2.now }
+    ensures refused { result ≡ false → ¬ specs.ElemInVals bytes.now a1 sp1 a2 sp2.now }
+{
+    let (s1, e1) = sp1;
+    if s1 >= e1 || e1 > bytes.len() - a1 { return false; }
+    let mut j = 0;
+    while j < sp2.len() {
+        let (s2, e2) = sp2[j];
+        if s2 < e2 && e2 <= bytes.len() - a2 {
+            if let Some(eq) = span_value_eq(bytes, a1 + s1, a1 + e1, a2 + s2, a2 + e2) {
+                if eq { return true; }
+            }
+        }
+        j += 1;
+    }
+    false
+}
+
+fn all_elems_in_list_vals(bytes: &[u8], a1: usize, sp1: &[(usize, usize)], a2: usize, sp2: &[(usize, usize)]) -> bool
+    requires { (a1 ≤ length bytes.now) × (a2 ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.AllInVals bytes.now a1 sp1.now a2 sp2.now (length sp1.now) }
+    ensures refused { result ≡ false → ¬ specs.AllInVals bytes.now a1 sp1.now a2 sp2.now (length sp1.now) }
+{
+    let mut i = 0;
+    while i < sp1.len() {
+        if !elem_in_list_vals(bytes, a1, sp1[i], a2, sp2) { return false; }
+        i += 1;
+    }
+    true
+}
+
+// Every value of the other list is known to differ from this one.
+fn elem_absent_in_vals(bytes: &[u8], a1: usize, sp1: (usize, usize), a2: usize, sp2: &[(usize, usize)]) -> bool
+    requires { (a1 ≤ length bytes.now) × (a2 ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.ElemAbsent bytes.now a1 sp1 a2 sp2.now }
+    ensures refused { result ≡ false → ¬ specs.ElemAbsent bytes.now a1 sp1 a2 sp2.now }
+{
+    let (s1, e1) = sp1;
+    if s1 >= e1 || e1 > bytes.len() - a1 { return false; }
+    let mut j = 0;
+    while j < sp2.len() {
+        let (s2, e2) = sp2[j];
+        if s2 >= e2 || e2 > bytes.len() - a2 { return false; }
+        let Some(eq) = span_value_eq(bytes, a1 + s1, a1 + e1, a2 + s2, a2 + e2) else { return false; };
+        if eq { return false; }
+        j += 1;
+    }
+    true
+}
+
+fn any_elem_absent_in_vals(bytes: &[u8], a1: usize, sp1: &[(usize, usize)], a2: usize, sp2: &[(usize, usize)]) -> bool
+    requires { (a1 ≤ length bytes.now) × (a2 ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.AnyAbsent bytes.now a1 sp1.now a2 sp2.now }
+    ensures refused { result ≡ false → ¬ specs.AnyAbsent bytes.now a1 sp1.now a2 sp2.now }
+{
+    let mut i = 0;
+    while i < sp1.len() {
+        if elem_absent_in_vals(bytes, a1, sp1[i], a2, sp2) { return true; }
+        i += 1;
+    }
+    false
+}
+
+fn eval_list_subset_deref_list(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, ref_slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListSubsetDerefList bytes.now nodes.now node.now slot ref_slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalListSubsetDerefList bytes.now nodes.now node.now slot ref_slot tslot v → result ≡ v }
+{
+    let Some((a1, sp1)) = list_spans(bytes, node, slot) else { return 2; };
+    let Some(k) = deref_node(bytes, nodes, node, ref_slot) else { return 2; };
+    let Some((a2, sp2)) = list_spans(bytes, &nodes.list[k], tslot) else { return 2; };
+    if all_elems_in_list_vals(bytes, a1, &sp1, a2, &sp2) { return 1; }
+    if any_elem_absent_in_vals(bytes, a1, &sp1, a2, &sp2) { 0 } else { 2 }
+}
+
+fn parse_uint_digits(bytes: &[u8], start: usize, end: usize) -> Option<u32>
+    requires { (start < end) × (end ≤ length bytes.now) }
+    ensures bound { (n : ℕ) → result ≡ Some n → n ≤ 1000000009 }
+    ensures sound { specs.UintDigits bytes.now start end result }
+    ensures complete { (r : Option ℕ) → specs.UintDigits bytes.now start end r → result ≡ r }
+{
+    let mut i = start;
+    let mut acc: u32 = 0;
+    while i < end {
+        let c = bytes[i];
+        if c < 48 || c > 57 || acc > 100000000 { return None; }
+        acc = acc * 10 + (c - 48) as u32;
+        i += 1;
+    }
+    Some(acc)
+}
+
+fn parse_sint(bytes: &[u8], a: usize, b: usize) -> Option<(bool, u32)>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures bound { (neg : Bool) (m : ℕ) → result ≡ Some (neg, m) → m ≤ 1000000009 }
+    ensures sound { (neg : Bool) (m : ℕ) → result ≡ Some (neg, m) → specs.SintVal bytes.now a b neg m }
+    ensures absent { result ≡ None → (neg : Bool) (m : ℕ) → ¬ specs.SintVal bytes.now a b neg m }
+    ensures complete { (neg : Bool) (m : ℕ) → specs.SintVal bytes.now a b neg m → result ≡ Some (neg, m) }
+{
+    let c0 = bytes[a];
+    if c0 == 45 {
+        if a + 1 >= b { return None; }
+        let m = parse_uint_digits(bytes, a + 1, b)?;
+        return Some((m > 0, m));
+    }
+    if c0 == 43 {
+        if a + 1 >= b { return None; }
+        let m = parse_uint_digits(bytes, a + 1, b)?;
+        return Some((false, m));
+    }
+    let m = parse_uint_digits(bytes, a, b)?;
+    Some((false, m))
+}
+
+fn span_abs(bytes: &[u8], base: usize, sp: (usize, usize)) -> Option<(usize, usize)>
+    requires { base ≤ length bytes.now }
+    ensures bounds { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.SpanAbs bytes.now base sp a b }
+    ensures absent { result ≡ None → (a b : ℕ) → ¬ specs.SpanAbs bytes.now base sp a b }
+    ensures complete { (a b : ℕ) → specs.SpanAbs bytes.now base sp a b → result ≡ Some (a, b) }
+{
+    if sp.0 >= sp.1 || sp.1 > bytes.len() - base { return None; }
+    Some((base + sp.0, base + sp.1))
+}
+
+fn sublist_spans(bytes: &[u8], a: usize, b: usize) -> Option<(usize, Vec<(usize, usize)>)>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures bounds { (base : ℕ) (ss : specs.Spans) → result ≡ Some (base, ss) → base ≤ length bytes.now }
+    ensures sound { (base : ℕ) (ss : specs.Spans) → result ≡ Some (base, ss) → specs.SublistSpans bytes.now a b base ss }
+    ensures absent { result ≡ None → (base : ℕ) (ss : specs.Spans) → ¬ specs.SublistSpans bytes.now a b base ss }
+    ensures complete { (base : ℕ) (ss : specs.Spans) → specs.SublistSpans bytes.now a b base ss → result ≡ Some (base, ss) }
+{
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    let spans = fields::split(slice)?;
+    Some((a, spans))
+}
+
+fn bspline_cp_count(bytes: &[u8], node: &Node, cp_slot: u32, is_v: bool) -> Option<usize>
+    ensures sound { (n : ℕ) → result ≡ Some n → specs.BSplineCpCount bytes.now node.now cp_slot is_v n }
+    ensures absent { result ≡ None → (n : ℕ) → ¬ specs.BSplineCpCount bytes.now node.now cp_slot is_v n }
+    ensures complete { (n : ℕ) → specs.BSplineCpCount bytes.now node.now cp_slot is_v n → result ≡ Some n }
+{
+    let (base, ss) = list_spans(bytes, node, cp_slot)?;
+    if !is_v { return Some(ss.len()); }
+    if ss.len() == 0 { return None; }
+    let (a0, b0) = span_abs(bytes, base, ss[0])?;
+    let (_, in0) = sublist_spans(bytes, a0, b0)?;
+    Some(in0.len())
+}
+
+fn bspline_sum_mults(bytes: &[u8], ma: usize, ms: &[(usize, usize)], lim: usize) -> Option<(bool, u64)>
+    requires { (ma ≤ length bytes.now) × (lim ≤ length ms.now) }
+    ensures sound { specs.BSplineSumMults bytes.now ma ms.now lim result }
+    ensures complete { (r : Option (Bool × ℕ)) → specs.BSplineSumMults bytes.now ma ms.now lim r → result ≡ r }
+{
+    let mut i = 0;
+    let mut bad = false;
+    let mut sum: u64 = 0;
+    while i < lim {
+        let (sa, sb) = span_abs(bytes, ma, ms[i])?;
+        let (neg, m) = parse_sint(bytes, sa, sb)?;
+        if neg || m == 0 {
+            bad = true;
+        } else {
+            if sum > 1000000000000 { return None; }
+            sum += m as u64;
+        }
+        i += 1;
+    }
+    Some((bad, sum))
+}
+
+fn dec_span_cmp(bytes: &[u8], a0: usize, b0: usize, a1: usize, b1: usize, op: u32) -> u8
+    requires { (a0 ≤ b0) × (b0 ≤ length bytes.now) × (a1 ≤ b1) × (b1 ≤ length bytes.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.DecSpanCmp bytes.now a0 b0 a1 b1 op result }
+    ensures complete { (v : ℕ) → specs.DecSpanCmp bytes.now a0 b0 a1 b1 op v → result ≡ v }
+{
+    let s0 = bytes.split_at(b0).0.split_at(a0).1;
+    let s1 = bytes.split_at(b1).0.split_at(a1).1;
+    let Some((sg0, d0, e0)) = parse_dec(s0) else { return 2; };
+    let Some((sg1, d1, e1)) = parse_dec(s1) else { return 2; };
+    let Some(ord) = dec_sub_ord(&d0, sg0, e0, &d1, sg1, e1) else { return 2; };
+    cmp_ord(ord, op)
+}
+
+fn mult_limit(deg: u32, is_last: bool) -> u32
+    requires { deg ≤ 1000000009 }
+    ensures { result ≡ cond is_last (deg + 1) deg }
+{
+    if is_last { deg + 1 } else { deg }
+}
+
+fn bspline_step_ok(bytes: &[u8], ma: usize, sm: (usize, usize), ka: usize, sk0: (usize, usize), sk1: (usize, usize), deg: u32, is_last: bool) -> u8
+    requires { (ma ≤ length bytes.now) × (ka ≤ length bytes.now) × (deg ≤ 1000000009) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.BSplineStepOk bytes.now ma sm ka sk0 sk1 deg is_last result }
+    ensures complete { (v : ℕ) → specs.BSplineStepOk bytes.now ma sm ka sk0 sk1 deg is_last v → result ≡ v }
+{
+    let Some((sma, smb)) = span_abs(bytes, ma, sm) else { return 2; };
+    let Some((neg, m)) = parse_sint(bytes, sma, smb) else { return 2; };
+    if neg { return 0; }
+    if m == 0 { return 0; }
+    let most = mult_limit(deg, is_last);
+    if m > most { return 0; }
+    let Some((k0a, k0b)) = span_abs(bytes, ka, sk0) else { return 2; };
+    let Some((k1a, k1b)) = span_abs(bytes, ka, sk1) else { return 2; };
+    dec_span_cmp(bytes, k1a, k1b, k0a, k0b, 3)
+}
+
+fn bspline_check_knots(bytes: &[u8], ma: usize, ms: &[(usize, usize)], ka: usize, ks: &[(usize, usize)], deg: u32, up_knots: usize) -> u8
+    requires {
+        (ma ≤ length bytes.now) × (ka ≤ length bytes.now)
+        × (2 ≤ up_knots) × (up_knots ≤ length ms.now) × (up_knots ≤ length ks.now)
+        × (deg ≤ 1000000009)
+    }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.BSplineKnotsRun bytes.now ma ms.now ka ks.now deg up_knots up_knots result }
+    ensures complete { (v : ℕ) → specs.BSplineKnotsRun bytes.now ma ms.now ka ks.now deg up_knots up_knots v → result ≡ v }
+{
+    let mut i = 1;
+    while i < up_knots {
+        let v = bspline_step_ok(bytes, ma, ms[i], ka, ks[i - 1], ks[i], deg, i + 1 == up_knots);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+// Degree < 1, UpKnots < 2 or UpCp < Degree. These alone make IfcConstraintsParamBSpline FALSE.
+fn bspline_limits_bad(dn: bool, deg: u32, klen: usize, cp_len: usize) -> bool
+    ensures sound { result ≡ true → specs.LimitsBad dn deg klen cp_len }
+    ensures refused { result ≡ false → ¬ specs.LimitsBad dn deg klen cp_len }
+{
+    if dn { return true; }
+    if deg < 1 { return true; }
+    if klen < 2 { return true; }
+    cp_len <= deg as usize
+}
+
+fn knots_verdict(bytes: &[u8], ma: usize, ms: &[(usize, usize)], ka: usize, ks: &[(usize, usize)], deg: u32, cp_len: usize, any_bad: bool, sum: u64) -> u8
+    requires { (ma ≤ length bytes.now) × (ka ≤ length bytes.now) × (2 ≤ length ks.now) × (length ks.now ≤ length ms.now) × (deg ≤ 1000000009) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.KnotsVerdict bytes.now ma ms.now ka ks.now deg cp_len any_bad sum result }
+    ensures complete { (v : ℕ) → specs.KnotsVerdict bytes.now ma ms.now ka ks.now deg cp_len any_bad sum v → result ≡ v }
+{
+    if any_bad { return 0; }
+    if cp_len > 1000000000000 { return 2; }
+    let wanted = deg as u64 + cp_len as u64 + 1;
+    if sum != wanted { return 0; }
+    let sp0 = ms[0];
+    let Some((m0a, m0b)) = span_abs(bytes, ma, sp0) else { return 2; };
+    let Some((_, m0)) = parse_sint(bytes, m0a, m0b) else { return 2; };
+    if m0 > deg + 1 { return 0; }
+    bspline_check_knots(bytes, ma, ms, ka, ks, deg, ks.len())
+}
+
+fn eval_bspline_param_check(bytes: &[u8], node: &Node, deg_slot: u32, cp_slot: u32, mult_slot: u32, knots_slot: u32, lit: &[u8]) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.EvalBSplineParamCheck bytes.now node.now deg_slot cp_slot mult_slot knots_slot lit.now v }
+    ensures complete { (v : ℕ) → specs.EvalBSplineParamCheck bytes.now node.now deg_slot cp_slot mult_slot knots_slot lit.now v → result ≡ Some v }
+{
+    if lit.len() != 1 { return None; }
+    let fl = lit[0];
+    if fl > 1 { return None; }
+    let Some((da, db)) = supplied_span(bytes, node, deg_slot) else { return Some(2); };
+    let Some((dn, deg)) = parse_sint(bytes, da, db) else { return Some(2); };
+    let Some(cp_len) = bspline_cp_count(bytes, node, cp_slot, fl == 1) else { return Some(2); };
+    let Some((ma, ms)) = list_spans(bytes, node, mult_slot) else { return Some(2); };
+    let Some((ka, ks)) = list_spans(bytes, node, knots_slot) else { return Some(2); };
+    let mlen = ms.len();
+    let klen = ks.len();
+    if bspline_limits_bad(dn, deg, klen, cp_len) { return Some(0); }
+    if mlen < klen { return Some(2); }
+    let Some((any_bad, sum)) = bspline_sum_mults(bytes, ma, &ms, klen) else { return Some(2); };
+    Some(knots_verdict(bytes, ma, &ms, ka, &ks, deg, cp_len, any_bad, sum))
+}
+
+fn pos_elem(bytes: &[u8], base: usize, sp: (usize, usize)) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.PosElem bytes.now base sp result }
+    ensures complete { (v : ℕ) → specs.PosElem bytes.now base sp v → result ≡ v }
+{
+    let Some((sa, sb)) = span_abs(bytes, base, sp) else { return 2; };
+    let sg = signs::classify(bytes, sa, sb);
+    cmp_sign(sg, 0)
+}
+
+fn check_row_positive(bytes: &[u8], base: usize, ss: &[(usize, usize)]) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.RowPosRun bytes.now base ss.now (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.RowPosRun bytes.now base ss.now (length ss.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < ss.len() {
+        let v = pos_elem(bytes, base, ss[i]);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn row_len_elem(bytes: &[u8], base: usize, sp: (usize, usize), cols: usize) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.RowLenElem bytes.now base sp cols result }
+    ensures complete { (v : ℕ) → specs.RowLenElem bytes.now base sp cols v → result ≡ v }
+{
+    let Some((sa, sb)) = span_abs(bytes, base, sp) else { return 2; };
+    let Some((_, row)) = sublist_spans(bytes, sa, sb) else { return 2; };
+    if row.len() == cols { 1 } else { 0 }
+}
+
+fn check_row_lens(bytes: &[u8], base: usize, outer_ss: &[(usize, usize)], cols: usize) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.RowLensRun bytes.now base outer_ss.now cols (length outer_ss.now) result }
+    ensures complete { (v : ℕ) → specs.RowLensRun bytes.now base outer_ss.now cols (length outer_ss.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < outer_ss.len() {
+        let v = row_len_elem(bytes, base, outer_ss[i], cols);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn mat_elem(bytes: &[u8], base: usize, sp: (usize, usize)) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.MatElem bytes.now base sp result }
+    ensures complete { (v : ℕ) → specs.MatElem bytes.now base sp v → result ≡ v }
+{
+    let Some((sa, sb)) = span_abs(bytes, base, sp) else { return 2; };
+    let Some((rb, row)) = sublist_spans(bytes, sa, sb) else { return 2; };
+    check_row_positive(bytes, rb, &row)
+}
+
+fn check_matrix_positive(bytes: &[u8], base: usize, outer_ss: &[(usize, usize)]) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.MatPosRun bytes.now base outer_ss.now (length outer_ss.now) result }
+    ensures complete { (v : ℕ) → specs.MatPosRun bytes.now base outer_ss.now (length outer_ss.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < outer_ss.len() {
+        let v = mat_elem(bytes, base, outer_ss[i]);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_nested_list_check(bytes: &[u8], node: &Node, s1: u32, s2: u32, mode: u32) -> u8
+    requires { mode ≤ 1 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalNestedListCheck bytes.now node.now s1 s2 mode result }
+    ensures complete { (v : ℕ) → specs.EvalNestedListCheck bytes.now node.now s1 s2 mode v → result ≡ v }
+{
+    let Some((b1, sp1)) = list_spans(bytes, node, s1) else { return 2; };
+    let Some((b2, sp2)) = list_spans(bytes, node, s2) else { return 2; };
+    if mode == 0 {
+        if sp1.len() != sp2.len() { return 0; }
+        if sp1.len() == 0 { return 2; }
+        let p1 = sp1[0];
+        let p2 = sp2[0];
+        let Some((a1, e1)) = span_abs(bytes, b1, p1) else { return 2; };
+        let Some((a2, e2)) = span_abs(bytes, b2, p2) else { return 2; };
+        let Some((_, in1)) = sublist_spans(bytes, a1, e1) else { return 2; };
+        let Some((_, in2)) = sublist_spans(bytes, a2, e2) else { return 2; };
+        return if in1.len() == in2.len() { 1 } else { 0 };
+    }
+    if sp1.len() != sp2.len() || sp1.len() == 0 { return 2; }
+    let Some((a2, e2)) = span_abs(bytes, b2, sp2[0]) else { return 2; };
+    let Some((_, in2)) = sublist_spans(bytes, a2, e2) else { return 2; };
+    // A ragged grid makes IfcMakeArrayOfArray indeterminate, and then no weight compares as <= 0.
+    let lens = check_row_lens(bytes, b1, &sp1, in2.len());
+    if lens == 0 { return 1; }
+    if lens != 1 { return 2; }
+    check_matrix_positive(bytes, b1, &sp1)
+}
+
+fn seg_int_ends(bytes: &[u8], a: usize, b: usize) -> Option<((bool, u32), (bool, u32))>
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (n1 : Bool) (m1 : ℕ) (n2 : Bool) (m2 : ℕ) → result ≡ Some ((n1, m1), (n2, m2)) → specs.SegIntEnds bytes.now a b n1 m1 n2 m2 }
+    ensures absent { result ≡ None → (n1 : Bool) (m1 : ℕ) (n2 : Bool) (m2 : ℕ) → ¬ specs.SegIntEnds bytes.now a b n1 m1 n2 m2 }
+    ensures complete { (n1 : Bool) (m1 : ℕ) (n2 : Bool) (m2 : ℕ) → specs.SegIntEnds bytes.now a b n1 m1 n2 m2 → result ≡ Some ((n1, m1), (n2, m2)) }
+{
+    let (_, _, is_, ie) = split_wrapper(bytes, a, b)?;
+    let (base, ss) = sublist_spans(bytes, is_, ie)?;
+    if ss.len() == 0 { return None; }
+    let (f0, f1) = span_abs(bytes, base, ss[0])?;
+    let first = parse_sint(bytes, f0, f1)?;
+    let (l0, l1) = span_abs(bytes, base, ss[ss.len() - 1])?;
+    let last = parse_sint(bytes, l0, l1)?;
+    Some((first, last))
+}
+
+fn seg_pair_ok(bytes: &[u8], base: usize, sp1: (usize, usize), sp2: (usize, usize)) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.SegPairOk bytes.now base sp1 sp2 result }
+    ensures complete { (v : ℕ) → specs.SegPairOk bytes.now base sp1 sp2 v → result ≡ v }
+{
+    let Some((a1, b1)) = span_abs(bytes, base, sp1) else { return 2; };
+    let Some((a2, b2)) = span_abs(bytes, base, sp2) else { return 2; };
+    let Some((_, (n1, m1))) = seg_int_ends(bytes, a1, b1) else { return 2; };
+    let Some(((n2, m2), _)) = seg_int_ends(bytes, a2, b2) else { return 2; };
+    if n1 == n2 && m1 == m2 { 1 } else { 0 }
+}
+
+fn check_consec_segs(bytes: &[u8], base: usize, ss: &[(usize, usize)]) -> u8
+    requires { (base ≤ length bytes.now) × (1 ≤ length ss.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.ConsecSegsRun bytes.now base ss.now (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.ConsecSegsRun bytes.now base ss.now (length ss.now) v → result ≡ v }
+{
+    let mut i = 1;
+    while i < ss.len() {
+        let v = seg_pair_ok(bytes, base, ss[i - 1], ss[i]);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_consecutive_segments(bytes: &[u8], node: &Node, slot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalConsecutiveSegments bytes.now node.now slot result }
+    ensures complete { (v : ℕ) → specs.EvalConsecutiveSegments bytes.now node.now slot v → result ≡ v }
+{
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return 2; };
+    if ss.len() <= 1 { return 1; }
+    check_consec_segs(bytes, base, &ss)
+}
+
+fn edge_endpoints(
+    bytes: &[u8], nodes: &Graph, parents: &[u32], k: usize, oe_cls: u32,
+    s_sl: u32, e_sl: u32, el_sl: u32, or_sl: u32, depth: usize,
+) -> Option<(u32, u32)>
+    requires { k < length nodes.now }
+    ensures sound { (s e : ℕ) → result ≡ Some (s, e) → specs.EdgeEndpoints bytes.now nodes.now parents.now oe_cls s_sl e_sl el_sl or_sl depth k s e }
+    ensures absent { result ≡ None → (s e : ℕ) → ¬ specs.EdgeEndpoints bytes.now nodes.now parents.now oe_cls s_sl e_sl el_sl or_sl depth k s e }
+    ensures complete { (s e : ℕ) → specs.EdgeEndpoints bytes.now nodes.now parents.now oe_cls s_sl e_sl el_sl or_sl depth k s e → result ≡ Some (s, e) }
+{
+    if depth == 0 { return None; }
+    let nd = &nodes.list[k];
+    if matches_class(parents, nd, oe_cls) {
+        let (oa, ob) = supplied_span(bytes, nd, or_sl)?;
+        let osl = bytes.split_at(ob).0.split_at(oa).1;
+        let is_t = kinds::same(osl, b".T.");
+        let is_f = kinds::same(osl, b".F.");
+        if !is_t && !is_f { return None; }
+        let nk = deref_node(bytes, nodes, nd, el_sl)?;
+        let (s, e) = edge_endpoints(bytes, nodes, parents, nk, oe_cls, s_sl, e_sl, el_sl, or_sl, depth - 1)?;
+        return Some(if is_t { (s, e) } else { (e, s) });
+    }
+    let s = slot_ref(bytes, nd, s_sl)?;
+    let e = slot_ref(bytes, nd, e_sl)?;
+    Some((s, e))
+}
+
+fn elem_edge_endpoints(
+    bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, sp: (usize, usize),
+    oe_cls: u32, s_sl: u32, e_sl: u32, el_sl: u32, or_sl: u32,
+) -> Option<(u32, u32)>
+    requires { base ≤ length bytes.now }
+    ensures sound { (s e : ℕ) → result ≡ Some (s, e) → specs.ElemEdgeEndpoints bytes.now nodes.now parents.now base sp oe_cls s_sl e_sl el_sl or_sl s e }
+    ensures absent { result ≡ None → (s e : ℕ) → ¬ specs.ElemEdgeEndpoints bytes.now nodes.now parents.now base sp oe_cls s_sl e_sl el_sl or_sl s e }
+    ensures complete { (s e : ℕ) → specs.ElemEdgeEndpoints bytes.now nodes.now parents.now base sp oe_cls s_sl e_sl el_sl or_sl s e → result ≡ Some (s, e) }
+{
+    let k = elem_deref(bytes, nodes, base, sp)?;
+    edge_endpoints(bytes, nodes, parents, k, oe_cls, s_sl, e_sl, el_sl, or_sl, 8)
+}
+
+fn edge_step_eq(
+    bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, sp1: (usize, usize), sp2: (usize, usize),
+    oe_cls: u32, s_sl: u32, e_sl: u32, el_sl: u32, or_sl: u32,
+) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EdgeStepEq bytes.now nodes.now parents.now base sp1 sp2 oe_cls s_sl e_sl el_sl or_sl result }
+    ensures complete { (v : ℕ) → specs.EdgeStepEq bytes.now nodes.now parents.now base sp1 sp2 oe_cls s_sl e_sl el_sl or_sl v → result ≡ v }
+{
+    let Some((_, pe)) = elem_edge_endpoints(bytes, nodes, parents, base, sp1, oe_cls, s_sl, e_sl, el_sl, or_sl) else { return 2; };
+    let Some((cs, _)) = elem_edge_endpoints(bytes, nodes, parents, base, sp2, oe_cls, s_sl, e_sl, el_sl, or_sl) else { return 2; };
+    if pe == cs { 1 } else { 0 }
+}
+
+fn check_edge_chain(
+    bytes: &[u8], nodes: &Graph, parents: &[u32], base: usize, ss: &[(usize, usize)],
+    oe_cls: u32, s_sl: u32, e_sl: u32, el_sl: u32, or_sl: u32, init: u8,
+) -> u8
+    requires { (base ≤ length bytes.now) × (1 ≤ length ss.now) × (init ≤ 2) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EdgeChainRun bytes.now nodes.now parents.now base ss.now oe_cls s_sl e_sl el_sl or_sl init (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.EdgeChainRun bytes.now nodes.now parents.now base ss.now oe_cls s_sl e_sl el_sl or_sl init (length ss.now) v → result ≡ v }
+{
+    let mut acc = init;
+    let mut i = 1;
+    while i < ss.len() {
+        let st = edge_step_eq(bytes, nodes, parents, base, ss[i - 1], ss[i], oe_cls, s_sl, e_sl, el_sl, or_sl);
+        acc = tri_and(acc, st);
+        i += 1;
+    }
+    acc
+}
+
+fn eval_edge_list_chain(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, oe_cls: u32, mode: u32, lit: &[u8]) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.EvalEdgeListChain bytes.now nodes.now parents.now node.now slot oe_cls mode lit.now v }
+    ensures complete { (v : ℕ) → specs.EvalEdgeListChain bytes.now nodes.now parents.now node.now slot oe_cls mode lit.now v → result ≡ Some v }
+{
+    if mode > 2 || lit.len() != 4 { return None; }
+    let s_sl = lit[0] as u32;
+    let e_sl = lit[1] as u32;
+    let el_sl = lit[2] as u32;
+    let or_sl = lit[3] as u32;
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return Some(2); };
+    if mode == 0 {
+        if ss.len() == 0 { return Some(2); }
+        let first = ss[0];
+        let last = ss[ss.len() - 1];
+        let Some((fs, _)) = elem_edge_endpoints(bytes, nodes, parents, base, first, oe_cls, s_sl, e_sl, el_sl, or_sl) else { return Some(2); };
+        let Some((_, le)) = elem_edge_endpoints(bytes, nodes, parents, base, last, oe_cls, s_sl, e_sl, el_sl, or_sl) else { return Some(2); };
+        return Some(if fs == le { 1 } else { 0 });
+    }
+    let init: u8 = if mode == 1 { 1 } else { 2 };
+    if ss.len() <= 1 { return Some(init); }
+    Some(check_edge_chain(bytes, nodes, parents, base, &ss, oe_cls, s_sl, e_sl, el_sl, or_sl, init))
+}
+
+fn pixel_elem_ok(bytes: &[u8], base: usize, sp: (usize, usize), b0: usize) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.PixelElemOk bytes.now base sp b0 result }
+    ensures complete { (v : ℕ) → specs.PixelElemOk bytes.now base sp b0 v → result ≡ v }
+{
+    let Some((sa, sb)) = span_abs(bytes, base, sp) else { return 2; };
+    let Some(bi) = step_blength(bytes, sa, sb) else { return 2; };
+    if bi % 8 == 0 && bi == b0 { 1 } else { 0 }
+}
+
+fn check_pixels_blength(bytes: &[u8], base: usize, ss: &[(usize, usize)], b0: usize) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.PixelsBlengthRun bytes.now base ss.now b0 (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.PixelsBlengthRun bytes.now base ss.now b0 (length ss.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < ss.len() {
+        let v = pixel_elem_ok(bytes, base, ss[i], b0);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_pixel_check(bytes: &[u8], node: &Node, s1: u32, s2: u32, s3: u32, mode: u32) -> u8
+    requires { mode ≤ 1 }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalPixelCheck bytes.now node.now s1 s2 s3 mode result }
+    ensures complete { (v : ℕ) → specs.EvalPixelCheck bytes.now node.now s1 s2 s3 mode v → result ≡ v }
+{
+    let Some((base, ss)) = list_spans(bytes, node, s1) else { return 2; };
+    if mode == 0 {
+        if ss.len() == 0 { return 1; }
+        let Some((s0a, s0b)) = span_abs(bytes, base, ss[0]) else { return 2; };
+        let Some(b0) = step_blength(bytes, s0a, s0b) else { return 2; };
+        return check_pixels_blength(bytes, base, &ss, b0);
+    }
+    let Some((wa, wb)) = supplied_span(bytes, node, s2) else { return 2; };
+    let Some((nw, w)) = parse_sint(bytes, wa, wb) else { return 2; };
+    let Some((ha, hb)) = supplied_span(bytes, node, s3) else { return 2; };
+    let Some((nh, h)) = parse_sint(bytes, ha, hb) else { return 2; };
+    if nw != nh && w > 0 && h > 0 { return 0; }
+    if (ss.len() as u64) == (w as u64) * (h as u64) { 1 } else { 0 }
+}
+
+fn elem_deref_list_len(bytes: &[u8], nodes: &Graph, base: usize, sp: (usize, usize), tslot: u32) -> Option<usize>
+    requires { base ≤ length bytes.now }
+    ensures sound { (n : ℕ) → result ≡ Some n → specs.ElemDerefListLen bytes.now nodes.now base sp tslot n }
+    ensures absent { result ≡ None → (n : ℕ) → ¬ specs.ElemDerefListLen bytes.now nodes.now base sp tslot n }
+    ensures complete { (n : ℕ) → specs.ElemDerefListLen bytes.now nodes.now base sp tslot n → result ≡ Some n }
+{
+    let k = elem_deref(bytes, nodes, base, sp)?;
+    let (_, ts) = list_spans(bytes, &nodes.list[k], tslot)?;
+    Some(ts.len())
+}
+
+fn len_elem(bytes: &[u8], nodes: &Graph, base: usize, sp: (usize, usize), tslot: u32, len0: usize) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.LenElem bytes.now nodes.now base sp tslot len0 result }
+    ensures complete { (v : ℕ) → specs.LenElem bytes.now nodes.now base sp tslot len0 v → result ≡ v }
+{
+    let Some(li) = elem_deref_list_len(bytes, nodes, base, sp, tslot) else { return 1; };
+    if li == len0 { 1 } else { 0 }
+}
+
+fn check_deref_list_len_uniform(bytes: &[u8], nodes: &Graph, base: usize, ss: &[(usize, usize)], tslot: u32, len0: usize) -> u8
+    requires { (base ≤ length bytes.now) × (1 ≤ length ss.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.DerefListLenRun bytes.now nodes.now base ss.now tslot len0 (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.DerefListLenRun bytes.now nodes.now base ss.now tslot len0 (length ss.now) v → result ≡ v }
+{
+    let mut i = 1;
+    while i < ss.len() {
+        let v = len_elem(bytes, nodes, base, ss[i], tslot, len0);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_list_deref_list_len_uniform(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListDerefListLenUniform bytes.now nodes.now node.now slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalListDerefListLenUniform bytes.now nodes.now node.now slot tslot v → result ≡ v }
+{
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return 2; };
+    if ss.len() == 0 { return 1; }
+    let Some(len0) = elem_deref_list_len(bytes, nodes, base, ss[0], tslot) else { return 1; };
+    check_deref_list_len_uniform(bytes, nodes, base, &ss, tslot, len0)
+}
+
+fn elem_in_range(bytes: &[u8], base: usize, sp: (usize, usize), lo: u32, hi: u32) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.ElemInRange bytes.now base sp lo hi result }
+    ensures complete { (v : ℕ) → specs.ElemInRange bytes.now base sp lo hi v → result ≡ v }
+{
+    let Some((sa, sb)) = span_abs(bytes, base, sp) else { return 2; };
+    let Some((neg, m)) = parse_sint(bytes, sa, sb) else { return 2; };
+    if !neg && lo <= m && m <= hi { 1 } else { 0 }
+}
+
+fn check_list_all_in_range(bytes: &[u8], base: usize, ss: &[(usize, usize)], lo: u32, hi: u32) -> u8
+    requires { base ≤ length bytes.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.AllInRangeRun bytes.now base ss.now lo hi (length ss.now) result }
+    ensures complete { (v : ℕ) → specs.AllInRangeRun bytes.now base ss.now lo hi (length ss.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < ss.len() {
+        let v = elem_in_range(bytes, base, ss[i], lo, hi);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_list_all_in_range(bytes: &[u8], node: &Node, slot: u32, lo: u32, hi: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalListAllInRange bytes.now node.now slot lo hi result }
+    ensures complete { (v : ℕ) → specs.EvalListAllInRange bytes.now node.now slot lo hi v → result ≡ v }
+{
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return 2; };
+    check_list_all_in_range(bytes, base, &ss, lo, hi)
+}
+
+fn lookup_dim_table(lit: &[u8], start: usize, bytes: &[u8], a: usize, b: usize) -> Option<usize>
+    requires { (start ≤ length lit.now) × (a < b) × (b ≤ length bytes.now) }
+    ensures bounds { (off : ℕ) → result ≡ Some off → off + 7 ≤ length lit.now }
+    ensures sound { specs.LookupDimTable lit.now bytes.now a b start result }
+    ensures complete { (r : Option ℕ) → specs.LookupDimTable lit.now bytes.now a b start r → result ≡ r }
+{
+    let mut pos = start;
+    while pos < lit.len() {
+        let tlen = lit[pos] as usize;
+        if tlen == 0 { return None; }
+        if lit.len() - pos < tlen + 8 { return None; }
+        let s1 = bytes.split_at(b).0.split_at(a).1;
+        let s2 = lit.split_at(pos + 1 + tlen).0.split_at(pos + 1).1;
+        if bytes_eq_ci(s1, s2) {
+            return Some(pos + 1 + tlen);
+        }
+        pos = pos + 1 + tlen + 7;
+    }
+    None
+}
+
+fn bytes_eq_7(lit: &[u8], o1: usize, o2: usize) -> bool
+    requires { (o1 + 7 ≤ length lit.now) × (o2 + 7 ≤ length lit.now) }
+    ensures sound { result ≡ true → specs.BytesEq7 lit.now o1 o2 }
+    ensures refused { result ≡ false → ¬ specs.BytesEq7 lit.now o1 o2 }
+{
+    lit[o1] == lit[o2]
+        && lit[o1 + 1] == lit[o2 + 1]
+        && lit[o1 + 2] == lit[o2 + 2]
+        && lit[o1 + 3] == lit[o2 + 3]
+        && lit[o1 + 4] == lit[o2 + 4]
+        && lit[o1 + 5] == lit[o2 + 5]
+        && lit[o1 + 6] == lit[o2 + 6]
+}
+
+fn exp_byte_matches(neg: bool, mag: u32, b: u8) -> bool
+    ensures { result ≡ specs.exp_byte_matches neg mag b }
+{
+    if b >= 128 { !neg && mag == (b - 128) as u32 } else { neg && mag == (128 - b) as u32 }
+}
+
+fn dim_slot_ok(bytes: &[u8], dim_node: &Node, j: u32, b: u8) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.DimSlotOk bytes.now dim_node.now j b result }
+    ensures complete { (v : ℕ) → specs.DimSlotOk bytes.now dim_node.now j b v → result ≡ v }
+{
+    let Some((sa, sb)) = supplied_span(bytes, dim_node, j) else { return 2; };
+    let Some((neg, mag)) = parse_sint(bytes, sa, sb) else { return 2; };
+    if exp_byte_matches(neg, mag, b) { 1 } else { 0 }
+}
+
+fn check_dim_exponents(bytes: &[u8], dim_node: &Node, lit: &[u8], exp_off: usize) -> u8
+    requires { exp_off + 7 ≤ length lit.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.DimExpsRun bytes.now dim_node.now lit.now exp_off 7 result }
+    ensures complete { (v : ℕ) → specs.DimExpsRun bytes.now dim_node.now lit.now exp_off 7 v → result ≡ v }
+{
+    let mut j: usize = 0;
+    while j < 7 {
+        let v = dim_slot_ok(bytes, dim_node, j as u32, lit[exp_off + j]);
+        if v != 1 { return v; }
+        j += 1;
+    }
+    1
+}
+
+fn dotted(bytes: &[u8], a: usize, b: usize) -> bool
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.Dotted bytes.now a b }
+    ensures refused { result ≡ false → ¬ specs.Dotted bytes.now a b }
+{
+    b - a >= 3 && bytes[a] == b'.' && bytes[b - 1] == b'.'
+}
+
+fn starred(bytes: &[u8], a: usize, b: usize) -> bool
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures sound { result ≡ true → specs.Starred bytes.now a b }
+    ensures refused { result ≡ false → ¬ specs.Starred bytes.now a b }
+{
+    b - a == 1 && bytes[a] == b'*'
+}
+
+fn eval_correct_dimensions(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, dim_slot: u32, type_slot: u32, si_cls: u32, si_name_slot: u32, lit: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalCorrectDimensions bytes.now nodes.now parents.now node.now dim_slot type_slot si_cls si_name_slot lit.now result }
+    ensures complete { (v : ℕ) → specs.EvalCorrectDimensions bytes.now nodes.now parents.now node.now dim_slot type_slot si_cls si_name_slot lit.now v → result ≡ v }
+{
+    let Some((ta, tb)) = supplied_span(bytes, node, type_slot) else { return 2; };
+    if !dotted(bytes, ta, tb) { return 2; }
+    let Some(exp_off) = lookup_dim_table(lit, 0, bytes, ta + 1, tb - 1) else { return 2; };
+    if matches_class(parents, node, si_cls) {
+        let Some((da, db)) = slot_span(bytes, node, dim_slot) else { return 2; };
+        if !starred(bytes, da, db) { return 2; }
+        let Some((na, nb)) = supplied_span(bytes, node, si_name_slot) else { return 2; };
+        if !dotted(bytes, na, nb) { return 2; }
+        let Some(sep) = find_byte(lit, 0) else { return 2; };
+        let Some(act_off) = lookup_dim_table(lit, sep + 1, bytes, na + 1, nb - 1) else { return 2; };
+        return if bytes_eq_7(lit, act_off, exp_off) { 1 } else { 0 };
+    }
+    let Some(k) = deref_node(bytes, nodes, node, dim_slot) else { return 2; };
+    check_dim_exponents(bytes, &nodes.list[k], lit, exp_off)
+}
+
+fn count_matching_nodes(nodes: &Graph, parents: &[u32], idxs: &[usize], cls: u32) -> usize
+    requires { specs.AllInBounds idxs.now (length nodes.now) (length idxs.now) }
+    ensures sound { specs.CountMatchingNodes nodes.now parents.now idxs.now cls (length idxs.now) result }
+    ensures complete { (c : ℕ) → specs.CountMatchingNodes nodes.now parents.now idxs.now cls (length idxs.now) c → result ≡ c }
+{
+    let mut i = 0;
+    let mut cnt: usize = 0;
+    while i < idxs.len() {
+        if matches_class(parents, &nodes.list[idxs[i]], cls) {
+            cnt += 1;
+        }
+        i += 1;
+    }
+    cnt
+}
+
+fn unit_type_of(bytes: &[u8], parents: &[u32], node: &Node, cls: u32, ut_slot: u32) -> Option<(usize, usize)>
+    ensures bounds { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.UnitTypeOf bytes.now parents.now node.now cls ut_slot a b }
+    ensures absent { result ≡ None → (a b : ℕ) → ¬ specs.UnitTypeOf bytes.now parents.now node.now cls ut_slot a b }
+    ensures complete { (a b : ℕ) → specs.UnitTypeOf bytes.now parents.now node.now cls ut_slot a b → result ≡ Some (a, b) }
+{
+    if !matches_class(parents, node, cls) { return None; }
+    let (a, b) = supplied_span(bytes, node, ut_slot)?;
+    let sl = bytes.split_at(b).0.split_at(a).1;
+    if kinds::same(sl, b".USERDEFINED.") { return None; }
+    Some((a, b))
+}
+
+fn unit_dup_elem(bytes: &[u8], parents: &[u32], ai: usize, bi: usize, nj: &Node, cls: u32, ut_slot: u32) -> u8
+    requires { (ai < bi) × (bi ≤ length bytes.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.UnitDupElem bytes.now parents.now ai bi nj.now cls ut_slot result }
+    ensures complete { (v : ℕ) → specs.UnitDupElem bytes.now parents.now ai bi nj.now cls ut_slot v → result ≡ v }
+{
+    let Some((aj, bj)) = unit_type_of(bytes, parents, nj, cls, ut_slot) else { return 1; };
+    let si = bytes.split_at(bi).0.split_at(ai).1;
+    let sj = bytes.split_at(bj).0.split_at(aj).1;
+    if bytes_eq_ci(si, sj) { return 0; }
+    1
+}
+
+fn check_unit_dup_before(bytes: &[u8], nodes: &Graph, parents: &[u32], idxs: &[usize], ai: usize, bi: usize, cls: u32, ut_slot: u32, lim: usize) -> u8
+    requires { specs.AllInBounds idxs.now (length nodes.now) (length idxs.now) × (lim ≤ length idxs.now) × (ai < bi) × (bi ≤ length bytes.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.UnitDupBefore bytes.now nodes.now parents.now idxs.now ai bi cls ut_slot lim result }
+    ensures complete { (v : ℕ) → specs.UnitDupBefore bytes.now nodes.now parents.now idxs.now ai bi cls ut_slot lim v → result ≡ v }
+{
+    let mut i = 0;
+    while i < lim {
+        let v = unit_dup_elem(bytes, parents, ai, bi, &nodes.list[idxs[i]], cls, ut_slot);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn unit_unique_elem(bytes: &[u8], nodes: &Graph, parents: &[u32], idxs: &[usize], ni: &Node, cls: u32, ut_slot: u32, i: usize) -> u8
+    requires { specs.AllInBounds idxs.now (length nodes.now) (length idxs.now) × (i ≤ length idxs.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.UnitUniqueElem bytes.now nodes.now parents.now idxs.now ni.now cls ut_slot i result }
+    ensures complete { (v : ℕ) → specs.UnitUniqueElem bytes.now nodes.now parents.now idxs.now ni.now cls ut_slot i v → result ≡ v }
+{
+    let Some((ai, bi)) = unit_type_of(bytes, parents, ni, cls, ut_slot) else { return 1; };
+    check_unit_dup_before(bytes, nodes, parents, idxs, ai, bi, cls, ut_slot, i)
+}
+
+fn check_unique_unit_types(bytes: &[u8], nodes: &Graph, parents: &[u32], idxs: &[usize], cls: u32, ut_slot: u32) -> u8
+    requires { specs.AllInBounds idxs.now (length nodes.now) (length idxs.now) }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.UniqueUnitTypes bytes.now nodes.now parents.now idxs.now cls ut_slot (length idxs.now) result }
+    ensures complete { (v : ℕ) → specs.UniqueUnitTypes bytes.now nodes.now parents.now idxs.now cls ut_slot (length idxs.now) v → result ≡ v }
+{
+    let mut i = 0;
+    while i < idxs.len() {
+        let v = unit_unique_elem(bytes, nodes, parents, idxs, &nodes.list[idxs[i]], cls, ut_slot, i);
+        if v != 1 { return v; }
+        i += 1;
+    }
+    1
+}
+
+fn eval_correct_unit_assignment(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, slot: u32, named_cls: u32, derived_cls: u32, money_cls: u32, lit: &[u8]) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.EvalCorrectUnitAssignment bytes.now nodes.now parents.now node.now slot named_cls derived_cls money_cls lit.now v }
+    ensures complete { (v : ℕ) → specs.EvalCorrectUnitAssignment bytes.now nodes.now parents.now node.now slot named_cls derived_cls money_cls lit.now v → result ≡ Some v }
+{
+    if lit.len() != 2 { return None; }
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return Some(2); };
+    let Some(idxs) = collect_list_nodes(bytes, nodes, base, &ss, false) else { return Some(2); };
+    let money_cnt = count_matching_nodes(nodes, parents, &idxs, money_cls);
+    let m_ok: u8 = if money_cnt <= 1 { 1 } else { 0 };
+    let n_ok = check_unique_unit_types(bytes, nodes, parents, &idxs, named_cls, lit[0] as u32);
+    let d_ok = check_unique_unit_types(bytes, nodes, parents, &idxs, derived_cls, lit[1] as u32);
+    Some(tri_and(m_ok, tri_and(n_ok, d_ok)))
+}
+
+fn eval_slot_ref_eq_deref(bytes: &[u8], nodes: &Graph, node: &Node, s1: u32, ref_slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSlotRefEqDeref bytes.now nodes.now node.now s1 ref_slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalSlotRefEqDeref bytes.now nodes.now node.now s1 ref_slot tslot v → result ≡ v }
+{
+    let Some(id1) = slot_ref(bytes, node, s1) else { return 2; };
+    let Some(k2) = deref_node(bytes, nodes, node, ref_slot) else { return 2; };
+    let Some(id2) = slot_ref(bytes, &nodes.list[k2], tslot) else { return 2; };
+    if id1 == id2 { 1 } else { 0 }
+}
+
+fn elem_ref_slot(bytes: &[u8], nodes: &Graph, base: usize, sp: (usize, usize), tslot: u32) -> Option<u32>
+    requires { base ≤ length bytes.now }
+    ensures sound { (id : ℕ) → result ≡ Some id → specs.ElemRefSlot bytes.now nodes.now base sp tslot id }
+    ensures absent { result ≡ None → (id : ℕ) → ¬ specs.ElemRefSlot bytes.now nodes.now base sp tslot id }
+    ensures complete { (id : ℕ) → specs.ElemRefSlot bytes.now nodes.now base sp tslot id → result ≡ Some id }
+{
+    let k = elem_deref(bytes, nodes, base, sp)?;
+    slot_ref(bytes, &nodes.list[k], tslot)
+}
+
+fn eval_pair_ref_eq(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalPairRefEq bytes.now nodes.now node.now slot tslot result }
+    ensures complete { (v : ℕ) → specs.EvalPairRefEq bytes.now nodes.now node.now slot tslot v → result ≡ v }
+{
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return 2; };
+    if ss.len() < 2 { return 2; }
+    let sp0 = ss[0];
+    let sp1 = ss[1];
+    let Some(x) = elem_ref_slot(bytes, nodes, base, sp0, tslot) else { return 2; };
+    let Some(y) = elem_ref_slot(bytes, nodes, base, sp1, tslot) else { return 2; };
+    if x == y { return 1; }
+    let Some(kx) = find_node(nodes, x) else { return 2; };
+    let Some(ky) = find_node(nodes, y) else { return 2; };
+    if nodes.list[kx].1 == nodes.list[ky].1 { 2 } else { 0 }
+}
+
+fn eval_self_dim_cmp(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, cmp_op: u32, expected: u32, tbl: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalSelfDimCmp bytes.now nodes.now parents.now node.now cmp_op expected tbl.now result }
+    ensures complete { (v : ℕ) → specs.EvalSelfDimCmp bytes.now nodes.now parents.now node.now cmp_op expected tbl.now v → result ≡ v }
+{
+    let Some(k) = find_node(nodes, node.0) else { return 2; };
+    let Some(d) = entity_dim(bytes, nodes, parents, tbl, k, 8) else { return 2; };
+    cmp_nat(d, cmp_op, expected as usize)
+}
+
+fn unwrapped_span(bytes: &[u8], a: usize, b: usize) -> (usize, usize)
+    requires { (a < b) × (b ≤ length bytes.now) }
+    ensures bounds { (result.0 < result.1) × (result.1 ≤ length bytes.now) }
+    ensures sound { specs.UnwrappedSpan bytes.now a b result.0 result.1 }
+    ensures complete { (x y : ℕ) → specs.UnwrappedSpan bytes.now a b x y → (result.0 ≡ x) × (result.1 ≡ y) }
+{
+    let Some((_, _, is_, ie)) = split_wrapper(bytes, a, b) else { return (a, b); };
+    (is_, ie)
+}
+
+fn eval_wrapped_sign(bytes: &[u8], node: &Node, slot: u32, mode: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalWrappedSign bytes.now node.now slot mode result }
+    ensures complete { (v : ℕ) → specs.EvalWrappedSign bytes.now node.now slot mode v → result ≡ v }
+{
+    let Some((a, b)) = supplied_span(bytes, node, slot) else { return 2; };
+    let (x, y) = unwrapped_span(bytes, a, b);
+    cmp_sign(signs::classify(bytes, x, y), mode)
+}
+
+fn deref_list_dec(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, tslot: u32, idx: u32) -> Option<(bool, Vec<u8>, i32)>
+    ensures sound {
+        (s : Bool) (ds : List ℕ) (e : ℤ) → result ≡ Some (s, ds, e) →
+            specs.Digits ds × specs.DerefListDec bytes.now nodes.now node.now slot tslot idx s (specs.value ds) e
+    }
+    ensures absent { result ≡ None → (s : Bool) (m : ℕ) (e : ℤ) → ¬ specs.DerefListDec bytes.now nodes.now node.now slot tslot idx s m e }
+    ensures unique {
+        (s : Bool) (ds : List ℕ) (e : ℤ) → result ≡ Some (s, ds, e) →
+            (s2 : Bool) (m2 : ℕ) (e2 : ℤ) → specs.DerefListDec bytes.now nodes.now node.now slot tslot idx s2 m2 e2 →
+            (s ≡ s2) × (specs.value ds ≡ m2) × (e ≡ e2)
+    }
+{
+    let k = deref_node(bytes, nodes, node, slot)?;
+    let (base, ss) = list_spans(bytes, &nodes.list[k], tslot)?;
+    let i = idx as usize;
+    if i >= ss.len() { return None; }
+    let sp = ss[i];
+    let (a, b) = span_abs(bytes, base, sp)?;
+    let slice = bytes.split_at(b).0.split_at(a).1;
+    parse_dec(slice)
+}
+
+fn narrow(e: i64) -> Option<i32>
+    ensures sound { (x : ℤ) → result ≡ Some x → (x ≡ e) × specs.In32 e }
+    ensures absent { result ≡ None → ¬ specs.In32 e }
+{
+    if e < -2147483648 || e > 2147483647 { return None; }
+    Some(e as i32)
+}
+
+fn product_neq(sa: bool, da: &[u8], ea: i32, sb: bool, db: &[u8], eb: i32, sc: bool, dc: &[u8], ec: i32, sd: bool, dd: &[u8], ed: i32) -> u8
+    requires { specs.Digits da.now × specs.Digits db.now × specs.Digits dc.now × specs.Digits dd.now }
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.ProductNeq sa (specs.value da.now) ea sb (specs.value db.now) eb sc (specs.value dc.now) ec sd (specs.value dd.now) ed result }
+    ensures complete { (v : ℕ) → specs.ProductNeq sa (specs.value da.now) ea sb (specs.value db.now) eb sc (specs.value dc.now) ec sd (specs.value dd.now) ed v → result ≡ v }
+{
+    let (w1, s1, p1) = scale::product_at(da, sa, ea, db, sb, eb);
+    let (w2, s2, p2) = scale::product_at(dc, sc, ec, dd, sd, ed);
+    let Some(e1) = narrow(w1) else { return 2; };
+    let Some(e2) = narrow(w2) else { return 2; };
+    let Some(ord) = dec_sub_ord(&p1, s1, e1, &p2, s2, e2) else { return 2; };
+    cmp_ord(ord, 5)
+}
+
+fn eval_minor_neq(bytes: &[u8], nodes: &Graph, node: &Node, s1: u32, s2: u32, tslot: u32, ij: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalMinorNeq bytes.now nodes.now node.now s1 s2 tslot ij result }
+    ensures complete { (v : ℕ) → specs.EvalMinorNeq bytes.now nodes.now node.now s1 s2 tslot ij v → result ≡ v }
+{
+    let Some((sa, da, ea)) = deref_list_dec(bytes, nodes, node, s1, tslot, ij / 3) else { return 2; };
+    let Some((sb, db, eb)) = deref_list_dec(bytes, nodes, node, s2, tslot, ij % 3) else { return 2; };
+    let Some((sc, dc, ec)) = deref_list_dec(bytes, nodes, node, s1, tslot, ij % 3) else { return 2; };
+    let Some((sd, dd, ed)) = deref_list_dec(bytes, nodes, node, s2, tslot, ij / 3) else { return 2; };
+    product_neq(sa, &da, ea, sb, &db, eb, sc, &dc, ec, sd, &dd, ed)
+}
+
+// Op 62: BasisSurface
+fn curve_of(bytes: &[u8], nodes: &Graph, parents: &[u32], cfg: (u32, u32, u32, u32, u32, u32, u32, u32, u32), base: usize, sp: (usize, usize), segs: bool) -> Option<usize>
+    requires { base ≤ length bytes.now }
+    ensures bounds { (c : ℕ) → result ≡ Some c → c < length nodes.now }
+    ensures sound { (c : ℕ) → result ≡ Some c → specs.CurveOf bytes.now nodes.now parents.now cfg base sp segs c }
+    ensures absent { result ≡ None → (c : ℕ) → ¬ specs.CurveOf bytes.now nodes.now parents.now cfg base sp segs c }
+    ensures complete { (c : ℕ) → specs.CurveOf bytes.now nodes.now parents.now cfg base sp segs c → result ≡ Some c }
+{
+    let k = elem_deref(bytes, nodes, base, sp)?;
+    if !segs { return Some(k); }
+    let nd = &nodes.list[k];
+    if matches_class(parents, nd, cfg.3) { return deref_node(bytes, nodes, nd, cfg.7); }
+    deref_node(bytes, nodes, nd, cfg.8)
+}
+
+fn common_ids(xs: &[u32], ys: &[u32]) -> Vec<u32>
+    ensures sound { specs.FoldRun [] (specs.CommonStep xs.now ys.now) 0 (length xs.now) (Some result) }
+    ensures complete { (r : Option (List ℕ)) → specs.FoldRun [] (specs.CommonStep xs.now ys.now) 0 (length xs.now) r → Some result ≡ r }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut i = 0;
+    while i < xs.len() {
+        let x = xs[i];
+        if has_ref(ys, x) { out.push(x); }
+        i += 1;
+    }
+    out
+}
+
+fn append_ids(xs: Vec<u32>, ys: &[u32]) -> Vec<u32>
+    ensures { result ≡ xs ++ ys.now }
+{
+    let mut out = xs;
+    let mut i = 0;
+    while i < ys.len() {
+        out.push(ys[i]);
+        i += 1;
+    }
+    out
+}
+
+fn merge_ids(common: bool, xs: Vec<u32>, ys: &[u32]) -> Vec<u32>
+    ensures sound { specs.MergeIds common xs ys.now result }
+    ensures complete { (out : List ℕ) → specs.MergeIds common xs ys.now out → result ≡ out }
+{
+    if common { return common_ids(&xs, ys); }
+    append_ids(xs, ys)
+}
+
+fn one_id(id: u32) -> Vec<u32>
+    ensures { result ≡ [ id ] }
+{
+    let mut out: Vec<u32> = Vec::new();
+    out.push(id);
+    out
+}
+
+fn basis_set(bytes: &[u8], nodes: &Graph, parents: &[u32], cfg: (u32, u32, u32, u32, u32, u32, u32, u32, u32), k: usize, depth: usize) -> Option<Vec<u32>>
+    requires { k < length nodes.now }
+    ensures sound { specs.BasisSet bytes.now nodes.now parents.now cfg depth k result }
+    ensures complete { (r : Option (List ℕ)) → specs.BasisSet bytes.now nodes.now parents.now cfg depth k r → result ≡ r }
+{
+    if depth == 0 { return None; }
+    let nd = &nodes.list[k];
+    if matches_class(parents, nd, cfg.0) {
+        let id = slot_ref(bytes, nd, cfg.4)?;
+        return Some(one_id(id));
+    }
+    let segs = matches_class(parents, nd, cfg.2);
+    if !segs && !matches_class(parents, nd, cfg.1) { return Some(Vec::new()); }
+    let slot = if segs { cfg.6 } else { cfg.5 };
+    let (base, ss) = list_spans(bytes, nd, slot)?;
+    let mut acc: Vec<u32> = Vec::new();
+    let mut i = 0;
+    while i < ss.len() {
+        let c = curve_of(bytes, nodes, parents, cfg, base, ss[i], segs)?;
+        let set = basis_set(bytes, nodes, parents, cfg, c, depth - 1)?;
+        acc = merge_ids(segs && i > 0, acc, &set);
+        i += 1;
+    }
+    Some(acc)
+}
+
+fn eval_basis_surface(bytes: &[u8], nodes: &Graph, parents: &[u32], node: &Node, cfg: (u32, u32, u32, u32, u32, u32, u32, u32, u32)) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.EvalBasisSurface bytes.now nodes.now parents.now node.now cfg result }
+    ensures complete { (v : ℕ) → specs.EvalBasisSurface bytes.now nodes.now parents.now node.now cfg v → result ≡ v }
+{
+    let Some(k) = find_node(nodes, node.0) else { return 2; };
+    let Some(set) = basis_set(bytes, nodes, parents, cfg, k, 5) else { return 2; };
+    if set.len() > 0 { 1 } else { 0 }
+}
+
+fn lit_basis_cfg(instr: &Instr) -> Option<(u32, u32, u32, u32, u32, u32, u32, u32, u32)>
+    ensures sound { (cfg : specs.BasisCfg) → result ≡ Some cfg → specs.LitBasisCfg instr.now cfg }
+    ensures complete { (cfg : specs.BasisCfg) → specs.LitBasisCfg instr.now cfg → result ≡ Some cfg }
+{
+    let lit = &instr.5;
+    if lit.len() != 5 { return None; }
+    Some((instr.1, instr.2, instr.3, instr.4, lit[0] as u32, lit[1] as u32, lit[2] as u32, lit[3] as u32, lit[4] as u32))
+}
+
+// --- Structural operators ---
+
+fn one_target(k: usize) -> Vec<usize>
+    ensures { result ≡ [ k ] }
+{
+    let mut out: Vec<usize> = Vec::new();
+    out.push(k);
+    out
+}
+
+fn select_targets(ks: Vec<usize>, sel: u32) -> Option<Vec<usize>>
+    ensures sound { specs.SelectTargets sel ks result }
+    ensures complete { (r : Option (List ℕ)) → specs.SelectTargets sel ks r → result ≡ r }
+{
+    if sel == 3 { return Some(ks); }
+    if ks.len() == 0 { return None; }
+    let at = if sel == 1 { 0 } else { ks.len() - 1 };
+    Some(one_target(ks[at]))
+}
+
+fn sub_targets(bytes: &[u8], nodes: &Graph, node: &Node, slot: u32, sel: u32) -> Option<Vec<usize>>
+    ensures bounds { (ks : List ℕ) → result ≡ Some ks → specs.AllInBounds ks (length nodes.now) (length ks) }
+    ensures sound { specs.SubTargets bytes.now nodes.now node.now slot sel result }
+    ensures complete { (r : Option (List ℕ)) → specs.SubTargets bytes.now nodes.now node.now slot sel r → result ≡ r }
+{
+    if sel == 0 {
+        let Some(k) = deref_node(bytes, nodes, node, slot) else { return None; };
+        return Some(one_target(k));
+    }
+    let Some((base, ss)) = list_spans(bytes, node, slot) else { return None; };
+    let Some(ks) = collect_list_nodes(bytes, nodes, base, &ss, false) else { return None; };
+    select_targets(ks, sel)
+}
+
+fn all_true(vs: &[u8]) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.FoldRun 1 (specs.AllStep vs.now) 0 (length vs.now) (Some result) }
+    ensures complete { (v : ℕ) → specs.FoldRun 1 (specs.AllStep vs.now) 0 (length vs.now) (Some v) → result ≡ v }
+{
+    let mut acc: u8 = 1;
+    let mut i = 0;
+    while i < vs.len() {
+        acc = tri_and(acc, vs[i]);
+        i += 1;
+    }
+    acc
+}
+
+fn count_true(vs: &[u8]) -> usize
+    ensures sound { specs.FoldRun 0 (specs.TrueStep vs.now) 0 (length vs.now) (Some result) }
+    ensures complete { (c : ℕ) → specs.FoldRun 0 (specs.TrueStep vs.now) 0 (length vs.now) (Some c) → result ≡ c }
+{
+    let mut cnt: usize = 0;
+    let mut i = 0;
+    while i < vs.len() {
+        if vs[i] == 1 {
+            cnt += 1;
+        }
+        i += 1;
+    }
+    cnt
+}
+
+fn sub_verdict(vs: &[u8], agg: u32) -> u8
+    ensures bound { result ≤ 2 }
+    ensures sound { specs.SubVerdict agg vs.now result }
+    ensures complete { (v : ℕ) → specs.SubVerdict agg vs.now v → result ≡ v }
+{
+    let op = agg % 8;
+    if op == 6 { return all_true(vs); }
+    cmp_nat(count_true(vs), op, (agg / 8) as usize)
+}
+
+// --- Validation ---
+
+fn valid_class(parents: &[u32], cls: u32) -> bool
+    ensures { result ≡ specs.valid_class (length parents.now) cls }
+{
+    cls > 0 && (cls as usize) < parents.len()
+}
+
+fn valid_class_list(parents: &[u32], lit: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.ValidClassList (length parents.now) lit.now }
+    ensures complete { specs.ValidClassList (length parents.now) lit.now → result ≡ true }
+{
+    if lit.len() % 2 != 0 { return false; }
+    let mut i = 0;
+    while i < lit.len() {
+        if !valid_class(parents, u16_at(lit, i)) { return false; }
+        i += 2;
+    }
+    true
+}
+
+fn valid_dim_table(parents: &[u32], tbl: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.ValidDimTable (length parents.now) tbl.now }
+    ensures complete { specs.ValidDimTable (length parents.now) tbl.now → result ≡ true }
+{
+    if tbl.len() % 4 != 0 { return false; }
+    let mut i = 0;
+    while i < tbl.len() {
+        let cls = u16_at(tbl, i);
+        let kind = tbl[i + 2];
+        if !valid_class(parents, cls) || kind < 1 || kind > 5 { return false; }
+        i += 4;
+    }
+    true
+}
+
+fn valid_parents(parents: &[u32], table_len: usize) -> bool
+    ensures sound { result ≡ true → specs.ValidParents parents.now table_len }
+    ensures complete { specs.ValidParents parents.now table_len → result ≡ true }
+{
+    if table_len >= 4294967295 { return false; }
+    if parents.len() != table_len + 1 || parents[0] != 0 { return false; }
+    let mut c: usize = 1;
+    while c < parents.len() {
+        let id = c as u32;
+        if !conformance::accepts(parents, id, &[id]) { return false; }
+        c += 1;
+    }
+    true
+}
+
+fn arity_ok(status: u8) -> bool
+    ensures { result ≡ specs.arity_ok status }
+{
+    status == 0 || status == 2
+}
+
+fn check_arity(nodes: &[Node]) -> bool
+    ensures sound { result ≡ true → specs.ValidArity nodes.now (length nodes.now) }
+    ensures complete { specs.ValidArity nodes.now (length nodes.now) → result ≡ true }
+{
+    let mut i = 0;
+    while i < nodes.len() {
+        if !arity_ok(nodes[i].4) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn valid_leaf(parents: &[u32], instr: &Instr) -> bool
+    ensures sound { result ≡ true → specs.ValidLeaf (length parents.now) instr.now }
+    ensures complete { specs.ValidLeaf (length parents.now) instr.now → result ≡ true }
+{
+    let op = instr.0;
+    if op == 0 { return instr.1 <= 2; }
+    if op == 5 || op == 6 || op == 7 || op == 8 { return true; }
+    if op == 9 { return instr.2 <= 5; }
+    if op == 10 { return valid_class(parents, instr.2); }
+    if op == 11 || op == 12 { return true; }
+    if op == 13 { return valid_class(parents, instr.3); }
+    if op == 14 { return instr.2 <= 5; }
+    if op == 15 { return instr.3 <= 11 && valid_class(parents, instr.1); }
+    if op == 16 { return valid_class(parents, instr.1); }
+    if op == 17 { return valid_class(parents, instr.1) && valid_class(parents, instr.3); }
+    if op == 18 { return valid_class(parents, instr.1) && valid_class(parents, instr.4); }
+    if op == 19 || op == 20 { return true; }
+    if op == 21 { return instr.2 <= 5; }
+    if op == 22 { return instr.3 <= 5 && instr.4 <= 2; }
+    if op == 23 { return instr.4 <= 17; }
+    if op == 24 { return valid_class(parents, instr.2) && instr.3 <= 11 && valid_class_list(parents, &instr.5); }
+    if op == 25 { return valid_class(parents, instr.3) && valid_class_list(parents, &instr.5); }
+    if op == 26 {
+        return valid_class(parents, instr.1) && valid_class(parents, instr.4)
+            && instr.5.len() == 2 && instr.5[0] <= 5;
+    }
+    if op == 27 {
+        return valid_class(parents, instr.1) && valid_class(parents, instr.4)
+            && valid_class_list(parents, &instr.5);
+    }
+    if op == 28 { return instr.2 <= 5 && valid_dim_table(parents, &instr.5); }
+    if op == 29 { return valid_dim_table(parents, &instr.5); }
+    if op == 30 { return instr.3 <= 5 && valid_dim_table(parents, &instr.5); }
+    if op == 31 { return true; }
+    if op == 32 || op == 33 { return instr.3 <= 5; }
+    if op == 34 { return instr.2 <= 5 && instr.3 <= 5; }
+    if op == 35 { return instr.3 <= 5; }
+    if op == 36 { return instr.2 > 0 && instr.3 < instr.2; }
+    if op == 37 { return instr.3 <= 5; }
+    if op == 38 { return true; }
+    if op == 39 {
+        return valid_class(parents, instr.2) && valid_class(parents, instr.3)
+            && instr.4 <= 5 && valid_class_list(parents, &instr.5);
+    }
+    valid_leaf_w1(parents, instr)
+}
+
+fn valid_leaf_w1(parents: &[u32], instr: &Instr) -> bool
+    ensures sound { result ≡ true → specs.ValidLeafW1 (length parents.now) instr.now }
+    ensures complete { specs.ValidLeafW1 (length parents.now) instr.now → result ≡ true }
+{
+    let op = instr.0;
+    if op == 40 { return instr.3 == 0 || valid_class(parents, instr.3); }
+    if op == 41 {
+        return valid_class(parents, instr.1) && valid_class(parents, instr.4)
+            && instr.5.len() == 3 && valid_class(parents, u16_at(&instr.5, 1));
+    }
+    if op == 42 { return instr.2 <= 1; }
+    if op == 43 { return true; }
+    if op == 44 { return instr.2 <= 1; }
+    if op == 45 { return true; }
+    valid_leaf_w2(parents, instr)
+}
+
+fn valid_leaf_w2(parents: &[u32], instr: &Instr) -> bool
+    ensures sound { result ≡ true → specs.ValidLeafW2 (length parents.now) instr.now }
+    ensures complete { specs.ValidLeafW2 (length parents.now) instr.now → result ≡ true }
+{
+    let op = instr.0;
+    if op == 46 { return instr.5.len() == 1 && instr.5[0] <= 1; }
+    if op == 47 { return instr.3 <= 1; }
+    if op == 48 { return true; }
+    if op == 49 { return valid_class(parents, instr.2) && instr.3 <= 2 && instr.5.len() == 4; }
+    if op == 50 { return instr.4 <= 1; }
+    if op == 51 { return true; }
+    if op == 52 { return instr.2 <= instr.3; }
+    if op == 53 { return valid_class(parents, instr.3); }
+    if op == 54 {
+        return valid_class(parents, instr.2) && valid_class(parents, instr.3)
+            && valid_class(parents, instr.4) && instr.5.len() == 2;
+    }
+    if op == 55 { return true; }
+    valid_leaf_w3(parents, instr)
+}
+
+fn valid_leaf_w3(parents: &[u32], instr: &Instr) -> bool
+    ensures sound { result ≡ true → specs.ValidLeafW3 (length parents.now) instr.now }
+    ensures complete { specs.ValidLeafW3 (length parents.now) instr.now → result ≡ true }
+{
+    let op = instr.0;
+    if op == 58 { return true; }
+    if op == 59 { return instr.1 <= 5 && valid_dim_table(parents, &instr.5); }
+    if op == 60 { return instr.2 <= 5; }
+    if op == 61 { return instr.4 <= 8; }
+    if op == 62 {
+        return valid_class(parents, instr.1) && valid_class(parents, instr.2)
+            && valid_class(parents, instr.3) && valid_class(parents, instr.4) && instr.5.len() == 5;
+    }
+    false
+}
+
+fn eval_leaf(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, instr: &Instr) -> Option<u8>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Leaf bytes.now nodes.now parents.now row.now instr.now v }
+    ensures complete { (v : ℕ) → specs.Leaf bytes.now nodes.now parents.now row.now instr.now v → result ≡ Some v }
+{
+    let op = instr.0;
+    if op == 0 {
+        if instr.1 > 2 { return None; }
+        return Some(instr.1 as u8);
+    }
+    if op == 5 { return Some(eval_exists(bytes, row, instr.1)); }
+    if op == 6 { return Some(eval_enum_eq(bytes, row, instr.1, &instr.5)); }
+    if op == 7 { return Some(eval_str_non_empty(bytes, row, instr.1)); }
+    if op == 8 { return Some(eval_str_eq(bytes, row, instr.1, &instr.5)); }
+    if op == 9 {
+        if instr.2 > 5 { return None; }
+        return Some(eval_sign(bytes, row, instr.1, instr.2));
+    }
+    if op == 10 { return Some(eval_type_of(bytes, nodes, parents, row, instr.1, instr.2)); }
+    if op == 11 { return Some(eval_deref_exists(bytes, nodes, row, instr.1, instr.2)); }
+    if op == 12 { return Some(eval_deref_enum_eq(bytes, nodes, row, instr.1, instr.2, &instr.5)); }
+    if op == 13 { return Some(eval_deref_type_of(bytes, nodes, parents, row, instr.1, instr.2, instr.3)); }
+    if op == 14 {
+        if instr.2 > 5 { return None; }
+        return Some(eval_list_len(bytes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 15 {
+        if instr.3 > 11 { return None; }
+        return Some(eval_inv_count(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 16 { return Some(eval_self_type_of(parents, row, instr.1)); }
+    if op == 17 { return Some(eval_inv_first_type_of(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3)); }
+    if op == 18 { return Some(eval_inv_first_deref_type_of(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3, instr.4)); }
+    if op == 19 { return Some(eval_slot_contains_self(bytes, row, instr.1)); }
+    if op == 20 { return Some(eval_ref_eq(bytes, row, instr.1, instr.2)); }
+    if op == 21 {
+        if instr.2 > 5 { return None; }
+        return Some(eval_dec_cmp_const(bytes, row, instr.1, instr.2, &instr.5));
+    }
+    if op == 22 {
+        if instr.3 > 5 || instr.4 > 2 { return None; }
+        return Some(eval_dec_cmp_scaled(bytes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 23 {
+        if instr.4 > 17 { return None; }
+        return Some(eval_dec_linear3(bytes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 24 {
+        if instr.3 > 11 { return None; }
+        return Some(eval_list_query_typeof(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 25 {
+        return Some(eval_deref_list_query_typeof(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 26 {
+        return eval_inv_deref_typeof_count(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5);
+    }
+    if op == 27 {
+        return Some(eval_inv_first_list_query_typeof(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 28 {
+        if instr.2 > 5 { return None; }
+        return Some(eval_deref_dim_cmp(bytes, nodes, parents, row, instr.1, instr.2, instr.3, &instr.5));
+    }
+    if op == 29 {
+        return Some(eval_deref_dim_eq_slot(bytes, nodes, parents, row, instr.1, instr.2, &instr.5));
+    }
+    if op == 30 {
+        if instr.3 > 5 { return None; }
+        return Some(eval_list_query_dim_neq(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 31 {
+        return Some(eval_slot_contains_ref(bytes, row, instr.1, instr.2));
+    }
+    if op == 32 {
+        if instr.3 > 5 { return None; }
+        return Some(eval_list_len_cmp_slot(bytes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 33 {
+        if instr.3 > 5 { return None; }
+        return Some(eval_deref_list_len_cmp(bytes, nodes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 34 {
+        if instr.2 > 5 || instr.3 > 5 { return None; }
+        return Some(eval_list_query_sign(bytes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 35 {
+        if instr.3 > 5 { return None; }
+        return Some(eval_list_elem_sign(bytes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 36 {
+        if instr.2 == 0 || instr.3 >= instr.2 { return None; }
+        return Some(eval_blength_mod(bytes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 37 {
+        if instr.3 > 5 { return None; }
+        return Some(eval_list_query_enum(bytes, nodes, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 38 {
+        return Some(eval_slot_enum_eq_deref(bytes, nodes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 39 {
+        if instr.4 > 5 { return None; }
+        return Some(eval_list_query_typeof_diff(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    eval_leaf_w1(bytes, nodes, table, parents, row, instr)
+}
+
+fn eval_leaf_w1(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, instr: &Instr) -> Option<u8>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.LeafW1 bytes.now nodes.now parents.now row.now instr.now v }
+    ensures complete { (v : ℕ) → specs.LeafW1 bytes.now nodes.now parents.now row.now instr.now v → result ≡ Some v }
+{
+    let op = instr.0;
+    if op == 40 {
+        return Some(eval_list_unique_str(bytes, nodes, parents, row, instr.1, instr.2, instr.3));
+    }
+    if op == 41 {
+        return eval_inv_unique_def_names(bytes, nodes, table, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5);
+    }
+    if op == 42 {
+        if instr.2 > 1 { return None; }
+        return Some(eval_wrapper_check(bytes, row, instr.1, instr.2, &instr.5));
+    }
+    if op == 43 {
+        return Some(eval_same_typeof_slot(bytes, nodes, row, instr.1, instr.2));
+    }
+    if op == 44 {
+        if instr.2 > 1 { return None; }
+        return Some(eval_list_uniform_typeof(bytes, nodes, row, instr.1, instr.2));
+    }
+    if op == 45 {
+        return Some(eval_list_subset_deref_list(bytes, nodes, row, instr.1, instr.2, instr.3));
+    }
+    eval_leaf_w2(bytes, nodes, parents, row, instr)
+}
+
+fn eval_leaf_w2(bytes: &[u8], nodes: &Graph, parents: &[u32], row: &Node, instr: &Instr) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.LeafW2 bytes.now nodes.now parents.now row.now instr.now v }
+    ensures complete { (v : ℕ) → specs.LeafW2 bytes.now nodes.now parents.now row.now instr.now v → result ≡ Some v }
+{
+    let op = instr.0;
+    if op == 46 {
+        return eval_bspline_param_check(bytes, row, instr.1, instr.2, instr.3, instr.4, &instr.5);
+    }
+    if op == 47 {
+        if instr.3 > 1 { return None; }
+        return Some(eval_nested_list_check(bytes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 48 {
+        return Some(eval_consecutive_segments(bytes, row, instr.1));
+    }
+    if op == 49 {
+        return eval_edge_list_chain(bytes, nodes, parents, row, instr.1, instr.2, instr.3, &instr.5);
+    }
+    if op == 50 {
+        if instr.4 > 1 { return None; }
+        return Some(eval_pixel_check(bytes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 51 {
+        return Some(eval_list_deref_list_len_uniform(bytes, nodes, row, instr.1, instr.2));
+    }
+    if op == 52 {
+        return Some(eval_list_all_in_range(bytes, row, instr.1, instr.2, instr.3));
+    }
+    if op == 53 {
+        return Some(eval_correct_dimensions(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5));
+    }
+    if op == 54 {
+        return eval_correct_unit_assignment(bytes, nodes, parents, row, instr.1, instr.2, instr.3, instr.4, &instr.5);
+    }
+    if op == 55 {
+        return Some(eval_slot_ref_eq_deref(bytes, nodes, row, instr.1, instr.2, instr.3));
+    }
+    eval_leaf_w3(bytes, nodes, parents, row, instr)
+}
+
+fn eval_leaf_w3(bytes: &[u8], nodes: &Graph, parents: &[u32], row: &Node, instr: &Instr) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.LeafW3 bytes.now nodes.now parents.now row.now instr.now v }
+    ensures complete { (v : ℕ) → specs.LeafW3 bytes.now nodes.now parents.now row.now instr.now v → result ≡ Some v }
+{
+    let op = instr.0;
+    if op == 58 {
+        return Some(eval_pair_ref_eq(bytes, nodes, row, instr.1, instr.2));
+    }
+    if op == 59 {
+        if instr.1 > 5 { return None; }
+        return Some(eval_self_dim_cmp(bytes, nodes, parents, row, instr.1, instr.2, &instr.5));
+    }
+    if op == 60 {
+        if instr.2 > 5 { return None; }
+        return Some(eval_wrapped_sign(bytes, row, instr.1, instr.2));
+    }
+    if op == 61 {
+        if instr.4 > 8 { return None; }
+        return Some(eval_minor_neq(bytes, nodes, row, instr.1, instr.2, instr.3, instr.4));
+    }
+    if op == 62 {
+        let cfg = lit_basis_cfg(instr)?;
+        return Some(eval_basis_surface(bytes, nodes, parents, row, cfg));
+    }
+    None
+}
+
+fn check_prefix(parents: &[u32], prog: &[Instr], i: usize, depth: usize) -> Option<usize>
+    ensures within { (j : ℕ) → result ≡ Some j → j ≤ length prog.now }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.WellFormed (length parents.now) prog.now depth i j }
+    ensures complete { (j : ℕ) → specs.WellFormed (length parents.now) prog.now depth i j → result ≡ Some j }
+{
+    if i >= prog.len() { return None; }
+    let op = prog[i].0;
+    if op == 1 {
+        if depth == 0 { return None; }
+        return check_prefix(parents, prog, i + 1, depth - 1);
+    }
+    if is_bin(op) {
+        if depth == 0 { return None; }
+        let mid = check_prefix(parents, prog, i + 1, depth - 1)?;
+        return check_prefix(parents, prog, mid, depth - 1);
+    }
+    if op == 56 {
+        if depth == 0 { return None; }
+        if prog[i].2 > 3 { return None; }
+        if prog[i].4 % 8 > 6 { return None; }
+        let span = prog[i].3 as usize;
+        if span > prog.len() - (i + 1) { return None; }
+        let end = i + 1 + span;
+        let stop = check_prefix(parents, prog, i + 1, depth - 1)?;
+        if stop != end { return None; }
+        return Some(end);
+    }
+    if op == 57 {
+        if depth == 0 { return None; }
+        let k = check_prefix(parents, prog, i + 1, depth - 1)?;
+        let len_a = prog[i].1 as usize;
+        let len_b = prog[i].2 as usize;
+        if len_a > prog.len() - k { return None; }
+        let mid_a = k + len_a;
+        if len_b > prog.len() - mid_a { return None; }
+        let end = mid_a + len_b;
+        let stop_a = check_prefix(parents, prog, k, depth - 1)?;
+        if stop_a != mid_a { return None; }
+        let stop_b = check_prefix(parents, prog, mid_a, depth - 1)?;
+        if stop_b != end { return None; }
+        return Some(end);
+    }
+    if !valid_leaf(parents, &prog[i]) { return None; }
+    Some(i + 1)
+}
+
+fn check_program(parents: &[u32], prog: &[Instr]) -> bool
+    ensures sound { result ≡ true → specs.ValidProg (length parents.now) prog.now }
+    ensures complete { specs.ValidProg (length parents.now) prog.now → result ≡ true }
+{
+    let Some(end) = check_prefix(parents, prog, 0, 128) else { return false; };
+    end == prog.len()
+}
+
+fn check_rules(parents: &[u32], rules: &[Rule]) -> bool
+    ensures sound { result ≡ true → specs.ValidRules (length parents.now) rules.now (length rules.now) }
+    ensures complete { specs.ValidRules (length parents.now) rules.now (length rules.now) → result ≡ true }
+{
+    let mut i = 0;
+    while i < rules.len() {
+        if !valid_class(parents, rules[i].1) || !check_program(parents, &rules[i].2) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn eval_prefix(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, prog: &[Instr], i: usize, depth: usize) -> Option<(usize, u8)>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures bound { (j v : ℕ) → result ≡ Some (j, v) → v ≤ 2 }
+    ensures within { (j v : ℕ) → result ≡ Some (j, v) → j ≤ length prog.now }
+    ensures sound { (j v : ℕ) → result ≡ Some (j, v) → specs.Eval bytes.now nodes.now parents.now row.now prog.now depth i j v }
+    ensures complete { (j v : ℕ) → specs.Eval bytes.now nodes.now parents.now row.now prog.now depth i j v → result ≡ Some (j, v) }
+{
+    if i >= prog.len() { return None; }
+    let op = prog[i].0;
+    if op == 1 {
+        if depth == 0 { return None; }
+        let (end, x) = eval_prefix(bytes, nodes, table, parents, row, prog, i + 1, depth - 1)?;
+        return Some((end, tri_not(x)));
+    }
+    if is_bin(op) {
+        if depth == 0 { return None; }
+        let (mid, x) = eval_prefix(bytes, nodes, table, parents, row, prog, i + 1, depth - 1)?;
+        let (stop, y) = eval_prefix(bytes, nodes, table, parents, row, prog, mid, depth - 1)?;
+        return Some((stop, tri_bin(op, x, y)));
+    }
+    if op == 56 {
+        if depth == 0 { return None; }
+        let span = prog[i].3 as usize;
+        if span > prog.len() - (i + 1) { return None; }
+        let end = i + 1 + span;
+        let Some(ks) = sub_targets(bytes, nodes, row, prog[i].1, prog[i].2) else { return Some((end, 2)); };
+        let mut vs: Vec<u8> = Vec::new();
+        let mut m = 0;
+        while m < ks.len() {
+            let (stop, w) = eval_prefix(bytes, nodes, table, parents, &nodes.list[ks[m]], prog, i + 1, depth - 1)?;
+            if stop != end { return None; }
+            vs.push(w);
+            m += 1;
+        }
+        return Some((end, sub_verdict(&vs, prog[i].4)));
+    }
+    if op == 57 {
+        if depth == 0 { return None; }
+        let (k, x) = eval_prefix(bytes, nodes, table, parents, row, prog, i + 1, depth - 1)?;
+        let len_a = prog[i].1 as usize;
+        let len_b = prog[i].2 as usize;
+        if len_a > prog.len() - k { return None; }
+        let mid_a = k + len_a;
+        if len_b > prog.len() - mid_a { return None; }
+        let end = mid_a + len_b;
+        let from = if x == 1 { k } else { mid_a };
+        let to = if x == 1 { mid_a } else { end };
+        let (stop, v) = eval_prefix(bytes, nodes, table, parents, row, prog, from, depth - 1)?;
+        if stop != to { return None; }
+        return Some((end, v));
+    }
+    let v = eval_leaf(bytes, nodes, table, parents, row, &prog[i])?;
+    Some((i + 1, v))
+}
+
+/// Evaluate one compiled WHERE rule program on a single bound row.
+pub fn eval_program(bytes: &[u8], nodes: &[Node], parents: &[u32], row: &Node, prog: &[Instr]) -> Option<u8>
+    ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+    ensures sound { (v : ℕ) → result ≡ Some v → specs.Eval bytes.now nodes.now parents.now row.now prog.now 128 0 (length prog.now) v }
+    ensures complete { (v : ℕ) → specs.Eval bytes.now nodes.now parents.now row.now prog.now 128 0 (length prog.now) v → result ≡ Some v }
+{
+    let table = build_table(bytes, nodes);
+    run_program(bytes, &Graph { list: nodes, table: &table }, &table, parents, row, prog)
+}
+
+fn run_program(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, prog: &[Instr]) -> Option<u8>
+        ensures bound { (v : ℕ) → result ≡ Some v → v ≤ 2 }
+        ensures sound { (v : ℕ) → result ≡ Some v → specs.Eval bytes.now nodes.now parents.now row.now prog.now 128 0 (length prog.now) v }
+        ensures complete { (v : ℕ) → specs.Eval bytes.now nodes.now parents.now row.now prog.now 128 0 (length prog.now) v → result ≡ Some v }
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+{
+    let (end, v) = eval_prefix(bytes, nodes, table, parents, row, prog, 0, 128)?;
+    if end != prog.len() { return None; }
+    Some(v)
+}
+
+fn verdict_line(mut out: Vec<u8>, rule_id: u32, row_id: u32, v: u8) -> Vec<u8>
+    ensures { specs.VerdictLine out rule_id row_id v result }
+{
+    out.push(b'V');
+    wire::field(&mut out, rule_id as usize);
+    wire::field(&mut out, row_id as usize);
+    wire::field(&mut out, v as usize);
+    out.push(b'\n');
+    out
+}
+
+fn rule_step(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, rule: &Rule, out: Vec<u8>) -> Option<Vec<u8>>
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+    ensures sound { (after : List ℕ) → result ≡ Some after → specs.RuleStep bytes.now nodes.now parents.now row.now rule.now out after }
+    ensures complete { (after : List ℕ) → specs.RuleStep bytes.now nodes.now parents.now row.now rule.now out after → result ≡ Some after }
+{
+    if !matches_class(parents, row, rule.1) { return Some(out); }
+    let v = run_program(bytes, nodes, table, parents, row, &rule.2)?;
+    Some(verdict_line(out, rule.0, row.0, v))
+}
+
+fn skips(parents: &[u32], row: &Node, rules: &[Rule]) -> Vec<usize>
+    ensures { specs.Skips parents.now row.now.1 rules.now result }
+{
+    let mut out: Vec<usize> = Vec::new();
+    let mut last = rules.len();
+    out.push(last);
+    let mut j = rules.len();
+    while j > 0 {
+        j -= 1;
+        if matches_class(parents, row, rules[j].1) { last = j; }
+        out.push(last);
+    }
+    out
+}
+
+fn eval_row(bytes: &[u8], nodes: &Graph, table: &Table, parents: &[u32], row: &Node, rules: &[Rule], skip: &[usize], mut out: Vec<u8>) -> Option<Vec<u8>>
+    requires skips { specs.Skips parents.now row.now.1 rules.now skip.now }
+    ensures sound { (after : List ℕ) → result ≡ Some after → specs.RowRun bytes.now nodes.now parents.now row.now rules.now (length rules.now) out after }
+    ensures complete { (after : List ℕ) → specs.RowRun bytes.now nodes.now parents.now row.now rules.now (length rules.now) out after → result ≡ Some after }
+    requires indexed { specs.Indexed bytes.now nodes.now table.now }
+{
+    let mut j = skip[rules.len()];
+    while j < rules.len() {
+        out = rule_step(bytes, nodes, table, parents, row, &rules[j], out)?;
+        j = skip[rules.len() - (j + 1)];
+    }
+    Some(out)
+}
+
+fn eval_all(bytes: &[u8], nodes: &[Node], parents: &[u32], rules: &[Rule]) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.FileRun bytes.now nodes.now parents.now rules.now (length nodes.now) text }
+    ensures complete { (text : List ℕ) → specs.FileRun bytes.now nodes.now parents.now rules.now (length nodes.now) text → result ≡ Some text }
+{
+    let table = build_table(bytes, nodes);
+    let graph = Graph { list: nodes, table: &table };
+    let mut plan: Vec<Vec<usize>> = Vec::new();
+    let mut c = 0;
+    while c < parents.len() {
+        plan.push(Vec::new());
+        c += 1;
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < nodes.len() {
+        let row = &nodes[i];
+        if row.1 < plan.len() {
+            if plan[row.1].len() == 0 { plan[row.1] = skips(parents, row, rules); }
+            out = eval_row(bytes, &graph, &table, parents, row, rules, &plan[row.1], out)?;
+        } else {
+            let skip = skips(parents, row, rules);
+            out = eval_row(bytes, &graph, &table, parents, row, rules, &skip, out)?;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Validate parents table, rule bytecode and class IDs, IFC file via binding::load,
+/// and per-row arity status, then evaluate every applicable (row, rule) and emit
+/// canonical lines `V <rule_id> <row_id> <0|1|2>\n`.
+pub fn evaluate_file(bytes: &[u8], table: &[Entry], parents: &[u32], rules: &[Rule]) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Report bytes.now table.now parents.now rules.now text }
+    ensures complete { (text : List ℕ) → specs.Report bytes.now table.now parents.now rules.now text → result ≡ Some text }
+{
+    if !valid_parents(parents, table.len()) { return None; }
+    if !check_rules(parents, rules) { return None; }
+    let (_rows, nodes) = binding::load(bytes, table)?;
+    if !check_arity(&nodes) { return None; }
+    eval_all(bytes, &nodes, parents, rules)
+}
+
+/// Bind header schema family (IFC4 vs IFC4X3) together with evaluate_file.
+pub fn evaluate_checked(bytes: &[u8], x3: bool, table: &[Entry], parents: &[u32], rules: &[Rule]) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Checked bytes.now x3 table.now parents.now rules.now text }
+    ensures complete { (text : List ℕ) → specs.Checked bytes.now x3 table.now parents.now rules.now text → result ≡ Some text }
+{
+    if !profile::matches(bytes, x3) { return None; }
+    evaluate_file(bytes, table, parents, rules)
+}

@@ -1,0 +1,100 @@
+-- Every syntactically valid argument sequence admits a reference walk.
+from RattleGenerated.Prelude use
+    ℕ, List, Bool, length, [], ◌∷◌, ◌≡◌, ◌≢◌, ◌++◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌, inl, inr, refl
+from Rattle.refs.specs.Grammar use Path, Refs
+from Rattle.refs.specs.Grammar.Path use begin as origin, advance
+from Rattle.scanner.specs use At, Trivia, Key
+from Rattle.scanner.specs.Grammar.Key use first, more
+from Rattle.scanner.specs.Grammar.Trivia use none, blank, note
+from Rattle.values.specs use Arguments, Parse, Kind, Binary, Decimal, Exponent, Sign, Run
+from Rattle.values.specs.Grammar.Run use nil, extend
+from Rattle.values.specs.Grammar.Decimal use integer, fraction
+from Rattle.values.specs.Grammar.Parse use
+    marker, reference, string, binary, enumeration, numeric, aggregate, wrapped, empty, begin, comma, finish
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+abbrev Seen : List ℕ → ℕ → Type 0
+Seen bs i = (ids : List ℕ) × Path bs i ids
+
+-- These bytes cannot begin a literal, comment or reference.
+plain : {bs : List ℕ} {i b : ℕ}
+    → Seen bs i → At bs i b → b ≢ 39 → b ≢ 35 → b ≢ 47 → Seen bs (i + 1)
+plain {bs} {i} {b} p a q h s =
+    (p.0, advance i (i + 1) p.0 p.0 p.1
+      (at_bound bs i a, inr (inr (inr (b, a, q, h, λ pair. grind, refl, refl)))))
+
+skip : {bs : List ℕ} {i j : ℕ} → Trivia bs i j → Seen bs i → Seen bs j
+skip none p = p
+skip (blank k b prev a sp) p = plain (skip prev p) a (grind) (grind) (grind)
+skip {bs} (note k j prev pair c) p =
+    let x = skip prev p in
+    (x.0, advance k j x.0 x.0 x.1 (at_bound bs k pair.0, inr (inl (pair, c, refl))))
+
+word : {bs : List ℕ} {i j : ℕ} → Key bs i j → Seen bs i → Seen bs j
+word (first b a ok) p = plain p a (grind) (grind) (grind)
+word (more k b prev a ok) p = plain (word prev p) a (grind) (grind) (grind)
+
+-- Decimal and hexadecimal runs cannot contain a hidden '#'. The same
+-- argument applies to padding, signs, the decimal point and the exponent.
+run : {bs : List ℕ} {h : Bool} {i j : ℕ} → Run bs i h j → Seen bs i → Seen bs j
+run nil p = p
+run (extend k b prev a ok) p = plain (run prev p) a (grind) (grind) (grind)
+
+lower : {bs : List ℕ} {h : Bool} {i j : ℕ} → Run bs i h j → i ≤ j
+lower nil = omega
+lower (extend k b prev a ok) = omega (lower prev)
+
+sign : {bs : List ℕ} {i j : ℕ} → Sign bs i j → Seen bs i → Seen bs j
+sign (inl same) p = grind same
+sign (inr s) p =
+    elim s.1 [
+      | inl plus ↦ grind (plain p plus (grind) (grind) (grind))
+      | inr minus ↦ grind (plain p minus (grind) (grind) (grind))
+    ]
+
+exp : {bs : List ℕ} {i j : ℕ} → Exponent bs i j → Seen bs i → Seen bs j
+exp (inl same) p = grind same
+exp (inr e) p =
+    run e.4 (sign e.2 (elim e.1 [
+      | inl upper ↦ plain p upper (grind) (grind) (grind)
+      | inr small ↦ plain p small (grind) (grind) (grind)
+    ]))
+
+decimal : {bs : List ℕ} {i j : ℕ} → Decimal bs i j → Seen bs i → Seen bs j
+decimal (integer _ _ _ s digits _ _ _ e) p = exp e.0 (run digits (sign s p))
+decimal (fraction _ _ _ _ s l dot r _ _ e) p =
+    exp e.0 (run r (plain (run l (sign s p)) dot (grind) (grind) (grind)))
+
+bits : {bs : List ℕ} {i j : ℕ} → Binary bs i j → Seen bs i → Seen bs j
+bits b p =
+    let payload = run b.5 (plain p b.1 (grind) (grind) (grind)) in
+    let final = plain payload b.6 (grind) (grind) (grind) in
+    grind (lower b.5, final)
+
+-- Induction on the argument grammar threads the ordered list of occurrences
+-- through every nested aggregate and typed value, including empty lists.
+cover : {bs : List ℕ} {d : ℕ} {kind : Kind} {i j : ℕ} → Parse bs d kind i j → Seen bs i → Seen bs j
+cover (marker _ _ (inl a)) p = plain p a (grind) (grind) (grind)
+cover (marker _ _ (inr a)) p = plain p a (grind) (grind) (grind)
+cover {bs} (reference _ i j id hash nonempty fits digits stop) p =
+    let ids = p.0 ++ [ id ] in
+    (ids, advance i j p.0 ids p.1 (at_bound bs i hash,
+      inr (inr (inl (id, hash, (nonempty, fits, digits, stop), refl)))))
+cover {bs} (string _ i j quote text) p =
+    (p.0, advance i j p.0 p.0 p.1 (at_bound bs i quote, inl (quote, text, refl)))
+cover (binary _ _ _ a b) p = bits b (plain p a (grind) (grind) (grind))
+cover (enumeration _ _ _ a key z) p =
+    plain (word key (plain p a (grind) (grind) (grind))) z (grind) (grind) (grind)
+cover (numeric _ _ _ num) p = decimal num p
+cover (aggregate _ _ _ _ args) p = cover args p
+cover (wrapped _ _ _ _ _ _ key gap args) p = cover args (skip gap (word key p))
+cover (empty _ _ _ a gap z) p =
+    plain (skip gap (plain p a (grind) (grind) (grind))) z (grind) (grind) (grind)
+cover (begin _ _ _ _ a gap) p = skip gap (plain p a (grind) (grind) (grind))
+cover (comma _ _ _ _ _ _ prev item gap sep spaces) p =
+    skip spaces (plain (skip gap (cover item (cover prev p))) sep (grind) (grind) (grind))
+cover (finish _ _ _ _ _ _ prev item gap z) p =
+    plain (skip gap (cover item (cover prev p))) z (grind) (grind) (grind)
+
+pub all_refs : {bs : List ℕ} → Arguments bs (length bs) → (ids : List ℕ) × Refs bs ids
+all_refs args = skip args.4 (cover args.3 (skip args.2 ([], origin)))

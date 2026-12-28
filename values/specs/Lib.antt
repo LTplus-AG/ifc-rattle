@@ -1,0 +1,39 @@
+pub mod Grammar
+pub mod Numbers
+pub mod Lists
+pub mod Scalars
+
+pub from Rattle.values.specs.Grammar.Kind use atom, complete
+pub from Rattle.values.specs.Grammar use
+    byte_ok, Run, Sign, Exponent, CompleteExponent, Decimal,
+    Binary, Kind, Parse, Framed, Arguments, SignedStart,
+    BadExponent, BadBinary, BadDecimal, BadEnum, BadAtom, Fault,
+    Refusal
+from RattleGenerated.Prelude use List, ℕ, length, Option, Some, None, ◌≡◌, refl
+from Rattle.values.specs.Lists use arguments_clash, Groups, group_laws
+from Rattle.values.specs.Scalars use atom_starts, atom_unique, atom_clash
+
+-- The nested argument language and its failure derivations are disjoint.
+pub valid_excludes_refusal : (bs : List ℕ) → Arguments bs (length bs) → Refusal bs → ⊥
+valid_excludes_refusal bs = arguments_clash
+    (λ bytes d i j a. atom_starts a)
+    (λ bytes d i j k g a b. atom_unique g a b)
+    (λ bytes d i j g a b. atom_clash g a b) {bs = bs}
+
+
+-- A successful derivation determines the endpoint. A refusal would
+-- contradict that same derivation at the caller's nesting budget.
+atom_groups : {bs : List ℕ} → (d : ℕ) → Groups bs d
+atom_groups {bs} = group_laws
+    (λ bytes d i j a. atom_starts a)
+    (λ bytes d i j k g a b. atom_unique g a b)
+    (λ bytes d i j g a b. atom_clash g a b) {bs = bs}
+
+pub atom_complete : {bs : List ℕ} {d i : ℕ} → (result : Option ℕ)
+    → ((k : ℕ) → result ≡ Some k → Parse bs d atom i k)
+    → (result ≡ None → Fault bs atom i d)
+    → (j : ℕ) → Parse bs d atom i j → result ≡ Some j
+atom_complete {d = d} (Some k) sound _ j good =
+    grind only (atom_unique (atom_groups d) (sound k refl) good)
+atom_complete {d = d} None _ refused j good =
+    absurd (atom_clash (atom_groups d) good (refused refl))

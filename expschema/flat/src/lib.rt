@@ -1,0 +1,253 @@
+//! Resolve aliases and construct positional policies root first.
+#![targets("x86_64-linux")]
+#![total]
+use binding::Entry;
+use explex::Word;
+use expdecl::{Entity, Schema, Pair, Rule, Alias, Field};
+use expsign::copy;
+
+// Declaring owner, field name, base policy, optionality. 9 denotes a
+// numeric field without a sign bound until all subtypes have been visited.
+type Slot = (Word, Word, u8, bool);
+
+fn locate(es: &[Entity], key: &Word) -> Option<u32>
+    ensures { result ≡ specs.locate es.now key.now }
+{
+    if key.len() == 0 { return Some(0); }
+    let mut i = 0usize;
+    for e in es {
+        if e.0 == *key {
+            if i >= 4294967295 { return None; }
+            return Some((i + 1) as u32);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parents(es: &[Entity]) -> Option<Vec<u32>>
+    ensures { result ≡ specs.parents es.now }
+    ensures size { (ps : List ℕ) → result ≡ Some ps → length ps ≡ length es.now + 1 }
+{
+    let mut ps = Vec::new();
+    ps.push(0);
+    for e in es {
+        ps.push(locate(es, &e.1)?);
+    }
+    Some(ps)
+}
+
+fn well_founded(ps: &[u32]) -> bool
+    ensures sound { result ≡ true → specs.Valid ps.now }
+    ensures complete { specs.Valid ps.now → result ≡ true }
+{
+    if ps.len() == 0 || ps[0] != 0 || ps.len() > 4294967295 { return false; }
+    let mut i = 1;
+    while i < ps.len() {
+        let mut choices = Vec::new();
+        choices.push(i as u32);
+        if !conformance::accepts(ps, i as u32, &choices) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn combine(code: u8, sign: u8) -> Option<u8>
+    ensures { result ≡ specs.combine code sign }
+{
+    if sign == 0 || code == 0 || code == 2 || code == 7 || code == 10 { return Some(code); }
+    if code == 9 || code == sign { return Some(sign); }
+    None
+}
+
+fn builtin(w: &[u8]) -> Option<u8>
+    ensures { result ≡ specs.builtin w.now }
+{
+    if w == b"INTEGER" || w == b"REAL" || w == b"NUMBER" { return Some(9); }
+    if w == b"STRING" { return Some(10); }
+    if w.len() == 0 || w == b"BOOLEAN" || w == b"LOGICAL" || w == b"BINARY" {
+        return Some(0);
+    }
+    None
+}
+
+fn alias(aliases: &[Alias], key: &Word) -> Option<(Word, u8)>
+    ensures { result ≡ specs.alias aliases.now key.now }
+{
+    for a in aliases {
+        if a.0 == *key { return Some((copy(&a.1), a.2)); }
+    }
+    None
+}
+
+fn resolve(db: &Schema, key: &Word, fuel: usize) -> Option<u8>
+    ensures { result ≡ specs.resolve db.now key.now fuel }
+{
+    if let Some(n) = builtin(key) { return Some(n); }
+    if fuel == 0 { return None; }
+    if let Some(a) = alias(&db.1, key) {
+        let code = resolve(db, &a.0, fuel - 1)?;
+        let w: &[u8] = key;
+        if w == b"IFCGLOBALLYUNIQUEID" && code == 10 { return Some(7); }
+        return combine(code, a.1);
+    }
+    locate(&db.0, key)?;
+    Some(0)
+}
+
+fn references(db: &Schema, words: &[Word]) -> bool
+    ensures { result ≡ specs.references db.now words.now }
+{
+    for word in words {
+        if resolve(db, word, 128).is_none() { return false; }
+    }
+    true
+}
+
+fn inherited(slots: &[Slot], pair: &Pair) -> bool
+    ensures { result ≡ specs.inherited slots.now pair.now }
+{
+    for slot in slots {
+        if slot.0 == pair.0 && slot.1 == pair.1 { return true; }
+    }
+    false
+}
+
+fn distinct(slots: &[Slot], key: &Word) -> bool
+    ensures { result ≡ specs.distinct slots.now key.now }
+{
+    for slot in slots {
+        if slot.1 == *key { return false; }
+    }
+    true
+}
+
+fn policy(slot: &Slot, overrides: &[Pair], rules: &[Rule]) -> Option<u8>
+    ensures { result ≡ specs.policy slot.now overrides.now rules.now }
+{
+    for pair in overrides {
+        if slot.0 == pair.0 && slot.1 == pair.1 { return Some(2); }
+    }
+    for rule in rules {
+        if slot.1 == rule.0 { return combine(slot.2, rule.1); }
+    }
+    Some(slot.2)
+}
+
+fn inherited_all(slots: &[Slot], pairs: &[Pair]) -> bool
+    ensures { result ≡ specs.inherited_all slots.now pairs.now }
+{
+    for pair in pairs {
+        if !inherited(slots, pair) { return false; }
+    }
+    true
+}
+
+fn explicit(db: &Schema, owner: &Word, fields: &[Field], mut slots: Vec<Slot>) -> Option<Vec<Slot>>
+    ensures { result ≡ specs.explicit db.now owner.now fields.now slots }
+{
+    for f in fields {
+        if !distinct(&slots, &f.0) || !references(db, &f.3) { return None; }
+        let kind = resolve(db, &f.1, 128)?;
+        slots.push((copy(owner), copy(&f.0), kind, f.2));
+    }
+    Some(slots)
+}
+
+fn apply(e: &Entity, slots: &[Slot]) -> Option<Vec<Slot>>
+    ensures { result ≡ specs.apply e.now slots.now [] }
+{
+    let mut out = Vec::new();
+    for slot in slots {
+        let kind = policy(slot, &e.3.1, &e.3.2)?;
+        out.push((copy(&slot.0), copy(&slot.1), kind, slot.3));
+    }
+    Some(out)
+}
+
+fn extend(db: &Schema, e: &Entity, slots: Vec<Slot>) -> Option<Vec<Slot>>
+    ensures { result ≡ specs.extend db.now e.now slots }
+{
+    if !inherited_all(&slots, &e.3.1) || !references(db, &e.3.4) { return None; }
+    let fields = explicit(db, &e.0, &e.3.0, slots)?;
+    apply(e, &fields)
+}
+
+fn flatten(db: &Schema, ps: &[u32], id: usize, fuel: usize) -> Option<Vec<Slot>>
+    ensures { result ≡ specs.flatten db.now ps.now id fuel }
+{
+    if id == 0 { return Some(Vec::new()); }
+    if fuel == 0 || id >= ps.len() || id > db.0.len() { return None; }
+    let slots = flatten(db, ps, ps[id] as usize, fuel - 1)?;
+    extend(db, &db.0[id - 1], slots)
+}
+
+fn code(kind: u8, optional: bool) -> u8
+    ensures { result ≡ specs.code kind optional }
+{
+    if kind == 2 { return 50; }
+    if kind == 3 { return if optional { 52 } else { 51 }; }
+    if kind == 5 { return if optional { 54 } else { 53 }; }
+    if kind == 7 { return if optional { 56 } else { 55 }; }
+    if optional { 49 } else { 48 }
+}
+
+fn encode(slots: &[Slot]) -> Word
+    ensures { result ≡ specs.encode slots.now }
+{
+    let mut out = Vec::new();
+    for slot in slots {
+        out.push(code(slot.2, slot.3));
+    }
+    out
+}
+
+fn table(db: &Schema, ps: &[u32]) -> Option<Vec<Entry>>
+    ensures { result ≡ specs.table db.now ps.now db.now.0 [] }
+    ensures size { (t : specs.Table) → result ≡ Some t → length t ≡ length db.now.0 }
+{
+    let mut out = Vec::new();
+    for e in &db.0 {
+        let i = out.len();
+        if i >= 4294967295 { return None; }
+        let slots = flatten(db, ps, i + 1, 128)?;
+        out.push((copy(&e.0), encode(&slots), e.2));
+    }
+    Some(out)
+}
+
+fn validate(db: &Schema) -> bool
+    ensures { result ≡ specs.validate db.now db.now.1 }
+{
+    for a in &db.1 {
+        if !references(db, &a.3) || resolve(db, &a.0, 128).is_none() { return false; }
+    }
+    true
+}
+
+fn ordered(es: &[Entity]) -> bool
+    ensures sound { result ≡ true → specs.OrderedEntities es.now }
+    ensures complete { specs.OrderedEntities es.now → result ≡ true }
+{
+    if es.len() <= 1 { return true; }
+    let mut i = 1;
+    while i < es.len() {
+        if !(es[i - 1].0 < es[i].0) { return false; }
+        i += 1;
+    }
+    true
+}
+
+pub fn compile(db: &Schema) -> Option<(Vec<Entry>, Vec<u32>)>
+    ensures aligned { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → length ps ≡ length t + 1 }
+    ensures sorted { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.StrictlySorted t }
+    ensures unique_names { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.UniqueNames t }
+    ensures policies { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.ValidPolicies t }
+    ensures sound { (t : specs.Table) (ps : List ℕ) → result ≡ Some (t, ps) → specs.Compiled db.now t ps }
+    ensures complete { (t : specs.Table) (ps : List ℕ) → specs.Compiled db.now t ps → result ≡ Some (t, ps) }
+{
+    if !ordered(&db.0) || !validate(db) { return None; }
+    let ps = parents(&db.0)?;
+    if !well_founded(&ps) { return None; }
+    Some((table(db, &ps)?, ps))
+}

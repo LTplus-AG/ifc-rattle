@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use List, ℕ, length, Some, ◌≡◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌, drop, take
+from native.List use get_elem?
+pub from Rattle.parser.specs use Row
+pub from Rattle.dimensions.specs use Node
+pub from Rattle.precise.specs use XYZ
+pub from Rattle.model.specs use Model
+from Rattle.wide.specs use Wide
+from Rattle.precise.specs use Squared
+from Rattle.segment.specs use Edge
+
+abbrev pub Answer : Type 0
+Answer = ℕ × ℕ × ℕ × ℕ
+
+-- Absolute offsets in the original IFC bytes, excluding any query framing.
+abbrev pub Token : List ℕ → ℕ → (ℕ × ℕ) → ℕ → Type 0
+Token bs base span v =
+    (span.0 < span.1) × (base + span.1 ≤ length bs)
+    × Wide (drop (base + span.0) (take (base + span.1) bs)) v
+
+abbrev pub Axis : List ℕ → ℕ → List (ℕ × ℕ) → ℕ → ℕ → Type 0
+Axis bs base spans k v =
+    (span : ℕ × ℕ) × (get_elem? spans k ≡ Some span) × Token bs base span v
+
+-- A 2D point has an implicit zero on the third axis. The dimension
+-- remains visible so a genuine 3D zero is not mistaken for an absent one.
+abbrev pub Position : List ℕ → ℕ → List (ℕ × ℕ) → XYZ → Type 0
+Position bs base spans xyz =
+    Axis bs base spans 0 xyz.0 × Axis bs base spans 1 xyz.1
+    × (((length spans ≡ 2) × (xyz.2 ≡ 1000000000000000000000))
+       ⊎ ((length spans ≡ 3) × Axis bs base spans 2 xyz.2))
+
+abbrev pub Vertex : List ℕ → List Row → List Node → ℕ → ℕ → XYZ → ℕ → Type 0
+Vertex bs rows ns id i xyz dim =
+    (r : Row) × (n : Node) × (get_elem? rows i ≡ Some r) × (get_elem? ns i ≡ Some n)
+    × (n.0 ≡ id) × (r.0 ≡ id) × (n.1 ≡ 1) × (dim ≡ length n.2)
+    × Position bs r.2 n.2 xyz
+
+abbrev pub Segment : List ℕ → List Row → List Node → ℕ → ℕ → Answer → Type 0
+Segment bs rows ns id index ans =
+    (a b : ℕ) × (x y : XYZ) × (dim : ℕ) × Edge ns id index ans.0 a b
+    × Vertex bs rows ns a ans.1 x dim × Vertex bs rows ns b ans.2 y dim
+    × Squared x y ans.3

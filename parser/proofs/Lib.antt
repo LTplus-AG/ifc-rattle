@@ -1,0 +1,219 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.parser.crate.needs as needs
+from Rattle.parser.specs use Table, TableAny, SubRecords, ValidSections, SectionsDone, MultiFile, AnyArgs
+from Rattle.parser.specs.Table use empty, add
+from Rattle.parser.specs.TableAny use empty_any, add_any
+from Rattle.parser.specs.SubRecords use sub_empty, sub_add
+from Rattle.parser.specs.SectionsDone use done_zero, done_step
+from Rattle.envelope.specs.Grammar.Sections use no_sections, add_section
+from RattleGenerated.Prelude use [], inl, inr, ◌+◌, ◌-◌, Some, None
+from Rattle.parser.crate.proofs.Files use outcome_unique, multi_outcome_unique
+from Rattle.envelope.specs use envelope_clash, envelope_unique, envelope_multi_clash, envelope_multi_unique
+from Rattle.values.specs use valid_excludes_refusal
+from Rattle.parser.specs use File, Row
+from RattleGenerated.Prelude use List, ℕ, Option, ◌≡◌
+pub mod Files
+pub mod Slices
+from Prim.Native.Nat use suc, zero
+from Rattle.parser.crate.proofs.Slices use args_absolute, end_bound
+from Rattle.parser.specs use ValidRows, ValidRow
+from RattleGenerated.Prelude use ◌∷◌, ◌++◌, ◌≤◌, ◌<◌, length, drop, take, refl
+from native.List use length-append
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+list_append_nil : {A : Type 0} (xs : List A) → xs ++ [] ≡ xs
+list_append_nil [] = refl
+list_append_nil (x ∷ xs) = grind (list_append_nil xs)
+
+list_append_assoc : {A : Type 0} (xs ys zs : List A) → (xs ++ ys) ++ zs ≡ xs ++ (ys ++ zs)
+list_append_assoc [] ys zs = refl
+list_append_assoc (x ∷ xs) ys zs = grind (list_append_assoc xs ys zs)
+
+pub body-scan-init {𝓁} : needs.body-scan-init-goal {𝓁}
+body-scan-init p =
+    let init : Table p.args.bytes.now p.args.base 0 [] = empty in
+    (omega, grind init)
+
+pub body-returns-in-Err {𝓁} : needs.body-returns-in-Err-goal {𝓁}
+body-returns-in-Err p =
+    let at = p.in-Err.field-0 in
+    let e = p.next.ensures.refused at p.in-Err.is in
+    (p.scan.pos, p.scan.invariant.1, (at, e.2, e.0, e.1, grind,
+      inl (e.3, p.next.ensures.justified at p.in-Err.is)))
+
+pub body-scan-preserved {𝓁} : needs.body-scan-preserved-goal {𝓁}
+body-scan-preserved p =
+    let r = p.in-Some.field-0 in
+    let b = p.next.ensures.progress r.0 r.1 r.2 r.3 r.4 (grind) in
+    let s = p.next.ensures.sound r.0 r.1 r.2 r.3 r.4 (grind) in
+    let a = p.valid.ensures.value p.if-not-valid.is in
+    let step = add p.scan.pos r.3 r.0 r.1 r.2 r.4 p.scan.rows p.scan.invariant.1
+      b.0 b.1 b.2 b.3 b.4 s.0 s.1 (grind a) in
+    (b.4, grind step)
+
+pub file_unique : {bs : List ℕ} {x y : List Row} {s t : Option ℕ}
+    → File bs x s → File bs y t → (x ≡ y) × (s ≡ t)
+file_unique (inl a) (inl b) = grind
+file_unique (inl a) (inr b) = absurd (envelope_clash valid_excludes_refusal b.2 a.2)
+file_unique (inr a) (inl b) = absurd (envelope_clash valid_excludes_refusal a.2 b.2)
+file_unique (inr a) (inr b) =
+    let same = envelope_unique a.2 b.2 in
+    outcome_unique valid_excludes_refusal a.6 (grind only (b.6, same))
+
+pub parse-returns-clause-complete {𝓁} : needs.parse-returns-clause-complete-goal {𝓁}
+parse-returns-clause-complete p rows status candidate = file_unique p.prove candidate
+
+empty_rows : {bs : List ℕ} → ValidRows bs []
+empty_rows i lt = absurd (omega)
+
+append_row : {bs : List ℕ} (rows : List Row) (r : Row)
+    → ValidRows bs rows → ValidRow bs r → ValidRows bs (rows ++ [ r ])
+append_row [] r prev good zero lt = (r, refl, good)
+append_row [] r prev good (suc i) lt = absurd (omega)
+append_row (x ∷ xs) r prev good zero lt = prev zero (omega)
+append_row (x ∷ xs) r prev good (suc i) lt =
+    append_row xs r (λ j before. prev (suc j) (omega)) good i (omega)
+
+table_slices : {bs : List ℕ} {base stop pos : ℕ} {rows : List Row}
+    → base ≤ stop → stop ≤ length bs
+    → Table (drop base (take stop bs)) base pos rows → ValidRows bs rows
+table_slices lo hi empty = empty_rows
+table_slices lo hi (add _ _ _ _ _ _ rows prev _ _ _ span inside _ _ args) =
+    append_row rows _ (table_slices lo hi prev)
+      (omega, end_bound lo hi span inside, args_absolute lo hi span inside args)
+
+file_slices : {bs : List ℕ} {rows : List Row} {status : Option ℕ}
+    → File bs rows status → ValidRows bs rows
+file_slices (inl err) = grind only (err.0, empty_rows)
+file_slices (inr part) = table_slices part.4 (omega) part.6.1
+
+pub parse-returns-clause-arguments {𝓁} : needs.parse-returns-clause-arguments-goal {𝓁}
+parse-returns-clause-arguments p = file_slices p.prove
+
+append_section : {bs : List ℕ} (secs : List (ℕ × ℕ)) (s : ℕ × ℕ)
+    → ValidSections bs secs → (0 < s.0) × (s.0 ≤ s.1) × (s.1 < length bs)
+    → ValidSections bs (secs ++ [ s ])
+append_section [] s prev good zero lt = (s, refl, good.0, good.1, good.2)
+append_section [] s prev good (suc i) lt = absurd (omega)
+append_section (x ∷ xs) s prev good zero lt = prev zero (omega)
+append_section (x ∷ xs) s prev good (suc i) lt =
+    append_section xs s (λ j before. prev (suc j) (omega)) good i (omega)
+
+empty_sections : {bs : List ℕ} → ValidSections bs []
+empty_sections i lt = absurd (omega)
+
+pub locate_all_scan-sections-init {𝓁} : needs.locate_all_scan-sections-init-goal {𝓁}
+locate_all_scan-sections-init p =
+    let s0 = p.in_ok-b0.field-0 in
+    let b = p.next_section-b0.ensures.value s0.0 s0.1 s0.2 p.in_ok-b0.is in
+    let sec = p.next_section-b0.ensures.sound s0.0 s0.1 s0.2 p.in_ok-b0.is in
+    let one = add_section p.in_ok-fields.field-0 s0.0 s0.1 s0.2 [] no_sections sec in
+    let valid1 = append_section {bs = p.args.bytes.now} [] (s0.0, s0.1) empty_sections (omega, b.1, omega) in
+    (b.3, grind, grind one, grind valid1, ([], no_sections))
+
+pub locate_all_scan-sections-preserved {𝓁} : needs.locate_all_scan-sections-preserved-goal {𝓁}
+locate_all_scan-sections-preserved p =
+    let s = p.in-Some.field-0 in
+    let b = p.next_section.ensures.value s.0 s.1 s.2 p.in-Some.is in
+    let sec = p.next_section.ensures.sound s.0 s.1 s.2 p.in-Some.is in
+    let inv = p.sections.invariant in
+    let xs_next = add_section p.sections.pos s.0 s.1 s.2 p.sections.out inv.2 sec in
+    let ys_next = add_section p.sections.pos s.0 s.1 s.2 inv.4.0 inv.4.1 sec in
+    let valid_next = append_section {bs = p.args.bytes.now} p.sections.out (s.0, s.1) inv.3 (omega, b.1, omega) in
+    (b.3, grind (length-append p.sections.out [ (s.0, s.1) ]), grind xs_next, grind valid_next,
+      (inv.4.0 ++ [ (s.0, s.1) ], ys_next))
+
+pub locate_all_scan-returns-in-None-clause-refused {𝓁} : needs.locate_all_scan-returns-in-None-clause-refused-goal {𝓁}
+locate_all_scan-returns-in-None-clause-refused p refused =
+    let s0 = p.in_ok-b0.field-0 in
+    let inv = p.sections.invariant in
+    inr (p.in_ok-fields.field-0,
+      p.preamble-fields.ensures.sound _ p.in_ok-fields.is,
+      inr (s0.0, s0.1, s0.2,
+        p.next_section-b0.ensures.sound s0.0 s0.1 s0.2 p.in_ok-b0.is,
+        p.sections.pos, inv.4.0, inv.4.1,
+        p.next_section.ensures.refused p.in-None.is,
+        p.trailer_end.ensures.refused p.if-trailer_end.is))
+
+pub locate_all-returns-clause-complete {𝓁} : needs.locate_all-returns-clause-complete-goal {𝓁}
+locate_all-returns-clause-complete p secs good =
+    let bad = envelope_multi_clash valid_excludes_refusal good in
+    let matches : (a : List (ℕ × ℕ)) → p.locate_all_scan.result ≡ Some a → secs ≡ a =
+        λ a eq. envelope_multi_unique good (p.locate_all_scan.ensures.sound a eq) in
+    grind only (matches, bad, p.locate_all_scan.ensures.refused)
+
+pub complex_valid-subs-init {𝓁} : needs.complex_valid-subs-init-goal {𝓁}
+complex_valid-subs-init p = (grind, grind sub_empty)
+
+pub complex_valid-subs-preserved {𝓁} : needs.complex_valid-subs-preserved-goal {𝓁}
+complex_valid-subs-preserved p =
+    let kw = p.keyword-kw_end.ensures.sound _ p.in-Some.is in
+    let gr = p.group-g_close.ensures.sound _ p.in-Some-group.is in
+    let ar = p.valid.ensures.value p.if-not-valid.is in
+    let step = sub_add p.subs.i p.trivia-j.result p.in-Some.field-0 p.trivia-g_open.result
+        p.in-Some-group.field-0 p.subs.seen p.subs.invariant.1 p.trivia-j.ensures.sound
+        kw p.trivia-g_open.ensures.sound gr (grind ar) in
+    (grind, step)
+
+pub complex_valid-returns-then-not-valid-clause-refused {𝓁} : needs.complex_valid-returns-then-not-valid-clause-refused-goal {𝓁}
+complex_valid-returns-then-not-valid-clause-refused p refused =
+    inr (p.trivia-op.result, p.subs.i, p.trivia-j.result, p.subs.seen,
+      p.trivia-op.ensures.sound, grind, p.subs.invariant.1,
+      p.trivia-j.ensures.sound, p.trivia-j.ensures.ended,
+      inr (grind, inr (p.in-Some.field-0,
+        p.keyword-kw_end.ensures.sound _ p.in-Some.is,
+        p.keyword-kw_end.ensures.maximal _ p.in-Some.is,
+        p.trivia-g_open.result, p.trivia-g_open.ensures.sound, p.trivia-g_open.ensures.ended,
+        inr (p.in-Some-group.field-0, p.group-g_close.ensures.sound _ p.in-Some-group.is,
+          grind (p.valid.ensures.refused p.if-not-valid.is)))))
+
+pub body_any-scan-init {𝓁} : needs.body_any-scan-init-goal {𝓁}
+body_any-scan-init p =
+    let init : TableAny p.args.bytes.now p.args.base 0 [] = empty_any in
+    (omega, ([], grind (list_append_nil p.args.rows), init))
+
+pub body_any-returns-in-Err {𝓁} : needs.body_any-returns-in-Err-goal {𝓁}
+body_any-returns-in-Err p =
+    let at = p.in-Err.field-0 in
+    let e = p.next_any.ensures.refused at p.in-Err.is in
+    (p.scan.invariant.1.0, p.scan.invariant.1.1,
+      (p.scan.pos, p.scan.invariant.1.2, (at, e.2, e.0, e.1, grind,
+        inl (e.3, p.next_any.ensures.justified at p.in-Err.is))))
+
+pub body_any-scan-preserved {𝓁} : needs.body_any-scan-preserved-goal {𝓁}
+body_any-scan-preserved p =
+    let r = p.in-Some.field-0 in
+    let b = p.next_any.ensures.progress r.0 r.1 r.2 r.3 r.4 (grind) in
+    let s = p.next_any.ensures.sound r.0 r.1 r.2 r.3 r.4 (grind) in
+    let inv = p.scan.invariant.1 in
+    let ok_args : AnyArgs p.args.bytes.now r.1 r.2 r.4 = grind in
+    let step = add_any p.scan.pos r.3 r.0 r.1 r.2 r.4 inv.0 inv.2
+      b.0 b.1 b.2 b.3 b.4 s.0 s.1 ok_args in
+    let row : Row = (r.0, p.args.base + r.1, p.args.base + r.2, p.args.base + r.3, p.args.base + r.4) in
+    (b.4, (inv.0 ++ [ row ], grind (list_append_assoc p.args.rows inv.0 [ row ]), step))
+
+pub parse_sections-loop-idx-init {𝓁} : needs.parse_sections-loop-idx-init-goal {𝓁}
+parse_sections-loop-idx-init p = (omega, grind done_zero)
+
+pub parse_sections-loop-idx-preserved {𝓁} : needs.parse_sections-loop-idx-preserved-goal {𝓁}
+parse_sections-loop-idx-preserved p =
+    let sec = p.element-sections.value in
+    let v = p.requires p.loop-idx.idx (grind) in
+    let b = p.body_any-next_rows.ensures.value in
+    let step = done_step p.loop-idx.idx sec.0 sec.1 p.loop-idx.rows b.0 p.loop-idx.invariant.1
+      p.element-sections.is (grind v) (grind v) (grind b.2) in
+    (omega, grind step)
+
+multi_file_unique : {bs : List ℕ} {x y : List Row} {s t : Option ℕ}
+    → MultiFile bs x s → MultiFile bs y t → (x ≡ y) × (s ≡ t)
+multi_file_unique (inl a) (inl b) = grind
+multi_file_unique (inl a) (inr b) = absurd (envelope_multi_clash valid_excludes_refusal b.1 a.2)
+multi_file_unique (inr a) (inl b) = absurd (envelope_multi_clash valid_excludes_refusal a.1 b.2)
+multi_file_unique (inr a) (inr b) =
+    let same = envelope_multi_unique a.1 b.1 in
+    multi_outcome_unique valid_excludes_refusal a.3 (grind only (b.3, same))
+
+pub parse_multi-returns-clause-complete {𝓁} : needs.parse_multi-returns-clause-complete-goal {𝓁}
+parse_multi-returns-clause-complete p rows status candidate = multi_file_unique p.prove candidate

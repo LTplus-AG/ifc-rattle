@@ -1,0 +1,245 @@
+from RattleGenerated.Prelude use ◌⊎◌, [], ◌∷◌, ◌++◌, ◌<◌, ◌≢◌, false, take, drop
+from Rattle.values.specs use Arguments, Refusal
+from native.List use get_elem?
+from RattleGenerated.Prelude use
+    List, ℕ, Bool, Some, cond, leb, ◌&&◌, ◌≡◌, ◌≤◌, ◌+◌, ◌-◌, length, true
+from Rattle.scanner.specs use At, Trivia, Key, Group, space, Away, Ended, Stopped, NotClass, letter, key_rest, NoGroup, AnyRecord, RefusalAny
+
+abbrev pub upper : ℕ → ℕ
+upper b = cond (leb 97 b && leb b 122) (b - 32) b
+
+-- A case-insensitive match of the first k bytes of an uppercase marker.
+pub data Matched (bs : List ℕ) (start : ℕ) (tag : List ℕ) : ℕ → Type 0 where
+  empty : Matched bs start tag 0
+  extend : (k b : ℕ) → Matched bs start tag k → At bs (start + k) b
+      → At tag k (upper b) → Matched bs start tag (k + 1)
+
+abbrev pub Mismatch : List ℕ → ℕ → List ℕ → Type 0
+Mismatch bs start tag = (k : ℕ) × (k < length tag) × Matched bs start tag k ×
+    ((start + k ≡ length bs) ⊎ ((b t : ℕ) × At bs (start + k) b × At tag k t × (upper b ≢ t)))
+
+abbrev pub Different : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Different bs start end tag = (end ≢ start + length tag) ⊎ Mismatch bs start tag
+
+abbrev pub Trimmed : List ℕ → ℕ → Type 0
+Trimmed bs i = (i ≡ 0) ⊎ ((b : ℕ) × (0 < i) × At bs (i - 1) b × (space b ≡ false))
+
+-- A run of whitespace ending at a fixed position.
+pub data Blanks (bs : List ℕ) (stop : ℕ) : ℕ → Type 0 where
+  nil : Blanks bs stop stop
+  prepend : (i b : ℕ) → Blanks bs stop (i + 1) → At bs i b
+      → space b ≡ true → Blanks bs stop i
+
+
+-- Each numerical list is the ASCII spelling of an uppercase marker.
+abbrev pub magic : List ℕ
+magic = [ 73, 83, 79, 45, 49, 48, 51, 48, 51, 45, 50, 49 ]
+
+abbrev pub heading : List ℕ
+heading = [ 72, 69, 65, 68, 69, 82 ]
+
+abbrev pub endsec : List ℕ
+endsec = [ 69, 78, 68, 83, 69, 67 ]
+
+abbrev pub data_marker : List ℕ
+data_marker = [ 68, 65, 84, 65 ]
+
+abbrev pub trailer : List ℕ
+trailer = [ 69, 78, 68, 45, 73, 83, 79, 45, 49, 48, 51, 48, 51, 45, 50, 49 ]
+
+abbrev pub Beginning : List ℕ → ℕ → Type 0
+Beginning bs i = ((i ≡ 0) × (Away bs 0 239 ⊎ Away bs 1 187 ⊎ Away bs 2 191)) ⊎ ((i ≡ 3) × At bs 0 239 × At bs 1 187 × At bs 2 191)
+
+abbrev pub Semicolon : List ℕ → ℕ → ℕ → Type 0
+Semicolon bs i end = (i < end) × Trivia bs i (end - 1) × At bs (end - 1) 59
+
+abbrev pub Lead : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Lead bs start tag end =
+    (i : ℕ) × Trivia bs start i × Matched bs i tag (length tag)
+    × Semicolon bs (i + length tag) end
+
+abbrev pub Tail : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Tail bs start tag stop =
+    (semi : ℕ) × Matched bs start tag (length tag)
+    × Blanks bs semi (start + length tag) × At bs semi 59 × Blanks bs stop (semi + 1)
+
+abbrev pub FieldArgs : List ℕ → ℕ → ℕ → Type 0
+FieldArgs bs opening close =
+    let args = drop opening (take close bs) in Arguments args (length args)
+
+abbrev pub Field : List ℕ → ℕ → ℕ → Type 0
+Field bs start end =
+    (k h opening close : ℕ) × Trivia bs start k × Key bs k h
+    × Trivia bs h opening × Group bs opening close × Semicolon bs close end
+    × Different bs k h endsec × Different bs k h heading × Different bs k h data_marker
+    × FieldArgs bs opening close
+
+abbrev pub NoSemi : List ℕ → ℕ → Type 0
+NoSemi bs start =
+    (i : ℕ) × Trivia bs start i × Ended bs i × Away bs i 59
+
+abbrev pub NoLead : List ℕ → ℕ → List ℕ → Type 0
+NoLead bs start tag =
+    (i : ℕ) × Trivia bs start i × Ended bs i ×
+    (Mismatch bs i tag ⊎ (Matched bs i tag (length tag) × NoSemi bs (i + length tag)))
+
+pub data Fields (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  begin : Fields bs start start
+  add : (i j : ℕ) → Fields bs start i → Field bs i j → Fields bs start j
+
+abbrev pub Header : List ℕ → ℕ → ℕ → Type 0
+Header bs start end = (i : ℕ) × Fields bs start i × Lead bs i endsec end
+
+-- No constraint on the DATA body. The caller checks those bytes with scanner.
+abbrev pub Envelope : List ℕ → ℕ → ℕ → Type 0
+Envelope bs start stop =
+    (first iso head fields last : ℕ) × Beginning bs first × Lead bs first magic iso
+    × Lead bs iso heading head × Header bs head fields × Lead bs fields data_marker start
+    × Tail bs stop endsec last × Tail bs last trailer (length bs) × (start ≤ stop)
+
+-- A rejection fixes the failed token and every intervening skip, including
+-- the backwards scan from physical EOF. A skip cannot stop early in trivia.
+abbrev pub NoTail : List ℕ → ℕ → List ℕ → Type 0
+NoTail bs stop tag =
+    (i : ℕ) × Blanks bs stop i × Trimmed bs i ×
+    ((i ≡ 0) ⊎ ((0 < i) × Away bs (i - 1) 59) ⊎
+      ((j : ℕ) × (0 < i) × At bs (i - 1) 59 × Blanks bs (i - 1) j × Trimmed bs j ×
+        ((j < length tag) ⊎ ((length tag ≤ j) × Mismatch bs (j - length tag) tag))))
+
+abbrev pub Reserved : List ℕ → ℕ → ℕ → List ℕ → Type 0
+Reserved bs k h tag = (h ≡ k + length tag) × Matched bs k tag (length tag)
+
+abbrev pub NoField : List ℕ → ℕ → Type 0
+NoField bs start =
+    (k : ℕ) × Trivia bs start k × Ended bs k ×
+    (NotClass letter bs k ⊎
+      ((h : ℕ) × Key bs k h × NotClass key_rest bs h ×
+        (Reserved bs k h endsec ⊎ Reserved bs k h heading ⊎ Reserved bs k h data_marker ⊎
+          ((o : ℕ) × Trivia bs h o × Ended bs o ×
+            (NoGroup bs o ⊎ ((z : ℕ) × Group bs o z × (Refusal (drop o (take z bs)) ⊎ NoSemi bs z)))))))
+
+abbrev pub NoHeader : List ℕ → ℕ → Type 0
+NoHeader bs start =
+    (i : ℕ) × Fields bs start i ×
+      ((i ≡ length bs) ⊎ (NoLead bs i endsec × NoField bs i))
+
+abbrev pub NoEnvelope : List ℕ → Type 0
+NoEnvelope bs =
+    (first : ℕ) × Beginning bs first ×
+    (NoLead bs first magic ⊎
+     ((iso : ℕ) × Lead bs first magic iso ×
+      (NoLead bs iso heading ⊎
+       ((head : ℕ) × Lead bs iso heading head ×
+        (NoHeader bs head ⊎
+         ((fields : ℕ) × Header bs head fields ×
+          (NoLead bs fields data_marker ⊎
+           ((start : ℕ) × Lead bs fields data_marker start ×
+            (NoTail bs (length bs) trailer ⊎
+             ((last : ℕ) × Tail bs last trailer (length bs) ×
+              (NoTail bs last endsec ⊎
+               ((stop : ℕ) × Tail bs stop endsec last × (stop < start)))))))))))))
+
+-- Multi-DATA-section ISO 10303-21 envelope grammar.
+-- Supports one HEADER;...ENDSEC; followed by one or more DATA[...];...ENDSEC;
+-- sections (bare DATA; or parameterized DATA('name',('IFC4'));) up to END-ISO-10303-21;.
+abbrev pub Preamble : List ℕ → ℕ → Type 0
+Preamble bs fields =
+    (first iso head : ℕ) × Beginning bs first × Lead bs first magic iso
+    × Lead bs iso heading head × Header bs head fields
+
+abbrev pub NoPreamble : List ℕ → Type 0
+NoPreamble bs =
+    (first : ℕ) × Beginning bs first ×
+    (NoLead bs first magic ⊎
+     ((iso : ℕ) × Lead bs first magic iso ×
+      (NoLead bs iso heading ⊎
+       ((head : ℕ) × Lead bs iso heading head × NoHeader bs head))))
+
+abbrev pub DataOpen : List ℕ → ℕ → ℕ → Type 0
+DataOpen bs start end =
+    (i j : ℕ) × Trivia bs start i × Matched bs i data_marker (length data_marker)
+    × Trivia bs (i + length data_marker) j
+    × (((end ≡ j + 1) × At bs j 59)
+       ⊎ ((close : ℕ) × Group bs j close × FieldArgs bs j close × Semicolon bs close end))
+
+abbrev pub NoDataOpen : List ℕ → ℕ → Type 0
+NoDataOpen bs start =
+    (i : ℕ) × Trivia bs start i × Ended bs i ×
+    (Mismatch bs i data_marker
+     ⊎ (Matched bs i data_marker (length data_marker) ×
+        (j : ℕ) × Trivia bs (i + length data_marker) j × Ended bs j ×
+        ((Away bs j 59 × Away bs j 40)
+         ⊎ (At bs j 40 ×
+            (NoGroup bs j
+             ⊎ ((close : ℕ) × Group bs j close ×
+                (Refusal (drop j (take close bs)) ⊎ NoSemi bs close)))))))
+
+-- Zero or more simple or complex STEP-21 entity records inside a DATA section.
+pub data DataRecords (bs : List ℕ) (start : ℕ) : ℕ → Type 0 where
+  no_records : DataRecords bs start start
+  next_record : (pos s id k h end : ℕ)
+      → DataRecords bs start pos
+      → Trivia bs pos s
+      → AnyRecord bs s id k h end
+      → DataRecords bs start end
+
+-- Body of one DATA section ending at the exact start `stop` of its closing ENDSEC;.
+abbrev pub DataBody : List ℕ → ℕ → ℕ → ℕ → Type 0
+DataBody bs start stop end =
+    (last : ℕ) × DataRecords bs start last × Trivia bs last stop
+    × Matched bs stop endsec (length endsec) × Semicolon bs (stop + length endsec) end
+
+abbrev pub NoDataBody : List ℕ → ℕ → Type 0
+NoDataBody bs start =
+    (last : ℕ) × DataRecords bs start last ×
+    (Trivia bs last (length bs)
+     ⊎ ((at : ℕ) × Trivia bs last at × Stopped bs at × RefusalAny bs at
+        × (Mismatch bs at endsec
+           ⊎ (Matched bs at endsec (length endsec) × NoSemi bs (at + length endsec)))))
+
+-- One complete DATA section: DATA[...]; <records>* <trivia> ENDSEC;
+abbrev pub DataSection : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+DataSection bs start body_start stop end =
+    DataOpen bs start body_start × DataBody bs body_start stop end
+
+abbrev pub NoDataSection : List ℕ → ℕ → Type 0
+NoDataSection bs start =
+    NoDataOpen bs start ⊎ ((body_start : ℕ) × DataOpen bs start body_start × NoDataBody bs body_start)
+
+-- Closing END-ISO-10303-21; followed only by trivia up to EOF.
+abbrev pub TrailerEnd : List ℕ → ℕ → Type 0
+TrailerEnd bs start =
+    (end : ℕ) × Lead bs start trailer end × Trivia bs end (length bs)
+
+abbrev pub NoTrailerEnd : List ℕ → ℕ → Type 0
+NoTrailerEnd bs start =
+    NoLead bs start trailer
+    ⊎ ((end : ℕ) × Lead bs start trailer end
+       × (at : ℕ) × Trivia bs end at × Stopped bs at)
+
+-- Zero or more DATA sections in source order, collecting (body_start, stop) spans.
+pub data Sections (bs : List ℕ) (start : ℕ) : ℕ → List (ℕ × ℕ) → Type 0 where
+  no_sections : Sections bs start start []
+  add_section : (pos body_start stop end : ℕ) (xs : List (ℕ × ℕ))
+      → Sections bs start pos xs
+      → DataSection bs pos body_start stop end
+      → Sections bs start end (xs ++ [ (body_start, stop) ])
+
+abbrev pub EnvelopeMulti : List ℕ → List (ℕ × ℕ) → Type 0
+EnvelopeMulti bs sections =
+    (fields end : ℕ) × Preamble bs fields
+    × Sections bs fields end sections
+    × (0 < length sections)
+    × TrailerEnd bs end
+
+abbrev pub NoDataSections : List ℕ → ℕ → Type 0
+NoDataSections bs start =
+    NoDataSection bs start
+    ⊎ ((body_start stop first_end : ℕ) × DataSection bs start body_start stop first_end
+       × (pos : ℕ) × (xs : List (ℕ × ℕ)) × Sections bs first_end pos xs
+       × NoDataSection bs pos × NoTrailerEnd bs pos)
+
+abbrev pub NoEnvelopeMulti : List ℕ → Type 0
+NoEnvelopeMulti bs =
+    NoPreamble bs
+    ⊎ ((fields : ℕ) × Preamble bs fields × NoDataSections bs fields)

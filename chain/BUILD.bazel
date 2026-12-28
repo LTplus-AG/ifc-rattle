@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "chain",
+    visibility = ["//visibility:public"],
+    deps = ["//compose", "//frame", "@rattle//library/std"],
+)

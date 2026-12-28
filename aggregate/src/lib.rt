@@ -1,0 +1,21 @@
+//! EXPRESS aggregate bounds and optional distinctness on equality-class IDs.
+#![total]
+#![targets("x86_64-linux")]
+
+/// Take ownership of a disposable list of semantic equality classes.
+/// A present class counts once per occurrence, even if uniqueness is disabled.
+pub fn valid(lo: u32, hi: u32, unique: bool, classes: Vec<u32>) -> bool
+    ensures sound { result ≡ true → specs.Aggregate lo hi unique classes }
+    ensures complete { specs.Aggregate lo hi unique classes → result ≡ true }
+    ensures refused { result ≡ false → ¬ specs.Aggregate lo hi unique classes }
+{
+    if classes.len() < lo as usize || classes.len() > hi as usize {
+        return false;
+    }
+    if !unique {
+        return true;
+    }
+    let mut sorted = classes;
+    sorted.sort_unstable();
+    ids::unique(&sorted)
+}

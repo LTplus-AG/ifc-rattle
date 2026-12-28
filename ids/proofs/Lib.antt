@@ -1,0 +1,28 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.ids.crate.needs as needs
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ids.specs use index_unique
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use ◌≡◌, ◌∷◌, refl
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub index-returns-clause-complete {𝓁} : needs.index-returns-clause-complete-goal {𝓁}
+index-returns-clause-complete p other witness = index_unique (grind default_tactic) witness
+
+-- Membership in the unvisited suffix implies membership in the input.
+pub resolved-loop-id-preserved {𝓁} : needs.resolved-loop-id-preserved-goal {𝓁}
+resolved-loop-id-preserved p sorted =
+    let prev = p.loop-id.invariant sorted in
+    let step : p.loop-id.id-iterator ≡ p.in-Some.field-0.now ∷ p.borrow-next.new = grind default_tactic in
+    (grind default_tactic, grind default_tactic,
+     λ x found. prev.2 x (rw step (suc found.0, found.1)))
+
+pub resolved-returns-then-not-contains-clause-missing {𝓁} : needs.resolved-returns-then-not-contains-clause-missing-goal {𝓁}
+resolved-returns-then-not-contains-clause-missing p sorted _ =
+    let step : p.loop-id.id-iterator ≡ p.in-Some.field-0.now ∷ p.borrow-next.new = grind default_tactic in
+    (p.in-Some.field-0.now, (p.loop-id.invariant sorted).2 p.in-Some.field-0.now (rw step (0, refl)),
+     p.contains.ensures.refused sorted p.if-not-contains.is)

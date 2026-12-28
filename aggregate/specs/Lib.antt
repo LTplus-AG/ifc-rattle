@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, length, true, ◌≤◌, ◌≡◌
+from std.List use Nodup
+
+-- Distinctness is on the original sequence. There is no requirement
+-- that the caller sort, group, or densely number equality classes.
+abbrev pub Aggregate : ℕ → ℕ → Bool → List ℕ → Type 0
+Aggregate lo hi unique xs = (lo ≤ length xs) × (length xs ≤ hi) × (unique ≡ true → Nodup xs)

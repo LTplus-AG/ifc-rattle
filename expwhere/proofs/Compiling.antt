@@ -1,0 +1,395 @@
+-- A compiled tree says what its expression says, and no clause gets lost.
+from RattleGenerated.Prelude use ThisTarget
+mod Compiling ⦃this_target : ThisTarget⦄ where
+
+use Rattle.expwhere.crate.needs as needs
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr,
+    refl, ⊤, Some, None, Option, leb, cond
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use subst, sym
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.wherevm.specs use Instr, Rule, ValidRules, ValidParents, Report, valid_class, ValidProg
+use Rattle.expflat.specs as F
+from Rattle.expflat.specs use unique
+from Rattle.expwhere.specs use Word, Expr, Table, Schema, Entity, AstNode, RuleMeta, WhereBundle, Attr, Core, Own, Clause, Source, Split,
+    Grown, Means, IsCore, IsNot, IsFlag, Inconstant, Rooted, Chosen, Rederives, Elsewhere, call_tag, wrapped, attrs, FlagEquation, connective, core, shifted, attributed, gather, sources, collect,
+    wheres, clauses, lex_full, key, Bundled, CompiledSchema, Refused, read, lower_valid_prog, Translated, Toks, expflat_valid_parents, counted
+from Rattle.expwhere.specs.Meaning.Means use m_core, m_wrapped, m_not, m_binary, m_flag, m_recognized
+from Rattle.expwhere.specs.Split use s_none, s_rule, s_skip
+from Rattle.expwhere.crate.proofs.Parsing use at_append, at_last, made, chain, one_more, kept, same_arena, give
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Nodes are only ever added at the end of the tree
+
+core_grows : {old new : List AstNode} {r : ℕ} {c : Core} → Grown old new → IsCore old r c → IsCore new r c
+core_grows {old} {new} {r} {c} g (inl h) = inl (h.0, kept {a = old} {b = new} g h.1)
+core_grows {old} {new} {r} {c} g (inr h) = inr (h.0, h.1, kept {a = old} {b = new} g h.2, kept {a = old} {b = new} g h.3)
+
+flag_grows : {old new : List AstNode} {r s y : ℕ} {neg : Bool} → Grown old new → IsFlag old r neg s y → IsFlag new r neg s y
+flag_grows {old} {new} g h =
+    (h.0, h.1, kept {a = old} {b = new} g h.2, kept {a = old} {b = new} g h.3, elim h.4 [
+      | inl x ↦ inl x
+      | inr x ↦ inr (x.0, kept {a = old} {b = new} g x.1)
+      ])
+
+rooted_grows : {old new : List AstNode} {r t : ℕ} → Grown old new → Rooted old r t → Rooted new r t
+rooted_grows {old} {new} g h = (h.0, kept {a = old} {b = new} g h.1, h.2, h.3)
+
+carry : {ss : List Attr} {t : Table} {prefix : Word} {es : List Expr} {old new : List AstNode} {i r : ℕ}
+    → Grown old new → Means ss t prefix es old i r → Means ss t prefix es new i r
+carry {old} {new} g (m_core i r c is leaf) = m_core i r c is (core_grows {old = old} {new = new} g leaf)
+carry {old} {new} g (m_wrapped i r c is string leaf) = m_wrapped i r c is string (core_grows {old = old} {new = new} g leaf)
+carry {old} {new} g (m_not i r x n at is inner node) =
+    m_not i r x n at is (carry {old = old} {new = new} g inner) (kept {a = old} {b = new} g node)
+carry {old} {new} g (m_binary i r x y n at is left right node) =
+    m_binary i r x y n at is (carry {old = old} {new = new} g left) (carry {old = old} {new = new} g right) (kept {a = old} {b = new} g node)
+carry {old} {new} g (m_flag i r y z neg s is inner flag) =
+    m_flag i r y z neg s is (carry {old = old} {new = new} g inner) (flag_grows {old = old} {new = new} g flag)
+carry {old} {new} g (m_recognized i r n at none zero_ h) =
+    m_recognized i r n at none zero_ (rooted_grows {old = old} {new = new} g h)
+
+abbrev Push : List AstNode → List AstNode → AstNode → ℕ → Type 0
+Push old new e r = (new ≡ old ++ [ e ]) × (r ≡ length old)
+
+abbrev IsLeaf : List AstNode → List AstNode → Core → ℕ → Type 0
+IsLeaf old new c r = Grown old new × IsCore new r c
+
+pub push_core-returns-then-not-neg {𝓁} : needs.push_core-returns-then-not-neg-goal {𝓁}
+push_core-returns-then-not-neg p r eq =
+    let i = p.in_ok-i.field-0 in
+    let push : Push p.args.ast.old p.args.ast.new p.args.c.1 i = grind only (p.push_node-i.ensures.value i p.in_ok-i.is, p.end-ast) in
+    give (IsLeaf p.args.ast.old p.args.ast.new p.args.c) eq
+      (one_more {a = p.args.ast.old} push, inl (p.if-not-neg.is, made {xs = p.args.ast.old} push))
+
+pub push_core-returns {𝓁} : needs.push_core-returns-goal {𝓁}
+push_core-returns p r eq =
+    let i = p.in_ok-i.field-0 in let mid = p.borrow-push_node.new in
+    let e : AstNode = (101, i, 0, 0, 0, []) in
+    let first = p.push_node-i.ensures.value i p.in_ok-i.is in
+    let then_ : Push mid p.args.ast.new e r = grind (p.push_node.ensures.value r eq, p.new.ensures.value) in
+    let g = one_more {a = mid} {x = e} then_ in
+    (chain {a = p.args.ast.old} {b = mid} {c = p.args.ast.new} (one_more {a = p.args.ast.old} first) g,
+     inr (p.if-not-neg.is, i, kept {a = mid} {b = p.args.ast.new} g (made {xs = p.args.ast.old} first), made {xs = mid} {x = e} then_))
+
+abbrev Flagged : List AstNode → List AstNode → Bool → ℕ → ℕ → ℕ → Type 0
+Flagged old new neg s y r = Grown old new × IsFlag new r neg s y
+
+pub push_flag-returns-then-neg {𝓁} : needs.push_flag-returns-then-neg-goal {𝓁}
+push_flag-returns-then-neg p r eq =
+    let f = p.in_ok-f.field-0 in let x = p.in_ok-x.field-0 in let old = p.args.ast.old in let mid = p.borrow-push_node.new in let new = p.args.ast.new in
+    let ef : AstNode = (106, p.args.s, 0, 0, 0, [ 46, 84, 46 ]) in
+    let ex : AstNode = (104, f, p.args.y, 0, 0, []) in
+    let pf : Push old mid ef f = grind (p.push_node-f.ensures.value f p.in_ok-f.is, p.dotted.ensures.value) in
+    let px : Push mid new ex x = grind (p.push_node-x.ensures.value x p.in_ok-x.is, p.new.ensures.value, p.end-ast) in
+    let g = one_more {a = mid} {x = ex} px in
+    give (Flagged old new p.args.neg p.args.s p.args.y) eq
+      (chain {a = old} {b = mid} {c = new} (one_more {a = old} {x = ef} pf) g,
+       (f, x, kept {a = mid} {b = new} g (made {xs = old} {x = ef} pf), made {xs = mid} {x = ex} px, inl (p.if-neg.is, refl)))
+
+pub push_flag-returns {𝓁} : needs.push_flag-returns-goal {𝓁}
+push_flag-returns p r eq =
+    let f = p.in_ok-f.field-0 in let x = p.in_ok-x.field-0 in let old = p.args.ast.old in let mid = p.borrow-push_node.new in
+    let far = p.borrow-push_node-2.new in let new = p.args.ast.new in
+    let ef : AstNode = (106, p.args.s, 0, 0, 0, [ 46, 84, 46 ]) in
+    let ex : AstNode = (104, f, p.args.y, 0, 0, []) in
+    let en : AstNode = (101, x, 0, 0, 0, []) in
+    let pf : Push old mid ef f = grind (p.push_node-f.ensures.value f p.in_ok-f.is, p.dotted.ensures.value) in
+    let px : Push mid far ex x = grind (p.push_node-x.ensures.value x p.in_ok-x.is, p.new.ensures.value) in
+    let pn : Push far new en r = grind (p.push_node.ensures.value r eq, p.new-2.ensures.value) in
+    let g1 = one_more {a = mid} {x = ex} px in let g2 = one_more {a = far} {x = en} pn in
+    let g = chain {a = mid} {b = far} {c = new} g1 g2 in
+    (chain {a = old} {b = mid} {c = new} (one_more {a = old} {x = ef} pf) g,
+     (f, x, kept {a = mid} {b = new} g (made {xs = old} {x = ef} pf), kept {a = far} {b = new} g2 (made {xs = mid} {x = ex} px),
+      inr (p.if-neg.is, made {xs = far} {x = en} pn)))
+
+pub graft-loop-i-preserved {𝓁} : needs.graft-loop-i-preserved-goal {𝓁}
+graft-loop-i-preserved p =
+    let was = p.loop-i.invariant in let nd = p.element-tree-2.value in let now = p.loop-i.ast in let new = p.borrow-push.new in
+    let base = p.len-base.result in
+    let e : AstNode = shifted nd base in
+    let push : Push now new e (base + p.loop-i.i) = grind (p.push.ensures.value, p.shifted.ensures.value, was.2) in
+    let g = one_more {a = now} {x = e} push in
+    (omega (p.i.is, p.loop-i-test.is, p.len-3.ensures.value), chain {a = p.args.ast.old} {b = now} {c = new} was.1 g,
+     grind (default_tactic, push, was.2, p.i.is),
+     λ lt.
+       let cases : (p.args.root < p.loop-i.i) ⊎ (p.args.root ≡ p.loop-i.i) = omega (lt, p.i.is) in
+       elim cases [
+         | inl before ↦ rooted_grows {old = now} {new = new} g (was.3 before)
+         | inr here ↦
+             let same : p.element-tree.value ≡ nd = grind only (p.element-tree.is, p.element-tree-2.is, here) in
+             (e, rw here (made {xs = now} {x = e} push), grind only (same, p.if-tree-eq100.is),
+              elim p.not-then-tag-ne0.branch [ inl w ↦ inl w.if-tag-ne0.is | inr w ↦ inr (grind only (same, w.if-tree-tag.is)) ])
+         ])
+
+outside : {A : Type 0} (xs : List A) (i : ℕ) → length xs ≤ i → get_elem? xs i ≡ None
+outside [] i le = grind only
+outside (x ∷ xs) zero le = absurd (omega le)
+outside (x ∷ xs) (suc i) le = outside xs i (omega le)
+
+none_at : (xs : List ℕ) → length xs ≡ 0 → elim (get_elem? xs 0) [ None ↦ 0 | Some x ↦ x ] ≡ 0
+none_at [] is = refl
+none_at (x ∷ xs) is = absurd (grind only is)
+
+pub argument-returns-then-len-eq0 {𝓁} : needs.argument-returns-then-len-eq0-goal {𝓁}
+argument-returns-then-len-eq0 p = elim p.after-if-i-len-2.branch [
+      | inl w ↦ grind only (outside p.args.es.now p.args.i (omega (w.if-i-len.is, p.len.ensures.value)))
+      | inr w ↦ grind (w.element-es.is, none_at w.element-es.value.4 (grind only (w.len-else-i-len.ensures.value, w.if-len-eq0.is)))
+      ]
+
+-- ---- Conditions
+
+abbrev Meant : List Attr → Table → Word → List Expr → List AstNode → List AstNode → ℕ → ℕ → Type 0
+Meant ss t prefix es old new i r = Grown old new × Means ss t prefix es new i r
+
+both : (n : Expr) → connective n ≢ 0 → connective n ≢ 101 → 102 ≤ connective n
+both n some non = grind (some, non)
+
+pub compile_expr-returns-in-Some {𝓁} : needs.compile_expr-returns-in-Some-goal {𝓁}
+compile_expr-returns-in-Some p r eq =
+    let h = p.push_wrapped.ensures.value r eq in
+    (h.0, m_wrapped p.args.idx r p.in-Some.field-0 (grind only (p.core.ensures.value, p.in-Some.is)) h.1 h.2)
+
+pub compile_expr-returns-then-usable {𝓁} : needs.compile_expr-returns-then-usable-goal {𝓁}
+compile_expr-returns-then-usable p r eq =
+    let h = p.push_core.ensures.value r eq in
+    (h.0, m_core p.args.idx r p.in-Some.field-0 (grind only (p.core.ensures.value, p.in-Some.is)) h.1)
+
+pub compile_expr-returns-then-tag-eq101 {𝓁} : needs.compile_expr-returns-then-tag-eq101-goal {𝓁}
+compile_expr-returns-then-tag-eq101 p r eq =
+    let x = p.in_ok-x.field-0 in let mid = p.borrow-compile_expr.new in let new = p.args.ast.new in
+    let e : AstNode = (101, x, 0, 0, 0, []) in
+    let h = p.compile_expr-x.ensures.value x p.in_ok-x.is in
+    let push : Push mid new e r = grind (p.push_node.ensures.value r eq, p.new.ensures.value) in
+    let g = one_more {a = mid} {x = e} push in
+    (chain {a = p.args.ast.old} {b = mid} {c = new} h.0 g,
+     m_not p.args.idx r x p.element-exprs.value p.element-exprs.is (grind only (p.connective-tag.ensures.value, p.if-tag-eq101.is))
+       (carry {old = mid} {new = new} g h.1) (made {xs = mid} {x = e} push))
+
+pub compile_expr-returns-then-tag-ne0 {𝓁} : needs.compile_expr-returns-then-tag-ne0-goal {𝓁}
+compile_expr-returns-then-tag-ne0 p r eq =
+    let x = p.in_ok-x-2.field-0 in let y = p.in_ok-y.field-0 in let n = p.element-exprs.value in
+    let a = p.borrow-compile_expr-then-tag-ne0.new in let b = p.borrow-compile_expr-then-tag-ne0-2.new in let new = p.args.ast.new in
+    let e : AstNode = (connective n, x, y, 0, 0, []) in
+    let left = p.compile_expr-x-then-tag-ne0.ensures.value x p.in_ok-x-2.is in
+    let right = p.compile_expr-y.ensures.value y p.in_ok-y.is in
+    let tag : p.connective-tag.result ≡ connective n = p.connective-tag.ensures.value in
+    let push : Push b new e r = grind (p.push_node-then-tag-ne0.ensures.value r eq, p.new-then-tag-ne0.ensures.value, tag) in
+    let g = one_more {a = b} {x = e} push in
+    let far = chain {a = a} {b = b} {c = new} right.0 g in
+    (chain {a = p.args.ast.old} {b = a} {c = new} left.0 far,
+     m_binary p.args.idx r x y n p.element-exprs.is
+       (both n (λ z. p.if-tag-ne0.is (grind only (tag, z))) (λ z. p.if-tag-eq101.is (grind only (tag, z))))
+       (carry {old = a} {new = new} far left.1) (carry {old = b} {new = new} g right.1) (made {xs = b} {x = e} push))
+
+pub compile_expr-returns-in-Some-2 {𝓁} : needs.compile_expr-returns-in-Some-2-goal {𝓁}
+compile_expr-returns-in-Some-2 p r eq =
+    let h = p.graft.ensures.value r eq in
+    (h.0, m_recognized p.args.idx r p.element-exprs.value p.element-exprs.is (grind only (p.core.ensures.value, p.in-None.is))
+       (grind only (p.connective-tag.ensures.value, p.if-tag-ne0.is))
+       (subst (Rooted p.args.ast.new r) (grind only p.call_tag.ensures.value) h.1))
+
+pub compile_expr-returns {𝓁} : needs.compile_expr-returns-goal {𝓁}
+compile_expr-returns p r eq =
+    let q = p.in_ok-found.field-0 in let y = p.in_ok-y-2.field-0 in let mid = p.borrow-compile_expr-2.new in
+    let is : FlagEquation p.args.slots.now p.args.exprs.now p.args.idx q.0 q.1 q.2 = elim p.if-is_some.branch [
+          | inl w ↦ p.flag_equation-found.ensures.value q.0 q.1 q.2 (grind only (w.found-is, p.in_ok-found.is))
+          | inr w ↦ w.flag_equation-found-else-is_some.ensures.value q.0 q.1 q.2 (grind only (w.found-is, p.in_ok-found.is))
+          ] in
+    let inner = p.compile_expr-y-2.ensures.value y p.in_ok-y-2.is in
+    let flag = p.push_flag.ensures.value r eq in
+    (chain {a = p.args.ast.old} {b = mid} {c = p.args.ast.new} inner.0 flag.0,
+     m_flag p.args.idx r q.2 y q.0 q.1 is (carry {old = mid} {new = p.args.ast.new} flag.0 inner.1) flag.1)
+
+-- ---- An attribute that a subtype derives
+
+pub compile_north-loop-rounds-init {𝓁} : needs.compile_north-loop-rounds-init-goal {𝓁}
+compile_north-loop-rounds-init p =
+    let mid = p.borrow-compile_expr.new in let new = p.borrow-push_node.new in
+    let push = p.push_node-above.ensures.value p.in_ok-above.field-0 p.in_ok-above.is in
+    carry {old = mid} {new = new} (one_more {a = mid} push) (p.compile_expr-own.ensures.value p.in_ok-own.field-0 p.in_ok-own.is).1
+
+pub compile_north-loop-rounds-preserved {𝓁} : needs.compile_north-loop-rounds-preserved-goal {𝓁}
+compile_north-loop-rounds-preserved p =
+    carry {old = p.loop-rounds.ast} {new = p.borrow-north_step.new}
+      (p.north_step-above.ensures.value p.in_ok-above-2.field-0 p.in_ok-above-2.is) p.loop-rounds.invariant
+
+-- ---- Clauses
+
+pub compile_sources-loop-i-init {𝓁} : needs.compile_sources-loop-i-init-goal {𝓁}
+compile_sources-loop-i-init p = (omega, rw (p.new-rules.ensures.value, p.new-meta.ensures.value, p.new-skipped.ensures.value) s_none)
+
+pub compile_sources-cast-id {𝓁} : needs.compile_sources-cast-id-goal {𝓁}
+compile_sources-cast-id p =
+    let n = counted p.loop-i.invariant.1 in
+    omega (n.0, p.requires.1, p.len-2.ensures.value, p.loop-i-test.is, p.len.ensures.value)
+
+pub compile_sources-loop-i-preserved {𝓁} : needs.compile_sources-loop-i-preserved-goal {𝓁}
+compile_sources-loop-i-preserved p =
+    let c = p.element-cs.value in let was = p.loop-i.invariant.1 in
+    let id : p.id.result ≡ length p.loop-i.rules = grind only (p.id.is, p.len-2.ensures.value) in
+    (omega (p.i.is, p.loop-i-test.is, p.len.ensures.value),
+     elim p.after-match-prog.branch [
+      | inl w ↦
+          let prog = w.in-Some.field-0 in
+          let ok = p.compile_clause-prog.ensures.value prog w.in-Some.is in
+          let step = s_rule p.loop-i.i p.loop-i.rules p.loop-i.meta p.loop-i.skipped c prog was p.element-cs.is
+                (subst (λ (ss : List Attr). Translated p.args.es.now p.args.parents.now ss p.args.table.now p.args.prefix.now c.2 prog)
+                  (grind only (p.attrs-slots.ensures.value, p.deref.ensures.value))
+                  (subst (λ (ts : Toks). Translated p.args.es.now p.args.parents.now p.deref.result.now p.args.table.now p.args.prefix.now ts prog)
+                    (grind only p.deref-2.ensures.value) ok)) in
+          let rules : p.after-match-prog.rules ≡ p.loop-i.rules ++ [ (length p.loop-i.rules, c.0, prog) ] =
+                grind (w.rules-is, w.push.ensures.value, id) in
+          let meta : p.after-match-prog.meta ≡ p.loop-i.meta ++ [ (length p.loop-i.rules, c.1, c.0) ] =
+                grind (w.meta-is, w.push-in-Some.ensures.value, id, w.copy_bytes.ensures.value, w.deref-in-Some.ensures.value) in
+          rw (p.i.is, rules, meta, w.skipped-is) step
+      | inr w ↦
+          let step = s_skip p.loop-i.i p.loop-i.rules p.loop-i.meta p.loop-i.skipped c was p.element-cs.is in
+          let skipped : p.after-match-prog.skipped ≡ p.loop-i.skipped ++ [ c.1 ] =
+                grind (w.skipped-is, w.push-else-prog.ensures.value, w.copy_bytes-else-prog.ensures.value, w.deref-else-prog.ensures.value) in
+          rw (p.i.is, w.rules-is, w.meta-is, skipped) step
+      ])
+
+-- ---- The class of every rule is one of the table
+
+abbrev Owned : ℕ → List Source → Type 0
+Owned n [] = ⊤
+Owned n (c ∷ cs) = (0 < c.0) × (c.0 ≤ n) × Owned n cs
+
+owned_join : {n : ℕ} (xs ys : List Source) → Owned n xs → Owned n ys → Owned n (xs ++ ys)
+owned_join [] ys a b = b
+owned_join (x ∷ xs) ys a b = (a.0, a.1, owned_join xs ys a.2 b)
+
+owned_one : {n : ℕ} (owner : ℕ) (e : Word) (cs : List Clause) → 0 < owner → owner ≤ n → Owned n (attributed owner e cs)
+owned_one owner e [] pos le = tt
+owned_one owner e (c ∷ cs) pos le = (pos, le, owned_one owner e cs pos le)
+
+gathered : {n : ℕ} {os : List Own} (es : Table) (i : ℕ) (out cs : List Source) → i + length es ≤ n
+    → gather os es i out ≡ Some cs → Owned n out → Owned n cs
+gathered {n} [] i out cs le eq ok = subst (Owned n) (grind only eq) ok
+gathered {n} {os} (e ∷ es) i out cs le eq ok =
+    go (gathered {os = os} es (i + 1)) (leb 4294967294 i) refl (wheres os e.0) refl
+  where
+    go : ((out cs : List Source) → i + 1 + length es ≤ n → gather os es (i + 1) out ≡ Some cs → Owned n out → Owned n cs)
+        → (b : Bool) → leb 4294967294 i ≡ b → (x : Option (List Clause)) → wheres os e.0 ≡ x → Owned n cs
+    go _ true big x is = absurd (grind only (eq, big))
+    go _ false small None none = absurd (grind only (eq, small, none))
+    go again false small (Some ws) some =
+        again (out ++ attributed (i + 1) e.0 ws) cs (omega le) (grind only (eq, small, some))
+            (owned_join out (attributed (i + 1) e.0 ws) ok (owned_one (i + 1) e.0 ws omega (omega le)))
+
+owned_at : {n : ℕ} (cs : List Source) (i : ℕ) (c : Source) → Owned n cs → get_elem? cs i ≡ Some c → (0 < c.0) × (c.0 ≤ n)
+owned_at [] i c ok at = absurd (grind only at)
+owned_at {n} (x ∷ cs) zero c ok at = give (λ (s : Source). (0 < s.0) × (s.0 ≤ n)) at (ok.0, ok.1)
+owned_at (x ∷ cs) (suc i) c ok at = owned_at cs i c ok.2 at
+
+owners : {exp : Word} {t : Table} {cs : List Source} → clauses exp t ≡ Some cs → Owned (length t) cs
+owners {exp} {t} {cs} eq = lexed (lex_full exp) refl
+  where
+    sized : (ss : List (List (ℕ × Word))) → lex_full exp ≡ Some ss → (os : List Own) → collect ss ≡ Some os
+        → (x : Option (List Source)) → gather os t 0 [] ≡ x → Owned (length t) cs
+    sized ss a os b None none = absurd (grind (eq, a, b, none))
+    sized ss a os b (Some ds) some = gathered {os = os} t 0 [] cs omega (grind (eq, a, b, some)) tt
+    owned : (ss : List (List (ℕ × Word))) → lex_full exp ≡ Some ss → (x : Option (List Own)) → collect ss ≡ x → Owned (length t) cs
+    owned ss a None none = absurd (grind (eq, a, none))
+    owned ss a (Some os) some = sized ss a os some (gather os t 0 []) refl
+    lexed : (x : Option (List (List (ℕ × Word)))) → lex_full exp ≡ x → Owned (length t) cs
+    lexed None none = absurd (grind only (eq, none))
+    lexed (Some ss) some = owned ss some (collect ss) refl
+
+at_cases : {A : Type 0} (xs : List A) (y : A) (i : ℕ) (x : A) → get_elem? (xs ++ [ y ]) i ≡ Some x
+    → (get_elem? xs i ≡ Some x) ⊎ (y ≡ x)
+at_cases [] y zero x at = inr (grind only at)
+at_cases [] y (suc i) x at = absurd (grind only at)
+at_cases (_ ∷ xs) y zero x at = inl at
+at_cases (_ ∷ xs) y (suc i) x at = at_cases xs y i x at
+
+abbrev Runs : ℕ → Rule → Type 0
+Runs plen r = (valid_class plen r.1 ≡ true) × ValidProg plen r.2
+
+runs : {es : List Entity} {t : Table} {ps : List ℕ} {prefix : Word} {cs : List Source} {n : ℕ} {rules : List Rule}
+    {meta : List RuleMeta} {skipped : List Word} → length ps ≡ length t + 1 → Owned (length t) cs
+    → Split es t ps prefix cs n rules meta skipped → (i : ℕ) (r : Rule) → get_elem? rules i ≡ Some r → Runs (length ps) r
+runs len ok s_none i r at = absurd (grind only at)
+runs {ps} {cs} len ok (s_rule n rules meta skipped c prog prev hit code) i r at =
+    elim (at_cases rules (length rules, c.0, prog) i r at) [
+      | inl old ↦ runs {ps = ps} len ok prev i r old
+      | inr new ↦
+          let own = owned_at cs n c ok hit in
+          subst (Runs (length ps)) new
+            (grind (own.0, own.1, len), lower_valid_prog {plen = length ps} {idx = code.3} {arena = code.2} code.6)
+      ]
+runs {ps} len ok (s_skip n rules meta skipped c prev hit) i r at = runs {ps = ps} len ok prev i r at
+
+pub bundle_valid : {exp : Word} {b : WhereBundle} → CompiledSchema exp b
+    → ValidParents b.2 (length b.1) × ValidRules (length b.2) b.3 (length b.3)
+bundle_valid {exp} {b} ok =
+    let flat = ok.2.1 in
+    (expflat_valid_parents {db = ok.0} flat.0 flat.1,
+     λ i r lt at. runs {ps = b.2} flat.1 (owners {exp = exp} ok.2.2.1) ok.2.2.3 i r at)
+
+-- ---- The whole schema
+
+pub compile-returns-clause-compiled {𝓁} : needs.compile-returns-clause-compiled-goal {𝓁}
+compile-returns-clause-compiled p b eq = (p.in_ok-schema.field-0, grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is), p.assemble.ensures.sound b eq)
+
+pub compile-returns-clause-valid_parents {𝓁} : needs.compile-returns-clause-valid_parents-goal {𝓁}
+compile-returns-clause-valid_parents p b eq = (bundle_valid {exp = p.args.exp_bytes.now} (compile-returns-clause-compiled p b eq)).0
+
+pub compile-returns-clause-valid_rules {𝓁} : needs.compile-returns-clause-valid_rules-goal {𝓁}
+compile-returns-clause-valid_rules p b eq = (bundle_valid {exp = p.args.exp_bytes.now} (compile-returns-clause-compiled p b eq)).1
+
+-- A bundle fixes the tables, and so the clauses.
+flat_of : {exp : Word} {db : Schema} {b : WhereBundle} → read exp ≡ Some db → CompiledSchema exp b → Bundled exp db b
+flat_of {exp} {db} {b} is ok = subst (λ (d : Schema). Bundled exp d b) (grind only (is, ok.1)) ok.2
+
+no_table : {exp : Word} {db : Schema} → read exp ≡ Some db → ((t : Table) (ps : List ℕ) → ¬ F.Compiled db t ps)
+    → (b : WhereBundle) → ¬ CompiledSchema exp b
+no_table {exp} is none b ok = none b.1 b.2 (flat_of {exp = exp} is ok).1.0
+
+no_clauses : {exp : Word} {db : Schema} {t : Table} {ps : List ℕ} → read exp ≡ Some db → F.Compiled db t ps → clauses exp t ≡ None
+    → (b : WhereBundle) → ¬ CompiledSchema exp b
+no_clauses {exp} {db} {t} is flat none b ok =
+    let h = flat_of {exp = exp} is ok in
+    let same = unique {db = db} h.1.0 flat in
+    grind only (h.2.1, none, same.0)
+
+pub compile-returns-in_err-table-clause-refused {𝓁} : needs.compile-returns-in_err-table-clause-refused-goal {𝓁}
+compile-returns-in_err-table-clause-refused p _ =
+    no_table {exp = p.args.exp_bytes.now} {db = p.in_ok-schema.field-0} (grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is))
+      (λ t ps ok. grind only (p.compile-table.ensures.complete t ps ok, p.in_err-table.is))
+
+pub compile-returns-in_err-table-clause-complete {𝓁} : needs.compile-returns-in_err-table-clause-complete-goal {𝓁}
+compile-returns-in_err-table-clause-complete p b ok = absurd (compile-returns-in_err-table-clause-refused p refl b ok)
+
+pub compile-returns-clause-refused {𝓁} : needs.compile-returns-clause-refused-goal {𝓁}
+compile-returns-clause-refused p none =
+    let t = p.in_ok-table.field-0 in
+    no_clauses {exp = p.args.exp_bytes.now} {db = p.in_ok-schema.field-0} (grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is))
+      (p.compile-table.ensures.sound t.0 t.1 p.in_ok-table.is) (p.assemble.ensures.refused none)
+
+pub compile-returns-clause-complete {𝓁} : needs.compile-returns-clause-complete-goal {𝓁}
+compile-returns-clause-complete p b ok none = compile-returns-clause-refused p none b ok
+
+pub compile_and_eval-returns-in_err-table-clause-refused {𝓁} : needs.compile_and_eval-returns-in_err-table-clause-refused-goal {𝓁}
+compile_and_eval-returns-in_err-table-clause-refused p _ =
+    inr (inr (inl (no_table {exp = p.args.exp_bytes.now} {db = p.in_ok-schema.field-0} (grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is))
+      (λ t ps ok. grind only (p.compile-table.ensures.complete t ps ok, p.in_err-table.is)))))
+
+pub compile_and_eval-returns-in_err-bundle-clause-refused {𝓁} : needs.compile_and_eval-returns-in_err-bundle-clause-refused-goal {𝓁}
+compile_and_eval-returns-in_err-bundle-clause-refused p _ =
+    let t = p.in_ok-table.field-0 in
+    inr (inr (inl (no_clauses {exp = p.args.exp_bytes.now} {db = p.in_ok-schema.field-0} (grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is))
+      (p.compile-table.ensures.sound t.0 t.1 p.in_ok-table.is) (p.assemble-bundle.ensures.refused p.in_err-bundle.is))))
+
+pub compile_and_eval-returns-in_err-report-clause-refused {𝓁} : needs.compile_and_eval-returns-in_err-report-clause-refused-goal {𝓁}
+compile_and_eval-returns-in_err-report-clause-refused p _ =
+    let b = p.in_ok-bundle.field-0 in
+    inr (inr (inr (b, (p.in_ok-schema.field-0, grind only (p.read_schema-schema.ensures.value, p.in_ok-schema.is),
+        p.assemble-bundle.ensures.sound b p.in_ok-bundle.is),
+      λ text ok.
+        let h = p.evaluate_file-report.ensures.complete text
+              (grind (ok, p.deref-2.ensures.value, p.deref-3.ensures.value, p.deref-4.ensures.value)) in
+        grind only (h, p.in_err-report.is))))

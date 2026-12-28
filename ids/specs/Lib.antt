@@ -1,0 +1,65 @@
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use ◌≡◌, refl
+from Rattle.core.specs.Lemmas.Traits.CmpLists use first_is_least
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+use std.List.Perm
+from RattleGenerated.Prelude use List, ℕ, length, [], ◌∷◌, ◌+◌, ◌<◌, ◌≤◌, ⊤
+from Rattle.core.specs.Traits.Cmp use IsSorted, nat_cmp
+from Rattle.core.specs.Sequences.Slice use HasAt
+from std.List use Perm
+
+abbrev pub Row : Type 0
+Row = ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub declared : List Row → List ℕ
+declared [] = []
+declared (r ∷ rs) = r.0 ∷ declared rs
+
+abbrev pub Sorted : List ℕ → Type 0
+Sorted ids = IsSorted nat_cmp ids
+
+-- A permutation retains the full multiplicity of every instance ID.
+abbrev pub Index : List Row → List ℕ → Type 0
+Index rows ids = Perm (declared rows) ids × Sorted ids
+
+abbrev pub Increasing : List ℕ → ℕ → Type 0
+Increasing ids n = (i x y : ℕ) → i + 1 < n → HasAt ids i x → HasAt ids (i + 1) y → x < y
+
+abbrev pub Unique : List ℕ → Type 0
+Unique ids = Increasing ids (length ids)
+
+-- On a sorted index the failed comparison locates equal neighbours.
+abbrev pub Repeated : List ℕ → Type 0
+Repeated ids = (i id : ℕ) × HasAt ids i id × HasAt ids (i + 1) id
+
+abbrev pub Member : List ℕ → ℕ → Type 0
+Member ids id = (i : ℕ) × HasAt ids i id
+
+abbrev pub Resolved : List ℕ → List ℕ → Type 0
+Resolved ids [] = ⊤
+Resolved ids (id ∷ refs) = Member ids id × Resolved ids refs
+
+-- The first element of either sorted permutation is at most the other
+-- first element. Cancel exactly one equal head so duplicate IDs are kept.
+sorted_tail : {x : ℕ} {xs : List ℕ} → Sorted (x ∷ xs) → Sorted xs
+sorted_tail sorted i j a b lt left right = sorted (suc i) (suc j) a b omega left right
+
+same_order : (xs ys : List ℕ) → Perm xs ys → Sorted xs → Sorted ys → xs ≡ ys
+same_order [] ys perm left right = Perm.nil-eq perm
+same_order (x ∷ xs) [] perm left right = Perm.eq-nil perm
+same_order (x ∷ xs) (y ∷ ys) perm left right =
+    let xy = first_is_least nat_total (Perm.symm perm) left 0 y x refl refl in
+    let yx = first_is_least nat_total perm right 0 x y refl refl in
+    let same : x ≡ y = grind only (xy, yx) in
+    let rest : Perm xs ys = Perm.cons_inv {a = x} (grind only (perm, same)) in
+    let tails = same_order xs ys rest (sorted_tail left) (sorted_tail right) in
+    λ i. same i ∷ tails i
+
+pub index_unique : {rows : List Row} {ids other : List ℕ}
+    → Index rows ids → Index rows other → ids ≡ other
+index_unique {rows} {ids} {other} a b =
+    same_order ids other (Perm.trans (Perm.symm a.0) b.0) a.1 b.1
+
+-- A concrete reference position witnesses the failed lookup.
+abbrev pub Missing : List ℕ → List ℕ → Type 0
+Missing ids refs = (id : ℕ) × Member refs id × (¬ Member ids id)

@@ -1,0 +1,200 @@
+//! Match an EXPRESS SCHEMA identifier against an IFC file's FILE_SCHEMA header.
+#![total]
+#![targets("x86_64-linux")]
+
+fn beginning(bytes: &[u8]) -> usize
+    ensures { (result ≤ length bytes.now) × specs.Beginning bytes.now result }
+{
+    if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+        return 3;
+    }
+    0
+}
+
+fn mark(bytes: &[u8], start: usize, b: u8) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Mark bytes.now start b j }
+    ensures complete { (j : ℕ) → specs.Mark bytes.now start b j → result ≡ Some j }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn lead(bytes: &[u8], start: usize, tag: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → end ≤ length bytes.now }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Lead bytes.now start tag.now end }
+    ensures complete { (end : ℕ) → specs.Lead bytes.now start tag.now end → result ≡ Some end }
+{
+    let i = scanner::trivia(bytes, start);
+    if bytes.len() - i < tag.len() { return None; }
+    let stop = i + tag.len();
+    if !kinds::same(bytes.split_at(stop).0.split_at(i).1, tag) { return None; }
+    mark(bytes, stop, b';')
+}
+
+fn keyword(bytes: &[u8], start: usize) -> Option<(usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (i j : ℕ) → result ≡ Some (i, j) → (start ≤ i) × (i < j) × (j ≤ length bytes.now) }
+    ensures sound { (i j : ℕ) → result ≡ Some (i, j) → specs.Keyword bytes.now start i j }
+    ensures complete { (i j : ℕ) → specs.Keyword bytes.now start i j → result ≡ Some (i, j) }
+{
+    let i = scanner::trivia(bytes, start);
+    let j = scanner::keyword(bytes, i)?;
+    Some((i, j))
+}
+
+fn body(bytes: &[u8], start: usize) -> Option<(usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (i j end : ℕ) → result ≡ Some (i, j, end) → (start ≤ i) × (i < j) × (j < end) × (end ≤ length bytes.now) }
+    ensures sound { (i j end : ℕ) → result ≡ Some (i, j, end) → specs.Body bytes.now start i j end }
+    ensures complete { (i j end : ℕ) → specs.Body bytes.now start i j end → result ≡ Some (i, j, end) }
+{
+    let i = scanner::trivia(bytes, start);
+    let j = scanner::group(bytes, i)?;
+    let end = mark(bytes, j, b';')?;
+    Some((i, j, end))
+}
+
+fn one(bytes: &[u8]) -> Option<(usize, usize)>
+    ensures { (a b : ℕ) → result ≡ Some (a, b) → (a < b) × (b ≤ length bytes.now) }
+    ensures sound { (a b : ℕ) → result ≡ Some (a, b) → specs.One bytes.now a b }
+    ensures complete { (a b : ℕ) → specs.One bytes.now a b → result ≡ Some (a, b) }
+{
+    let spans = fields::split(bytes)?;
+    if spans.len() != 1 { return None; }
+    let (a, b) = spans[0];
+    if a >= b || b > bytes.len() { return None; }
+    Some((a, b))
+}
+
+fn family(bytes: &[u8], tag: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Family bytes.now tag.now }
+    ensures complete { specs.Family bytes.now tag.now → result ≡ true }
+{
+    if bytes.len() < tag.len() { return false; }
+    let head = bytes.split_at(tag.len()).0;
+    if !kinds::same(head, tag) { return false; }
+    bytes.len() == tag.len() || bytes[tag.len()] == b'_'
+}
+
+fn same_family(ifc: &[u8], exp: &[u8], tag: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.SameFamily ifc.now exp.now tag.now }
+    ensures complete { specs.SameFamily ifc.now exp.now tag.now → result ≡ true }
+{
+    family(ifc, tag) && family(exp, tag)
+}
+
+fn compatible(ifc: &[u8], exp: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Compatible ifc.now exp.now }
+    ensures complete { specs.Compatible ifc.now exp.now → result ≡ true }
+{
+    kinds::same(ifc, exp)
+        || same_family(ifc, exp, b"IFC2X3")
+        || same_family(ifc, exp, b"IFC4")
+        || same_family(ifc, exp, b"IFC4X1")
+        || same_family(ifc, exp, b"IFC4X2")
+        || same_family(ifc, exp, b"IFC4X3")
+}
+
+fn label(bytes: &[u8], exp: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Label bytes.now exp.now }
+    ensures complete { specs.Label bytes.now exp.now → result ≡ true }
+{
+    let n = bytes.len();
+    if n < 2 || bytes[0] != 39 || bytes[n - 1] != 39 { return false; }
+    compatible(bytes.split_at(n - 1).0.split_at(1).1, exp)
+}
+
+fn inner(bytes: &[u8], exp: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Inner bytes.now exp.now }
+    ensures complete { specs.Inner bytes.now exp.now → result ≡ true }
+{
+    let Some((a, b)) = one(bytes) else { return false; };
+    label(bytes.split_at(b).0.split_at(a).1, exp)
+}
+
+fn selected(bytes: &[u8], exp: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Selected bytes.now exp.now }
+    ensures complete { specs.Selected bytes.now exp.now → result ≡ true }
+{
+    let Some((a, b)) = one(bytes) else { return false; };
+    inner(bytes.split_at(b).0.split_at(a).1, exp)
+}
+
+fn accept(key: &[u8], args: &[u8], exp: &[u8], seen: bool) -> Option<bool>
+    ensures sound { (now : Bool) → result ≡ Some now → specs.Accept key.now args.now exp.now seen now }
+    ensures complete { (now : Bool) → specs.Accept key.now args.now exp.now seen now → result ≡ Some now }
+{
+    if kinds::same(key, b"FILE_SCHEMA") {
+        if seen || !selected(args, exp) { return None; }
+        return Some(true);
+    }
+    if kinds::same(key, b"HEADER") || kinds::same(key, b"DATA") { return None; }
+    Some(seen)
+}
+
+fn follow(bytes: &[u8], h: usize, key: &[u8], exp: &[u8], seen: bool) -> Option<(usize, bool, bool)>
+    requires { h ≤ length bytes.now }
+    ensures { (end : ℕ) (now done : Bool) → result ≡ Some (end, now, done) → (h < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) (now done : Bool) → result ≡ Some (end, now, done) → specs.Follow bytes.now h key.now exp.now seen end now done }
+    ensures complete { (end : ℕ) (now done : Bool) → specs.Follow bytes.now h key.now exp.now seen end now done → result ≡ Some (end, now, done) }
+{
+    if kinds::same(key, b"ENDSEC") {
+        if !seen { return None; }
+        let stop = mark(bytes, h, b';')?;
+        return Some((stop, true, true));
+    }
+    let (i, j, end) = body(bytes, h)?;
+    let args = bytes.split_at(j).0.split_at(i).1;
+    let now = accept(key, args, exp, seen)?;
+    Some((end, now, false))
+}
+
+fn step(bytes: &[u8], start: usize, exp: &[u8], seen: bool) -> Option<(usize, bool, bool)>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) (now done : Bool) → result ≡ Some (end, now, done) → (start < end) × (end ≤ length bytes.now) }
+    ensures sound { (end : ℕ) (now done : Bool) → result ≡ Some (end, now, done) → specs.Step bytes.now exp.now start seen end now done }
+    ensures complete { (end : ℕ) (now done : Bool) → specs.Step bytes.now exp.now start seen end now done → result ≡ Some (end, now, done) }
+{
+    let (k, h) = keyword(bytes, start)?;
+    let key = bytes.split_at(h).0.split_at(k).1;
+    follow(bytes, h, key, exp, seen)
+}
+
+fn header(bytes: &[u8], start: usize, exp: &[u8]) -> bool
+    requires { start ≤ length bytes.now }
+    ensures sound { result ≡ true → specs.Header bytes.now exp.now start false }
+    ensures complete { specs.Header bytes.now exp.now start false → result ≡ true }
+{
+    let mut i = start;
+    let mut seen = false;
+    'scan: loop {
+        let Some((end, now, done)) = step(bytes, i, exp, seen) else { return false; };
+        if done { return true; }
+        i = end;
+        seen = now;
+    }
+}
+
+fn chosen(bytes: &[u8], exp: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.SchemaMatches exp.now bytes.now }
+    ensures complete { specs.SchemaMatches exp.now bytes.now → result ≡ true }
+{
+    let first = beginning(bytes);
+    let Some(iso) = lead(bytes, first, b"ISO-10303-21") else { return false; };
+    let Some(head) = lead(bytes, iso, b"HEADER") else { return false; };
+    header(bytes, head, exp)
+}
+
+pub fn matches(exp: &[u8], bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.SchemaMatches exp.now bytes.now }
+    ensures complete { specs.SchemaMatches exp.now bytes.now → result ≡ true }
+    ensures refused { result ≡ false → ¬ specs.SchemaMatches exp.now bytes.now }
+{
+    chosen(bytes, exp)
+}

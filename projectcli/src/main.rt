@@ -1,0 +1,12 @@
+//! Evaluate the IFC global project count directly on the entire file.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read};
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 4;
+    }
+    project::certify(&bytes)
+}

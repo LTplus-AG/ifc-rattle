@@ -1,0 +1,59 @@
+from native.List use get_elem?
+from RattleGenerated.Prelude use ℕ, List, length, Some, ◌≡◌, ◌⊎◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use drop, take, [], ◌∷◌, ◌+◌, ◌++◌
+
+-- The rows of this relation are the three kinds of physical attributes.
+-- '0' = explicit, '1' = optional, '2' = inherited and redeclared DERIVE.
+-- The second argument is respectively a value, '$' or '*'.
+abbrev pub Allows : ℕ → ℕ → Type 0
+Allows slot arg =
+    ((slot ≡ 48) × (arg ≡ 48))
+    ⊎ ((slot ≡ 49) × ((arg ≡ 48) ⊎ (arg ≡ 49)))
+    ⊎ ((slot ≡ 50) × (arg ≡ 50))
+
+abbrev pub Match : List ℕ → List ℕ → ℕ → Type 0
+Match slots args i = (s a : ℕ) × (get_elem? slots i ≡ Some s)
+    × (get_elem? args i ≡ Some a) × Allows s a
+
+abbrev pub Prefix : List ℕ → List ℕ → ℕ → Type 0
+Prefix slots args n = (n ≤ length slots) × (n ≤ length args)
+    × ((i : ℕ) → i < n → Match slots args i)
+
+abbrev pub Layout : List ℕ → List ℕ → Type 0
+Layout slots args = (length slots ≡ length args)
+    × ((i : ℕ) → i < length slots → Match slots args i)
+
+-- The least discrepancy is either a missing field, an extra field, or a
+-- disallowed combination at a position that exists on both sides.
+abbrev pub First : List ℕ → List ℕ → ℕ → Type 0
+First slots args i = Prefix slots args i × (
+      ((i ≡ length args) × (i < length slots))
+    ⊎ ((i ≡ length slots) × (i < length args))
+    ⊎ ((i < length slots) × (i < length args) × ¬ Match slots args i))
+
+-- The batch wire is ASCII. A search stops at the first delimiter or
+-- at the exclusive limit. The argument starts immediately after space.
+abbrev pub Gap : List ℕ → ℕ → ℕ → ℕ → Type 0
+Gap bs start end b = (j : ℕ) → start ≤ j → j < end → get_elem? bs j ≡ Some b → ⊥
+
+abbrev pub Scan : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Scan bs start end b i = (start ≤ i) × (i ≤ end) × Gap bs start i b
+    × ((i ≡ end) ⊎ ((i < end) × (get_elem? bs i ≡ Some b)))
+
+abbrev pub Verdict : List ℕ → List ℕ → ℕ → Type 0
+Verdict slots args code = ((code ≡ 48) × Layout slots args) ⊎ ((code ≡ 49) × ¬ Layout slots args)
+
+abbrev pub Line : List ℕ → ℕ → ℕ → ℕ → Type 0
+Line bs start end code =
+    ((end ≡ length bs) × (code ≡ 49))
+    ⊎ ((end < length bs) × (i : ℕ) × Scan bs start end 32 i
+       × (((i ≡ end) × (code ≡ 49))
+          ⊎ ((i < end) × Verdict (drop start (take i bs)) (drop (i + 1) (take end bs)) code)))
+
+pub data Rows (bs : List ℕ) : ℕ → List ℕ → Type 0 where
+  empty : Rows bs 0 []
+  emit : (start end next code : ℕ) (out : List ℕ)
+      → Rows bs start out → start < length bs → Scan bs start (length bs) 10 end
+      → Line bs start end code
+      → (((end ≡ length bs) × (next ≡ end)) ⊎ ((end < length bs) × (next ≡ end + 1)))
+      → Rows bs next ((out ++ [ code ]) ++ [ 10 ])

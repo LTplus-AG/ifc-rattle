@@ -1,0 +1,102 @@
+//! Interpret a flattened EXPRESS exchange layout against one instance.
+//! The inputs are ASCII codes. Unknown codes always fail.
+#![total]
+#![targets("x86_64-linux")]
+
+fn accepts(slot: u8, arg: u8) -> bool
+    ensures sound { result ≡ true → specs.Allows slot arg }
+    ensures complete { specs.Allows slot arg → result ≡ true }
+{
+    if arg == b'0' {
+        slot == b'0' || slot == b'1'
+    } else {
+        (arg == b'1' && slot == b'1') || (arg == b'2' && slot == b'2')
+    }
+}
+
+/// Return the zero-based position of the first illegal pair, missing field
+/// or extra field, advancing only after both codes have been checked.
+pub fn first_error(slots: &[u8], actual: &[u8]) -> Option<usize>
+    ensures sound { result ≡ None → specs.Layout slots.now actual.now }
+    ensures failed { (i : ℕ) → result ≡ Some i → specs.First slots.now actual.now i }
+    ensures complete { specs.Layout slots.now actual.now → result ≡ None }
+    ensures exact { (i : ℕ) → specs.First slots.now actual.now i → result ≡ Some i }
+{
+    let mut i = 0;
+    while i < slots.len() && i < actual.len() {
+        if !accepts(slots[i], actual[i]) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    if slots.len() != actual.len() {
+        return Some(i);
+    }
+    None
+}
+
+/// Slot '0' requires a value, '1' admits a value or '$', '2' requires '*'.
+/// The corresponding argument codes are '0' for a value, '1' for '$', '2' for '*'.
+pub fn valid(slots: &[u8], actual: &[u8]) -> bool
+    ensures sound { result ≡ true → specs.Layout slots.now actual.now }
+    ensures complete { specs.Layout slots.now actual.now → result ≡ true }
+    ensures refused { result ≡ false → ¬ specs.Layout slots.now actual.now }
+    ensures failed { result ≡ false → (i : ℕ) × specs.First slots.now actual.now i }
+{
+    match first_error(slots, actual) {
+        None => true,
+        Some(_) => false,
+    }
+}
+
+fn seek(bytes: &[u8], start: usize, end: usize, token: u8) -> usize
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures { specs.Scan bytes.now start end token result }
+{
+    let mut i = start;
+    while i < end {
+        if bytes[i] == token {
+            return i;
+        }
+        i += 1;
+    }
+    end
+}
+
+fn line(bytes: &[u8], start: usize, end: usize) -> u8
+    requires { (start ≤ end) × (end ≤ length bytes.now) }
+    ensures { specs.Line bytes.now start end result }
+{
+    if end == bytes.len() {
+        return b'1';
+    }
+    let i = seek(bytes, start, end, b' ');
+    if i == end {
+        return b'1';
+    }
+    let slots = bytes.split_at(i).0.split_at(start).1;
+    let actual = bytes.split_at(end).0.split_at(i + 1).1;
+    if valid(slots, actual) { b'0' } else { b'1' }
+}
+
+/// Emit one verdict per LF-delimited pair, including a failure for a
+/// nonempty unterminated tail. Slices borrow the original input.
+pub fn batch(bytes: &[u8]) -> Vec<u8>
+    ensures { specs.Rows bytes.now (length bytes.now) result }
+    ensures exact { (out : List ℕ) → specs.Rows bytes.now (length bytes.now) out → result ≡ out }
+{
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let end = seek(bytes, pos, bytes.len(), b'\n');
+        let code = line(bytes, pos, end);
+        out.push(code);
+        out.push(b'\n');
+        pos = end;
+        if pos < bytes.len() {
+            pos += 1;
+        }
+    }
+    prove! { specs.Rows bytes.now (length bytes.now) out };
+    out
+}

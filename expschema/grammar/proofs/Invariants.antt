@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from RattleGenerated.Prelude use ◌≡◌, ◌≤◌, ◌-◌, length, ◌+◌, []
+from Rattle.expgrammar.crate.given use names-given, decl_names-given, select_names-given, target-size-type
+from RattleGenerated.Prelude use true
+use Rattle.expgrammar.specs as S
+
+abbrev pub names {𝓁} : names-given {𝓁, _}
+names = record { loop-w = λ p. S.names p.w-iterator p.need ≡ S.names p.s.now true; }
+
+abbrev pub decl_names {𝓁} : decl_names-given {𝓁, _}
+decl_names = record { loop-w = λ p. S.decl_names p.w-iterator p.need ≡ S.decl_names p.s.now true; }
+
+abbrev pub select_names {𝓁} : select_names-given {𝓁, _}
+select_names = record { loop-w = λ p. S.select_names p.w-iterator p.need p.out ≡ S.select_names p.s.now true []; }
+
+abbrev pub target-size {𝓁} : target-size-type {𝓁}
+target-size s fuel = fuel

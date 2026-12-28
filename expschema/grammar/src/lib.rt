@@ -1,0 +1,192 @@
+//! EXPRESS inheritance headers and declared field types.
+#![targets("x86_64-linux")]
+#![total]
+use explex::{Word, Statement};
+use expsign::{at, has, name, digits};
+
+pub fn reserved(w: &[u8]) -> bool
+    ensures { result ≡ specs.reserved w.now }
+{
+    w == b"SCHEMA" || w == b"END_SCHEMA" || w == b"TYPE" || w == b"END_TYPE"
+        || w == b"ENTITY" || w == b"END_ENTITY" || w == b"FUNCTION" || w == b"END_FUNCTION"
+        || w == b"RULE" || w == b"END_RULE" || w == b"ABSTRACT" || w == b"SUPERTYPE"
+        || w == b"SUBTYPE" || w == b"ONEOF" || w == b"OF" || w == b"OPTIONAL"
+        || w == b"DERIVE" || w == b"INVERSE" || w == b"UNIQUE" || w == b"WHERE"
+        || w == b"SELF" || w == b"FIXED" || w == b"SET" || w == b"LIST"
+        || w == b"ARRAY" || w == b"BAG" || w == b"SELECT" || w == b"ENUMERATION"
+}
+
+pub fn builtin_type(w: &[u8]) -> bool
+    ensures { result ≡ specs.builtin_type w.now }
+{
+    w == b"INTEGER" || w == b"REAL" || w == b"NUMBER"
+        || w == b"BOOLEAN" || w == b"LOGICAL" || w == b"STRING" || w == b"BINARY"
+}
+
+pub fn type_name(w: &[u8]) -> bool
+    ensures { result ≡ specs.type_name w.now }
+{
+    name(w) && !reserved(w)
+}
+
+pub fn decl_name(w: &[u8]) -> bool
+    ensures { result ≡ specs.decl_name w.now }
+{
+    name(w) && !reserved(w) && !builtin_type(w)
+}
+
+fn names(s: &[Word]) -> bool
+    ensures { result ≡ specs.names s.now true }
+{
+    let mut need = true;
+    for w in s {
+        if need {
+            if !name(w) { return false; }
+        } else {
+            let token: &[u8] = w;
+            if token != b"," { return false; }
+        }
+        need = !need;
+    }
+    !need
+}
+
+fn decl_names(s: &[Word]) -> bool
+    ensures { result ≡ specs.decl_names s.now true }
+{
+    let mut need = true;
+    for w in s {
+        if need {
+            if !decl_name(w) { return false; }
+        } else {
+            let token: &[u8] = w;
+            if token != b"," { return false; }
+        }
+        need = !need;
+    }
+    !need
+}
+
+fn select_names(s: &[Word]) -> Option<Statement>
+    ensures { result ≡ specs.select_names s.now true [] }
+{
+    let mut need = true;
+    let mut out = Vec::new();
+    for w in s {
+        if need {
+            if !type_name(w) { return None; }
+            out.push(expsign::copy(w));
+        } else {
+            let token: &[u8] = w;
+            if token != b"," { return None; }
+        }
+        need = !need;
+    }
+    if !need { Some(out) } else { None }
+}
+
+fn supertype(s: &[Word]) -> bool
+    ensures { result ≡ specs.supertype s.now }
+{
+    let n = s.len();
+    if n == 0 { return true; }
+    n >= 8 && has(s, 0, b"SUPERTYPE") && has(s, 1, b"OF") && has(s, 2, b"(")
+        && has(s, 3, b"ONEOF") && has(s, 4, b"(") && has(s, n - 2, b")")
+        && has(s, n - 1, b")") && decl_names(s.split_at(n - 2).0.split_at(5).1)
+}
+
+fn parent(s: &[Word]) -> Option<Word>
+    ensures { result ≡ specs.parent s.now }
+{
+    let n = s.len();
+    if n >= 5 && has(s, n - 5, b"SUBTYPE") {
+        if !has(s, n - 4, b"OF") || !has(s, n - 3, b"(") || !decl_name(&at(s, n - 2))
+            || !has(s, n - 1, b")") || !supertype(s.split_at(n - 5).0) { return None; }
+        return Some(at(s, n - 2));
+    }
+    if supertype(s) { Some(Vec::new()) } else { None }
+}
+
+pub fn header(s: &[Word]) -> Option<(Word, bool)>
+    ensures { result ≡ specs.header s.now }
+{
+    if s.len() != 0 && has(s, 0, b"ABSTRACT") {
+        return Some((parent(s.split_at(1).1)?, true));
+    }
+    Some((parent(s)?, false))
+}
+
+fn scalar(s: &[Word]) -> bool
+    ensures { result ≡ specs.scalar s.now }
+{
+    (s.len() == 4 || (s.len() == 5 && has(s, 4, b"FIXED")))
+        && (has(s, 0, b"STRING") || has(s, 0, b"BINARY"))
+        && has(s, 1, b"(") && digits(&at(s, 2)) && has(s, 3, b")")
+}
+
+fn aggregate(s: &[Word]) -> bool
+    ensures { result ≡ specs.aggregate s.now }
+{
+    (has(s, 0, b"SET") || has(s, 0, b"LIST") || has(s, 0, b"ARRAY") || has(s, 0, b"BAG"))
+        && has(s, 1, b"[") && digits(&at(s, 2)) && has(s, 3, b":")
+        && (digits(&at(s, 4)) || has(s, 4, b"?")) && has(s, 5, b"]") && has(s, 6, b"OF")
+}
+
+fn choices(s: &[Word]) -> Option<Statement>
+    ensures { result ≡ specs.choices s.now }
+{
+    let n = s.len();
+    if n < 4 || !has(s, n - 1, b")") { return None; }
+    let body = s.split_at(n - 1).0;
+    if has(s, 0, b"SELECT") && has(s, 1, b"(") {
+        return select_names(body.split_at(2).1);
+    }
+    if has(s, 0, b"ENUMERATION") && has(s, 1, b"OF") && has(s, 2, b"(")
+        && names(body.split_at(3).1) {
+        return Some(Vec::new());
+    }
+    None
+}
+
+fn base(s: &[Word]) -> Option<(Word, Statement)>
+    ensures { result ≡ specs.base s.now }
+{
+    if s.len() == 1 && type_name(&at(s, 0)) {
+        let mut refs = Vec::new();
+        refs.push(at(s, 0));
+        return Some((at(s, 0), refs));
+    }
+    if scalar(s) { return Some((at(s, 0), Vec::new())); }
+    if let Some(refs) = choices(s) { return Some((Vec::new(), refs)); }
+    None
+}
+
+// Returns (single alias/scalar target, referenced type names).
+pub fn target(s: &[Word], fuel: usize) -> Option<(Word, Statement)>
+    ensures { result ≡ specs.target s.now fuel }
+{
+    if let Some(t) = base(s) { return Some(t); }
+    if fuel == 0 || s.len() < 8 || !aggregate(s) { return None; }
+    let i = if has(s, 7, b"UNIQUE") { 8 } else { 7 };
+    let (_, refs) = target(s.split_at(i).1, fuel - 1)?;
+    Some((Vec::new(), refs))
+}
+
+pub fn field(s: &[Word]) -> Option<(Word, Word, bool, Statement)>
+    ensures { result ≡ specs.field s.now }
+{
+    if s.len() < 3 || !decl_name(&at(s, 0)) || !has(s, 1, b":") { return None; }
+    let optional = has(s, 2, b"OPTIONAL");
+    let rhs = s.split_at(if optional { 3 } else { 2 }).1;
+    let (t, refs) = target(rhs, 32)?;
+    Some((at(s, 0), t, optional, refs))
+}
+
+pub fn redeclare(s: &[Word]) -> Option<(Word, Word)>
+    ensures { result ≡ specs.redeclare s.now }
+{
+    if s.len() < 10 || !has(s, 1, b"\\") || !decl_name(&at(s, 2)) || !has(s, 3, b".")
+        || !decl_name(&at(s, 4)) || !has(s, 5, b":") { return None; }
+    if !type_name(&at(s, 6)) || !has(s, 7, b":") || !has(s, 8, b"=") { return None; }
+    Some((at(s, 2), at(s, 4)))
+}

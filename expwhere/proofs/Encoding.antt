@@ -1,0 +1,65 @@
+-- The encoders write exactly the bytes of the specs.
+from RattleGenerated.Prelude use ThisTarget
+mod Encoding ⦃this_target : ThisTarget⦄ where
+
+use Rattle.expwhere.crate.needs as needs
+from RattleGenerated.Prelude use List, ℕ, inl, inr, true, false, length, [], ◌∷◌, ◌++◌, ◌+◌, ◌≡◌, ◌<◌, ◌%◌, ◌/◌, ◌*◌, ◌^◌, refl
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.expwhere.specs as S
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- One more piece after what is written.
+after : {a b c x : List ℕ} → b ≡ a → c ≡ b ++ x → c ≡ a ++ x
+after p q = grind only (p, q)
+
+number : {a b c x : List ℕ} {e : ℕ} → b ≡ a → c ≡ b ++ x ++ [ e ] → c ≡ a ++ x ++ [ e ]
+number p q = grind only (p, q)
+
+pub put_entries-overflow_add-i {𝓁} : needs.put_entries-overflow_add-i-goal {𝓁}
+put_entries-overflow_add-i p = grind (default_tactic, p.loop-e.invariant.1)
+
+pub put_instr-returns {𝓁} : needs.put_instr-returns-goal {𝓁}
+put_instr-returns p =
+    let x = p.args.ins.now in let o = p.args.out.old in
+    let a : p.borrow-put_number-3.new ≡ o ++ S.dec x.0 ++ [ 32 ] ++ S.dec x.1 ++ [ 32 ] ++ S.dec x.2 ++ [ 32 ] =
+          grind only (p.put_number.ensures.value, p.put_number-2.ensures.value, p.put_number-3.ensures.value, append_assoc) in
+    let b : p.borrow-put_number-5.new ≡ p.borrow-put_number-3.new ++ S.dec x.3 ++ [ 32 ] ++ S.dec x.4 ++ [ 32 ] =
+          grind only (p.put_number-4.ensures.value, p.put_number-5.ensures.value, append_assoc) in
+    let text : p.deref.result.now ≡ x.5 = grind p.deref.ensures.value in
+    let c : p.args.out.new ≡ p.borrow-put_number-5.new ++ S.dec (length x.5) ++ [ 58 ] ++ x.5 ++ [ 10 ] =
+          grind only (p.put_number-6.ensures.value, p.len.ensures.value, p.put_bytes.ensures.value, text, p.push.ensures.value, append_assoc) in
+    grind only (a, b, c, append_assoc)
+
+pub encode_metadata_json-returns {𝓁} : needs.encode_metadata_json-returns-goal {𝓁}
+encode_metadata_json-returns p =
+    let b = p.args.bundle.now in
+    let name : p.borrow-put_json.new ≡ p.borrow-put_bytes.new ++ S.json b.0 = grind (p.deref.ensures.value, p.put_json.ensures.value) in
+    let rules : p.borrow-put_rule_names.new ≡ p.borrow-put_bytes-4.new ++ S.rule_names b.4 true =
+          grind (p.deref-2.ensures.value, p.put_rule_names.ensures.value) in
+    let skips : p.borrow-put_skipped.new ≡ p.borrow-put_bytes-5.new ++ S.skipped_names b.5 true =
+          grind (p.deref-3.ensures.value, p.put_skipped.ensures.value) in
+    let compiled : p.borrow-put_number.new ≡ p.borrow-put_bytes-2.new ++ S.dec (length b.4) ++ [ 44 ] =
+          grind only (p.put_number.ensures.value, p.len.ensures.value) in
+    let end1 : p.if-len-gt0.out ≡ p.borrow-put_rule_names.new ++ S.closing (length b.4) = elim p.if-len-gt0.branch [
+          | inl w ↦ grind (w.out-is, w.if-len-gt0.is, p.len-2.ensures.value, w.put_bytes-then-len-gt0.ensures.value)
+          | inr w ↦ grind (w.out-is, w.if-len-gt0.is, p.len-2.ensures.value, append-nil p.borrow-put_rule_names.new)
+          ] in
+    let end2 : p.if-len-gt0-2.out ≡ p.borrow-put_skipped.new ++ S.closing (length b.5) = elim p.if-len-gt0-2.branch [
+          | inl w ↦ grind (w.out-is, w.if-len-gt0-2.is, p.len-3.ensures.value, w.put_bytes-then-len-gt0-2.ensures.value)
+          | inr w ↦ grind (w.out-is, w.if-len-gt0-2.is, p.len-3.ensures.value, append-nil p.borrow-put_skipped.new)
+          ] in
+    let s1 = after p.new-out.ensures.value p.put_bytes.ensures.value in
+    let s2 = after s1 name in
+    let s3 = after s2 p.put_bytes-2.ensures.value in
+    let s4 = number s3 compiled in
+    let s5 = after s4 p.put_bytes-3.ensures.value in
+    let s6 = number s5 p.put_number-2.ensures.value in
+    let s7 = after s6 p.put_bytes-4.ensures.value in
+    let s8 = after s7 rules in
+    let s9 = after s8 end1 in
+    let s10 = after s9 p.put_bytes-5.ensures.value in
+    let s11 = after s10 skips in
+    let s12 = after s11 end2 in
+    after s12 p.put_bytes-6.ensures.value

@@ -1,0 +1,129 @@
+//! Whole-clause sign tests. A nonmatching predicate contributes no policy.
+#![total]
+#![targets("x86_64-linux")]
+use explex::Word;
+
+pub fn copy(w: &[u8]) -> Word
+    ensures { result ≡ w.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_bytes(w);
+    out
+}
+
+pub fn at(s: &[Word], i: usize) -> Word
+    ensures { result ≡ specs.at s.now i }
+{
+    if i >= s.len() { return Vec::new(); }
+    copy(&s[i])
+}
+
+pub fn has(s: &[Word], i: usize, tag: &[u8]) -> bool
+    ensures { result ≡ specs.has s.now i tag.now }
+{
+    if i >= s.len() { return false; }
+    let w: &[u8] = &s[i];
+    w == tag
+}
+
+pub fn name(w: &[u8]) -> bool
+    ensures { result ≡ specs.name w.now }
+{
+    w.len() != 0 && w[0] >= 65 && w[0] <= 90
+}
+
+fn zero(w: &[u8]) -> bool
+    ensures { result ≡ specs.zero w.now }
+{
+    if w.len() == 0 || w[0] != 48 { return false; }
+    if w.len() == 1 { return true; }
+    if w[1] != 46 { return false; }
+    let tail = w.split_at(2).1;
+    for &b in tail {
+        if b != 48 { return false; }
+    }
+    true
+}
+
+fn direct(s: &[Word]) -> u8
+    ensures { result ≡ specs.direct s.now }
+{
+    if !has(s, 1, b">") { return 0; }
+    if s.len() == 3 && zero(&at(s, 2)) { return 3; }
+    if s.len() == 4 && has(s, 2, b"=") && zero(&at(s, 3)) { return 5; }
+    0
+}
+
+fn guarded(s: &[Word]) -> bool
+    ensures { result ≡ specs.guarded s.now }
+{
+    has(s, 0, b"(") && has(s, 1, b"NOT") && has(s, 2, b"EXISTS") && has(s, 3, b"(")
+        && has(s, 5, b")") && has(s, 6, b")") && has(s, 7, b"OR") && has(s, 8, b"(")
+        && has(s, 9, &at(s, 4))
+}
+
+pub fn predicate(s: &[Word]) -> (Word, u8)
+    ensures { result ≡ specs.predicate s.now }
+{
+    if s.len() >= 10 && guarded(s) && has(s, s.len() - 1, b")") {
+        return (at(s, 4), direct(s.split_at(s.len() - 1).0.split_at(9).1));
+    }
+    (at(s, 0), direct(s))
+}
+
+fn upper(s: &[Word]) -> bool
+    ensures { result ≡ specs.upper s.now }
+{
+    s.len() == 5 && has(s, 0, b"SELF") && has(s, 1, b"<") && has(s, 2, b"=")
+        && decimal(&at(s, 3)) && has(s, 4, b"}")
+}
+
+pub fn digits(w: &[u8]) -> bool
+    ensures { result ≡ specs.digits w.now }
+{
+    if w.len() == 0 { return false; }
+    for &b in w {
+        if b < 48 || b > 57 { return false; }
+    }
+    true
+}
+
+fn decimal(w: &[u8]) -> bool
+    ensures { result ≡ specs.decimal w.now }
+{
+    let n = w.len();
+    if n >= 2 && w[n - 2] == 46 && w[n - 1] == 48 {
+        return digits(w.split_at(n - 2).0);
+    }
+    digits(w)
+}
+
+pub fn domain(s: &[Word]) -> u8
+    ensures { result ≡ specs.domain s.now }
+{
+    if has(s, 0, b"SELF") { return direct(s); }
+    if s.len() < 4 || !has(s, 0, b"{") || !has(s, 2, b"<") { return 0; }
+    let one = has(s, 1, b"1") || has(s, 1, b"1.0");
+    if !one && !has(s, 1, b"0") && !has(s, 1, b"0.0") { return 0; }
+    if upper(s.split_at(3).1) { return 3; }
+    if has(s, 3, b"=") && upper(s.split_at(4).1) { return if one { 3 } else { 5 }; }
+    0
+}
+
+// Only the IfcReal declarations with these precise defaults are aliases.
+// IFC2X3 spells the result as REAL, which is outside that rule.
+pub fn scale(s: &[Word]) -> Option<(Word, Word)>
+    ensures { result ≡ specs.scale s.now }
+{
+    if !has(s, 1, b":") || !has(s, 2, b"IFCREAL") || !has(s, 3, b":") || !has(s, 4, b"=")
+        || !has(s, 5, b"NVL") || !has(s, 6, b"(") || !has(s, 8, b",") { return None; }
+    if s.len() == 11 && has(s, 9, b"1.0") && has(s, 10, b")") && has(s, 0, b"SCL") && has(s, 7, b"SCALE") {
+        return Some((at(s, 0), at(s, 7)));
+    }
+    if s.len() == 15 && has(s, 9, b"SELF") && has(s, 10, b"\\") && has(s, 11, b"IFCCARTESIANTRANSFORMATIONOPERATOR")
+        && has(s, 12, b".") && has(s, 13, b"SCL") && has(s, 14, b")")
+        && ((has(s, 0, b"SCL2") && has(s, 7, b"SCALE2")) || (has(s, 0, b"SCL3") && has(s, 7, b"SCALE3"))) {
+        return Some((at(s, 0), at(s, 7)));
+    }
+    None
+}

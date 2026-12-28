@@ -1,0 +1,95 @@
+//! The first line selects a polyline and zero-based segment, or ALL.
+//! All byte offsets in the answer refer to the file following that line.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+use parser::Row;
+use dimensions::Node;
+
+fn unsupported(out: &mut Vec<u8>, id: u32, index: usize) {
+    out.push(b'U');
+    wire::field(out, id as usize);
+    wire::field(out, index);
+    out.push(b'\n');
+}
+
+fn vertex(out: &mut Vec<u8>, rows: &[Row], nodes: &[Node], at: usize) {
+    wire::field(out, nodes[at].0 as usize);
+    for &(lo, hi) in &nodes[at].2 {
+        wire::field(out, rows[at].2 + lo);
+        wire::field(out, rows[at].2 + hi);
+    }
+}
+
+fn emit(out: &mut Vec<u8>, rows: &[Row], nodes: &[Node], index: usize, ans: exact::Answer) {
+    out.push(b'X');
+    wire::field(out, nodes[ans.0].0 as usize);
+    wire::field(out, index);
+    out.push(b' ');
+    precise::number(out, ans.3);
+    vertex(out, rows, nodes, ans.1);
+    vertex(out, rows, nodes, ans.2);
+    out.push(b'\n');
+}
+
+fn batch(bytes: &[u8], out: &mut Vec<u8>) -> u8 {
+    let Some((rows, nodes)) = model::load(bytes) else { return 1; };
+    let mut status = 0;
+    for node in &nodes {
+        if node.1 == 2 {
+            let mut k = 0;
+            while k + 1 < node.3.len() {
+                match exact::measure(bytes, &rows, &nodes, node.0, k) {
+                    Some(answer) => emit(out, &rows, &nodes, k, answer),
+                    None => {
+                        unsupported(out, node.0, k);
+                        status = 2;
+                    }
+                }
+                k += 1;
+            }
+        }
+    }
+    status
+}
+
+fn single(input: &[u8], out: &mut Vec<u8>) -> u8 {
+    let Some((id, space)) = scanner::number(input, 0) else { return 1; };
+    if space == input.len() || input[space] != b' ' {
+        return 1;
+    }
+    let Some((index, nl)) = scanner::number(input, space + 1) else { return 1; };
+    if nl == input.len() || input[nl] != b'\n' {
+        return 1;
+    }
+    let bytes = input.split_at(nl + 1).1;
+    match exact::query(bytes, id, index as usize) {
+        Some((rows, nodes, answer)) => {
+            emit(out, &rows, &nodes, index as usize, answer);
+            0
+        }
+        None => {
+            if model::load(bytes).is_none() {
+                return 1;
+            }
+            unsupported(out, id, index as usize);
+            2
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() {
+        return 4;
+    }
+    let mut out = Vec::new();
+    let status = if input.len() >= 4 && input[0] == b'A' && input[1] == b'L' &&
+        input[2] == b'L' && input[3] == b'\n' {
+        batch(input.split_at(4).1, &mut out)
+    } else {
+        single(&input, &mut out)
+    };
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&out).is_err() || writer.flush().is_err() { 4 } else { status }
+}

@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use List, ℕ, [], ◌∷◌, ◌+◌, ◌*◌, ◌≡◌, ◌<◌, drop
+
+-- Units first. The empty vector and any run of zero digits represent zero.
+abbrev pub Digits : List ℕ → Type 0
+Digits [] = 0 < 1
+Digits (d ∷ ds) = (d < 10) × Digits ds
+
+-- Place the unprocessed high part above an already emitted low prefix.
+abbrev pub place : List ℕ → ℕ → ℕ
+place [] high = high
+place (d ∷ ds) high = d + 10 * place ds high
+
+abbrev pub value : List ℕ → ℕ
+value ds = place ds 0
+
+abbrev pub remaining : List ℕ → ℕ → ℕ
+remaining ds i = value (drop i ds)

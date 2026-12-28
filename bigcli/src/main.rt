@@ -1,0 +1,87 @@
+//! Batch adapter. Each row has an operator and two unsigned decimal integers.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Read, Write};
+
+fn number(bytes: &[u8], start: usize) -> Option<(Vec<u8>, usize)> {
+    let mut end = start;
+    while end < bytes.len() && bytes[end] >= b'0' && bytes[end] <= b'9' {
+        end += 1;
+    }
+    if start == end {
+        return None;
+    }
+    let mut digits = Vec::new();
+    let mut i = end;
+    while i > start {
+        i -= 1;
+        digits.push(bytes[i] - b'0');
+    }
+    Some((digits, end))
+}
+
+fn emit(output: &mut Vec<u8>, digits: &[u8]) {
+    let mut i = digits.len();
+    while i > 0 && digits[i - 1] == 0 {
+        i -= 1;
+    }
+    if i == 0 {
+        output.push(b'0');
+    }
+    while i > 0 {
+        i -= 1;
+        output.push(b'0' + digits[i]);
+    }
+    output.push(b'\n');
+}
+
+fn main() -> u8 {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return 4;
+    }
+    let mut output = Vec::new();
+    let mut pos = 0;
+    while pos < bytes.len() {
+        let op = bytes[pos];
+        if pos + 1 == bytes.len() || bytes[pos + 1] != b' ' {
+            return 1;
+        }
+        let Some((a, space)) = number(&bytes, pos + 2) else { return 1; };
+        if space == bytes.len() || bytes[space] != b' ' {
+            return 1;
+        }
+        let Some((b, end)) = number(&bytes, space + 1) else { return 1; };
+        if end < bytes.len() && bytes[end] != b'\n' {
+            return 1;
+        }
+        if !bignat::valid(&a) || !bignat::valid(&b) {
+            return 1;
+        }
+        if op == b'+' {
+            emit(&mut output, &bignat::add(&a, &b));
+        } else if op == b'*' {
+            emit(&mut output, &bignat::mul(&a, &b));
+        } else if op == b'L' || op == b'T' {
+            let holds = if op == b'L' { bignat::le(&a, &b) } else { bignat::lt(&a, &b) };
+            output.push(if holds { b'1' } else { b'0' });
+            output.push(b'\n');
+        } else if op == b'-' {
+            if let Some(digits) = bignat::sub(&a, &b) {
+                emit(&mut output, &digits);
+            } else {
+                let Some(digits) = bignat::sub(&b, &a) else { return 1; };
+                output.push(b'-');
+                emit(&mut output, &digits);
+            }
+        } else {
+            return 1;
+        }
+        pos = end;
+        if pos < bytes.len() {
+            pos += 1;
+        }
+    }
+    let mut writer = io::stdout().lock();
+    if writer.write_all(&output).is_err() || writer.flush().is_err() { 4 } else { 0 }
+}

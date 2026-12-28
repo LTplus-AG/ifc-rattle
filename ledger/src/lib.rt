@@ -1,0 +1,93 @@
+//! Canonical ASCII ledger of all row identities, spans, policies and verdicts.
+#![targets("x86_64-linux")]
+#![total]
+
+use binding::{Cell, Node, Entry};
+
+fn cell(out: &mut Vec<u8>, c: Cell)
+    ensures { specs.Item out.old c out.new }
+{
+    wire::field(out, c.0);
+    wire::field(out, c.1);
+    wire::field(out, c.2 as usize);
+    wire::field(out, c.3 as usize);
+}
+
+fn cells(mut out: Vec<u8>, cs: &[Cell]) -> Vec<u8>
+    ensures { specs.Items out cs.now (length cs.now) result }
+{
+    let mut i = 0;
+    while i < cs.len() {
+        cell(&mut out, cs[i]);
+        i += 1;
+    }
+    out
+}
+
+fn row(mut out: Vec<u8>, node: &Node) -> Vec<u8>
+    ensures { specs.Line out node.now result }
+{
+    out.push(b'R');
+    wire::field(&mut out, node.0 as usize);
+    wire::field(&mut out, node.1);
+    wire::field(&mut out, node.2);
+    wire::field(&mut out, node.4 as usize);
+    out = cells(out, &node.3);
+    out.push(b'\n');
+    out
+}
+
+fn records(nodes: &[Node]) -> Vec<u8>
+    ensures { specs.Rows nodes.now (length nodes.now) result }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < nodes.len() {
+        out = row(out, &nodes[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Each line has one row verdict followed by all fields in order, each
+/// with its own verdict. Failure means no matching binding model exists.
+pub fn render(bytes: &[u8], table: &[Entry]) -> Option<Vec<u8>>
+    ensures sound { (text : List ℕ) → result ≡ Some text → specs.Ledger bytes.now table.now text }
+    ensures complete { (text : List ℕ) → specs.Ledger bytes.now table.now text → result ≡ Some text }
+    ensures refused {
+        result ≡ None → (rs : List specs.Row) (ns : List specs.Node) →
+            ¬ specs.Model bytes.now table.now rs ns
+    }
+{
+    let (_rows, nodes) = binding::load(bytes, table)?;
+    Some(records(&nodes))
+}
+
+/// Require a unique matching schema label on the very same file.
+pub fn checked(bytes: &[u8], x3: bool, table: &[Entry]) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Checked bytes.now x3 table.now out }
+    ensures complete { (out : List ℕ) → specs.Checked bytes.now x3 table.now out → result ≡ Some out }
+    ensures refused {
+        result ≡ None → (rs : List specs.Row) (ns : List specs.Node) →
+            specs.Matches bytes.now x3 → ¬ specs.Model bytes.now table.now rs ns
+    }
+{
+    if !profile::matches(bytes, x3) {
+        return None;
+    }
+    render(bytes, table)
+}
+
+/// Bind the request byte, header family and corresponding table together.
+pub fn select(bytes: &[u8], mode: u8, four: &[Entry], three: &[Entry]) -> Option<Vec<u8>>
+    ensures sound { (out : List ℕ) → result ≡ Some out → specs.Selected bytes.now mode four.now three.now out }
+    ensures complete { (out : List ℕ) → specs.Selected bytes.now mode four.now three.now out → result ≡ Some out }
+{
+    if mode == b'4' {
+        return checked(bytes, false, four);
+    }
+    if mode == b'3' {
+        return checked(bytes, true, three);
+    }
+    None
+}

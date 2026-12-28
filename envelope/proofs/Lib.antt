@@ -1,0 +1,232 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.envelope.crate.needs as needs
+from Rattle.envelope.specs use
+    envelope_unique, envelope_clash,
+    preamble_unique, preamble_clash,
+    data_open_unique, data_open_clash,
+    data_section_unique, data_section_clash,
+    trailer_end_clash,
+    envelope_multi_unique, envelope_multi_clash
+from Rattle.values.specs use valid_excludes_refusal
+from RattleGenerated.Prelude use List, ℕ, Some, None, Option, Bool, true, false, [], ◌∷◌, ◌++◌, length, ◌≡◌
+
+from Rattle.envelope.specs.Grammar.Matched use empty, extend
+from Rattle.envelope.specs.Grammar.Blanks use nil, prepend
+from Rattle.envelope.specs.Grammar.Fields use begin, add
+from Rattle.envelope.specs.Grammar.DataRecords use no_records, next_record
+from Rattle.envelope.specs.Grammar.Sections use no_sections, add_section
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from RattleGenerated.Prelude use ◌+◌, ◌-◌, inl, inr
+from native.List use length-append
+
+pub word-loop-k-init {𝓁} : needs.word-loop-k-init-goal {𝓁}
+word-loop-k-init k = (omega, omega, empty)
+
+pub word-loop-k-preserved {𝓁} : needs.word-loop-k-preserved-goal {𝓁}
+word-loop-k-preserved k =
+    let a = k.loop-k in
+    let step = extend a.k _ a.invariant.2 k.element-bytes.is (grind) in
+    (grind, grind, grind step)
+
+pub trim-loop-i-init {𝓁} : needs.trim-loop-i-init-goal {𝓁}
+trim-loop-i-init k = (omega, nil)
+
+pub trim-loop-i-preserved {𝓁} : needs.trim-loop-i-preserved-goal {𝓁}
+trim-loop-i-preserved k =
+    let a = k.loop-i in
+    (grind, prepend k.i.result k.element-bytes.value (grind a.invariant.1) (grind) (grind))
+
+pub header-loop-i-init {𝓁} : needs.header-loop-i-init-goal {𝓁}
+header-loop-i-init k = (omega, k.requires, begin)
+
+pub field-returns-clause-sound {𝓁} : needs.field-returns-clause-sound-goal {𝓁}
+field-returns-clause-sound k end returned =
+    (k.trivia-name.result, k.in_ok-after.field-0, k.trivia-opening.result, k.in_ok-close.field-0,
+     k.trivia-name.ensures.sound, k.keyword-after.ensures.sound _ k.in_ok-after.is,
+     k.trivia-opening.ensures.sound, k.group-close.ensures.sound _ k.in_ok-close.is,
+     k.semi-end.ensures.sound end (grind), grind, grind, grind, grind)
+
+pub header-loop-i-preserved {𝓁} : needs.header-loop-i-preserved-goal {𝓁}
+header-loop-i-preserved k =
+    let end = k.in_ok-i.field-0 in
+    let bounds = k.field-i.ensures.value end k.in_ok-i.is in
+    (omega, bounds.1, add k.loop-i.i end k.loop-i.invariant.2 (k.field-i.ensures.sound end k.in_ok-i.is))
+
+pub field-returns-then-not-valid-clause-refused {𝓁} : needs.field-returns-then-not-valid-clause-refused-goal {𝓁}
+field-returns-then-not-valid-clause-refused p refused =
+    (p.trivia-name.result, p.trivia-name.ensures.sound, p.trivia-name.ensures.ended,
+     inr (p.in_ok-after.field-0, p.keyword-after.ensures.sound _ p.in_ok-after.is,
+       p.keyword-after.ensures.maximal _ p.in_ok-after.is,
+       inr (inr (inr (p.trivia-opening.result, p.trivia-opening.ensures.sound,
+         p.trivia-opening.ensures.ended, inr (p.in_ok-close.field-0,
+           p.group-close.ensures.sound _ p.in_ok-close.is, inl (grind (p.valid.ensures.refused p.if-not-valid.is))))))))
+
+pub field-returns-in_err-end-clause-refused {𝓁} : needs.field-returns-in_err-end-clause-refused-goal {𝓁}
+field-returns-in_err-end-clause-refused p refused =
+    (p.trivia-name.result, p.trivia-name.ensures.sound, p.trivia-name.ensures.ended,
+     inr (p.in_ok-after.field-0, p.keyword-after.ensures.sound _ p.in_ok-after.is,
+       p.keyword-after.ensures.maximal _ p.in_ok-after.is,
+       inr (inr (inr (p.trivia-opening.result, p.trivia-opening.ensures.sound,
+         p.trivia-opening.ensures.ended, inr (p.in_ok-close.field-0,
+           p.group-close.ensures.sound _ p.in_ok-close.is, inr (p.semi-end.ensures.refused p.in_err-end.is)))))))
+
+pub locate-returns-in_err-start-clause-refused {𝓁} : needs.locate-returns-in_err-start-clause-refused-goal {𝓁}
+locate-returns-in_err-start-clause-refused p refused =
+    (p.beginning-first.result, p.beginning-first.ensures.value.1,
+      inr (p.in_ok-magic.field-0, p.lead-magic.ensures.sound _ p.in_ok-magic.is,
+      inr (p.in_ok-head.field-0, p.lead-head.ensures.sound _ p.in_ok-head.is,
+      inr (p.in_ok-fields.field-0, p.header-fields.ensures.sound _ p.in_ok-fields.is,
+      inl (p.lead-start.ensures.refused p.in_err-start.is)))))
+
+pub locate-returns-in_err-trailer-clause-refused {𝓁} : needs.locate-returns-in_err-trailer-clause-refused-goal {𝓁}
+locate-returns-in_err-trailer-clause-refused p refused =
+    (p.beginning-first.result, p.beginning-first.ensures.value.1,
+      inr (p.in_ok-magic.field-0, p.lead-magic.ensures.sound _ p.in_ok-magic.is,
+      inr (p.in_ok-head.field-0, p.lead-head.ensures.sound _ p.in_ok-head.is,
+      inr (p.in_ok-fields.field-0, p.header-fields.ensures.sound _ p.in_ok-fields.is,
+      inr (p.in_ok-start.field-0, p.lead-start.ensures.sound _ p.in_ok-start.is,
+      inl (grind (p.tail-trailer.ensures.refused p.in_err-trailer.is)))))))
+
+pub locate-returns-in_err-stop-clause-refused {𝓁} : needs.locate-returns-in_err-stop-clause-refused-goal {𝓁}
+locate-returns-in_err-stop-clause-refused p refused =
+    (p.beginning-first.result, p.beginning-first.ensures.value.1,
+      inr (p.in_ok-magic.field-0, p.lead-magic.ensures.sound _ p.in_ok-magic.is,
+      inr (p.in_ok-head.field-0, p.lead-head.ensures.sound _ p.in_ok-head.is,
+      inr (p.in_ok-fields.field-0, p.header-fields.ensures.sound _ p.in_ok-fields.is,
+      inr (p.in_ok-start.field-0, p.lead-start.ensures.sound _ p.in_ok-start.is,
+      inr (p.in_ok-trailer.field-0, grind (p.tail-trailer.ensures.sound _ p.in_ok-trailer.is),
+      inl (p.tail-stop.ensures.refused p.in_err-stop.is)))))))
+
+pub locate-returns-then-start-stop-clause-refused {𝓁} : needs.locate-returns-then-start-stop-clause-refused-goal {𝓁}
+locate-returns-then-start-stop-clause-refused p refused =
+    (p.beginning-first.result, p.beginning-first.ensures.value.1,
+      inr (p.in_ok-magic.field-0, p.lead-magic.ensures.sound _ p.in_ok-magic.is,
+      inr (p.in_ok-head.field-0, p.lead-head.ensures.sound _ p.in_ok-head.is,
+      inr (p.in_ok-fields.field-0, p.header-fields.ensures.sound _ p.in_ok-fields.is,
+      inr (p.in_ok-start.field-0, p.lead-start.ensures.sound _ p.in_ok-start.is,
+      inr (p.in_ok-trailer.field-0, grind (p.tail-trailer.ensures.sound _ p.in_ok-trailer.is),
+      inr (p.in_ok-stop.field-0, p.tail-stop.ensures.sound _ p.in_ok-stop.is,
+      grind)))))))
+
+pub section-returns-clause-complete {𝓁} : needs.section-returns-clause-complete-goal {𝓁}
+section-returns-clause-complete p start stop good =
+    let bad = envelope_clash valid_excludes_refusal good in
+    let matches : (a b : ℕ) → p.locate.result ≡ Some (a, b) → (start ≡ a) × (stop ≡ b) = λ a b eq. envelope_unique good (p.locate.ensures.sound a b eq) in
+    grind only (matches, bad, p.locate.ensures.refused)
+
+pub preamble-returns-clause-complete {𝓁} : needs.preamble-returns-clause-complete-goal {𝓁}
+preamble-returns-clause-complete p end good =
+    let bad = preamble_clash valid_excludes_refusal good in
+    let matches : (a : ℕ) → p.preamble_scan.result ≡ Some a → end ≡ a =
+        λ a eq. preamble_unique good (p.preamble_scan.ensures.sound a eq) in
+    grind only (matches, bad, p.preamble_scan.ensures.refused)
+
+pub data_open_scan-returns-clause-sound {𝓁} : needs.data_open_scan-returns-clause-sound-goal {𝓁}
+data_open_scan-returns-clause-sound p end returned =
+    (p.trivia-i.result, p.trivia-j.result,
+      p.trivia-i.ensures.sound,
+      (p.word-after.ensures.value p.in_ok-after.field-0 p.in_ok-after.is).2,
+      grind p.trivia-j.ensures.sound,
+      inr (p.in_ok-close.field-0,
+        p.group-close.ensures.sound _ p.in_ok-close.is,
+        grind (p.valid.ensures.value p.if-not-valid.is),
+        p.semi-end.ensures.sound end (grind)))
+
+pub data_open-returns-clause-complete {𝓁} : needs.data_open-returns-clause-complete-goal {𝓁}
+data_open-returns-clause-complete p end good =
+    let bad = data_open_clash valid_excludes_refusal good in
+    let matches : (a : ℕ) → p.data_open_scan.result ≡ Some a → end ≡ a =
+        λ a eq. data_open_unique good (p.data_open_scan.ensures.sound a eq) in
+    grind only (matches, bad, p.data_open_scan.ensures.refused)
+
+pub data_body-body-init {𝓁} : needs.data_body-body-init-goal {𝓁}
+data_body-body-init k = (omega, k.requires, no_records)
+
+pub data_body-body-preserved {𝓁} : needs.data_body-body-preserved-goal {𝓁}
+data_body-body-preserved k =
+    let r = k.in-Some.field-0 in
+    let prog = k.next_any.ensures.progress r.0 r.1 r.2 r.3 r.4 (grind) in
+    let snd = k.next_any.ensures.sound r.0 r.1 r.2 r.3 r.4 (grind) in
+    let step = next_record k.body.i r.3 r.0 r.1 r.2 r.4 k.body.invariant.2 snd.0 snd.1 in
+    (omega, prog.4, step)
+
+pub data_body-returns-in_err-after-clause-refused {𝓁} : needs.data_body-returns-in_err-after-clause-refused-goal {𝓁}
+data_body-returns-in_err-after-clause-refused p refused =
+    let at = p.in-Err.field-0 in
+    let ref = p.next_any.ensures.refused at p.in-Err.is in
+    let just = p.next_any.ensures.justified at p.in-Err.is in
+    let mis = p.word-after.ensures.refused p.in_err-after.is in
+    (p.body.i, p.body.invariant.2, inr (at, ref.2, ref.3, just, inl mis))
+
+pub data_body-returns-in_err-end-clause-refused {𝓁} : needs.data_body-returns-in_err-end-clause-refused-goal {𝓁}
+data_body-returns-in_err-end-clause-refused p refused =
+    let at = p.in-Err.field-0 in
+    let ref = p.next_any.ensures.refused at p.in-Err.is in
+    let just = p.next_any.ensures.justified at p.in-Err.is in
+    let mat = p.word-after.ensures.value p.in_ok-after.field-0 p.in_ok-after.is in
+    let ns = p.semi-end.ensures.refused p.in_err-end.is in
+    (p.body.i, p.body.invariant.2, inr (at, ref.2, ref.3, just, inr (mat.2, grind ns)))
+
+pub data_body-returns-in-Err-clause-sound {𝓁} : needs.data_body-returns-in-Err-clause-sound-goal {𝓁}
+data_body-returns-in-Err-clause-sound p stop end returned =
+    let at = p.in-Err.field-0 in
+    let ref = p.next_any.ensures.refused at p.in-Err.is in
+    let mat = p.word-after.ensures.value p.in_ok-after.field-0 p.in_ok-after.is in
+    let sc = p.semi-end.ensures.sound end (grind) in
+    (p.body.i, p.body.invariant.2, grind ref.2, grind mat.2, grind sc)
+
+pub next_section-returns-clause-complete {𝓁} : needs.next_section-returns-clause-complete-goal {𝓁}
+next_section-returns-clause-complete p body_start stop end good =
+    let bad = data_section_clash valid_excludes_refusal good in
+    let matches : (a b c : ℕ) → p.next_section_scan.result ≡ Some (a, b, c) → (body_start ≡ a) × (stop ≡ b) × (end ≡ c) =
+        λ a b c eq. data_section_unique good (p.next_section_scan.ensures.sound a b c eq) in
+    grind only (matches, bad, p.next_section_scan.ensures.refused)
+
+pub trailer_end-returns-clause-complete {𝓁} : needs.trailer_end-returns-clause-complete-goal {𝓁}
+trailer_end-returns-clause-complete p good =
+    let bad = trailer_end_clash good in
+    grind only (bad, p.trailer_end_scan.ensures.refused)
+
+pub locate_multi_scan-sections-init {𝓁} : needs.locate_multi_scan-sections-init-goal {𝓁}
+locate_multi_scan-sections-init p =
+    let s0 = p.in_ok-_b0.field-0 in
+    let b = p.next_section-_b0.ensures.value s0.0 s0.1 s0.2 p.in_ok-_b0.is in
+    let sec = p.next_section-_b0.ensures.sound s0.0 s0.1 s0.2 p.in_ok-_b0.is in
+    let one = add_section p.in_ok-fields.field-0 s0.0 s0.1 s0.2 [] no_sections sec in
+    (b.3, omega, omega, ([ (s0.0, s0.1) ], grind one, grind), ([], no_sections))
+
+pub locate_multi_scan-sections-preserved {𝓁} : needs.locate_multi_scan-sections-preserved-goal {𝓁}
+locate_multi_scan-sections-preserved p =
+    let s = p.in-Some.field-0 in
+    let b = p.next_section.ensures.value s.0 s.1 s.2 p.in-Some.is in
+    let sec = p.next_section.ensures.sound s.0 s.1 s.2 p.in-Some.is in
+    let inv = p.sections.invariant in
+    let xs_next = add_section p.sections.pos s.0 s.1 s.2 inv.3.0 inv.3.1 sec in
+    let ys_next = add_section p.sections.pos s.0 s.1 s.2 inv.4.0 inv.4.1 sec in
+    (b.3, omega, omega,
+      (inv.3.0 ++ [ (s.0, s.1) ], xs_next, omega (length-append inv.3.0 [ (s.0, s.1) ])),
+      (inv.4.0 ++ [ (s.0, s.1) ], ys_next))
+
+pub locate_multi_scan-returns-in-None-clause-refused {𝓁} : needs.locate_multi_scan-returns-in-None-clause-refused-goal {𝓁}
+locate_multi_scan-returns-in-None-clause-refused p refused =
+    let s0 = p.in_ok-_b0.field-0 in
+    let inv = p.sections.invariant in
+    inr (p.in_ok-fields.field-0,
+      p.preamble-fields.ensures.sound _ p.in_ok-fields.is,
+      inr (s0.0, s0.1, s0.2,
+        p.next_section-_b0.ensures.sound s0.0 s0.1 s0.2 p.in_ok-_b0.is,
+        p.sections.pos, inv.4.0, inv.4.1,
+        p.next_section.ensures.refused p.in-None.is,
+        p.trailer_end.ensures.refused p.if-trailer_end.is))
+
+pub locate_multi-returns-clause-complete {𝓁} : needs.locate_multi-returns-clause-complete-goal {𝓁}
+locate_multi-returns-clause-complete p sections good =
+    let bad = envelope_multi_clash valid_excludes_refusal good in
+    let matches : (n : ℕ) → p.locate_multi_scan.result ≡ Some n → length sections ≡ n =
+        λ n eq.
+          let got = (p.locate_multi_scan.ensures.value n eq).1 in
+          let same = envelope_multi_unique good got.1 in
+          grind only (same, got.2) in
+    grind only (matches, bad, p.locate_multi_scan.ensures.refused)

@@ -1,0 +1,47 @@
+//! Point dimensions for a typed DATA section. Check each polyline separately
+//! against all declarations, including forward references.
+#![total]
+#![targets("x86_64-linux")]
+
+/// Instance ID, kind, coordinate spans, referenced IDs. Kind 1 is a point,
+/// 2 a polyline, 3 a direction, and 0 any other entity.
+pub type Node = (u32, u8, Vec<(usize, usize)>, Vec<u32>);
+
+fn points(nodes: &[Node], d: usize) -> Vec<u32>
+    ensures { specs.Catalog d nodes.now result }
+{
+    let mut ids = Vec::new();
+    for node in nodes {
+        if node.1 == 1 && node.2.len() == d {
+            ids.push(node.0);
+        }
+    }
+    ids.sort_unstable();
+    ids
+}
+
+fn fits(nodes: &[Node], plane: &[u32], space: &[u32]) -> bool
+    requires { specs.Sorted plane.now × specs.Sorted space.now }
+    ensures sound { result ≡ true → specs.All plane.now space.now nodes.now }
+    ensures refused { result ≡ false → ¬ specs.All plane.now space.now nodes.now }
+{
+    for node in nodes {
+        if node.1 == 2 && !ids::resolved(plane, &node.3) && !ids::resolved(space, &node.3) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Each polyline may repeat a target, but must use a single dimension.
+/// Declaration uniqueness and the minimum line length are separate checks.
+pub fn valid(nodes: &[Node]) -> bool
+    ensures sound { result ≡ true → specs.Compatible nodes.now }
+    ensures refused { result ≡ false → ¬ specs.Compatible nodes.now }
+    ensures conflict { result ≡ false → specs.Conflict nodes.now }
+    ensures complete { specs.Compatible nodes.now → result ≡ true }
+{
+    let plane = points(nodes, 2);
+    let space = points(nodes, 3);
+    fits(nodes, &plane, &space)
+}

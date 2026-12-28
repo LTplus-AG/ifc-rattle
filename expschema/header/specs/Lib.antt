@@ -1,0 +1,102 @@
+from RattleGenerated.Prelude use List, ℕ, Bool, true, false, length, take, drop, Some, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌≡◌, ◌⊎◌, inl, inr, [], ◌∷◌, refl
+from native.List use get_elem?
+from Rattle.kinds.specs use Exact
+from Rattle.scanner.specs use At, Ended, Trivia, Key, NotClass, key_rest, Group
+from Rattle.fields.specs use Fields, Spans
+pub from Rattle.envelope.specs use Beginning, magic, heading, endsec, data_marker
+
+abbrev pub Slice : List ℕ → ℕ → ℕ → List ℕ
+Slice bs a b = drop a (take b bs)
+
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+abbrev pub Lead : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Lead bs start tag end =
+    (i : ℕ) × Trivia bs start i × Ended bs i × (i + length tag ≤ length bs)
+    × Exact (Slice bs i (i + length tag)) tag × Mark bs (i + length tag) 59 end
+
+abbrev pub Keyword : List ℕ → ℕ → ℕ → ℕ → Type 0
+Keyword bs start i j = Trivia bs start i × Ended bs i × Key bs i j × NotClass key_rest bs j
+
+abbrev pub Body : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Body bs start i j end = Trivia bs start i × Ended bs i × Group bs i j × Mark bs j 59 end
+
+abbrev pub One : List ℕ → ℕ → ℕ → Type 0
+One bs a b = (spans : Spans) × Fields bs spans × (length spans ≡ 1)
+    × (get_elem? spans 0 ≡ Some (a, b)) × (a < b) × (b ≤ length bs)
+
+abbrev pub schema : List ℕ
+schema = [ 70, 73, 76, 69, 95, 83, 67, 72, 69, 77, 65 ]
+
+abbrev pub ifc2x3 : List ℕ
+ifc2x3 = [ 73, 70, 67, 50, 88, 51 ]
+
+abbrev pub ifc4 : List ℕ
+ifc4 = [ 73, 70, 67, 52 ]
+
+abbrev pub ifc4x1 : List ℕ
+ifc4x1 = [ 73, 70, 67, 52, 88, 49 ]
+
+abbrev pub ifc4x2 : List ℕ
+ifc4x2 = [ 73, 70, 67, 52, 88, 50 ]
+
+abbrev pub ifc4x3 : List ℕ
+ifc4x3 = [ 73, 70, 67, 52, 88, 51 ]
+
+abbrev pub Family : List ℕ → List ℕ → Type 0
+Family bs tag =
+    (length tag ≤ length bs) × Exact (take (length tag) bs) tag
+    × ((length bs ≡ length tag) ⊎ At bs (length tag) 95)
+
+abbrev pub SameFamily : List ℕ → List ℕ → List ℕ → Type 0
+SameFamily ifc exp tag = Family ifc tag × Family exp tag
+
+abbrev pub Compatible : List ℕ → List ℕ → Type 0
+Compatible ifc exp =
+    Exact ifc exp
+    ⊎ SameFamily ifc exp ifc2x3
+    ⊎ SameFamily ifc exp ifc4
+    ⊎ SameFamily ifc exp ifc4x1
+    ⊎ SameFamily ifc exp ifc4x2
+    ⊎ SameFamily ifc exp ifc4x3
+
+abbrev pub Label : List ℕ → List ℕ → Type 0
+Label bs exp =
+    (2 ≤ length bs) × At bs 0 39 × At bs (length bs - 1) 39
+    × Compatible (Slice bs 1 (length bs - 1)) exp
+
+abbrev pub Inner : List ℕ → List ℕ → Type 0
+Inner bs exp = (a b : ℕ) × One bs a b × Label (Slice bs a b) exp
+
+abbrev pub Selected : List ℕ → List ℕ → Type 0
+Selected bs exp = (a b : ℕ) × One bs a b × Inner (Slice bs a b) exp
+
+abbrev pub Accept : List ℕ → List ℕ → List ℕ → Bool → Bool → Type 0
+Accept key args exp seen now =
+    (Exact key schema × (seen ≡ false) × Selected args exp × (now ≡ true))
+    ⊎ ((¬ Exact key schema) × (¬ Exact key heading) × (¬ Exact key data_marker) × (now ≡ seen))
+
+abbrev pub Follow : List ℕ → ℕ → List ℕ → List ℕ → Bool → ℕ → Bool → Bool → Type 0
+Follow bs h key exp seen end now done =
+    (Exact key endsec × (seen ≡ true) × Mark bs h 59 end × (now ≡ true) × (done ≡ true))
+    ⊎ ((¬ Exact key endsec) × (i j : ℕ) × Body bs h i j end
+        × Accept key (Slice bs i j) exp seen now × (done ≡ false))
+
+abbrev pub Step : List ℕ → List ℕ → ℕ → Bool → ℕ → Bool → Bool → Type 0
+Step bs exp start seen end now done = (i j : ℕ) × Keyword bs start i j
+    × Follow bs j (Slice bs i j) exp seen end now done
+
+pub data Header (bs : List ℕ) (exp : List ℕ) : ℕ → Bool → Type 0 where
+  finish : (i j : ℕ) (seen now : Bool) → Step bs exp i seen j now true → Header bs exp i seen
+  more : (i j : ℕ) (seen now : Bool) → Step bs exp i seen j now false
+      → Header bs exp j now → Header bs exp i seen
+
+abbrev pub Cursor : List ℕ → List ℕ → ℕ → ℕ → Bool → Type 0
+Cursor bs exp start i seen =
+    (Header bs exp start false → Header bs exp i seen)
+    × (Header bs exp i seen → Header bs exp start false)
+
+abbrev pub SchemaMatches : List ℕ → List ℕ → Type 0
+SchemaMatches exp bs = (first iso head : ℕ) × Beginning bs first × Lead bs first magic iso
+    × Lead bs iso heading head × Header bs exp head false

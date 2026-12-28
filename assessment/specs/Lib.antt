@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ℕ, List, length, cond, eqb, leb, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌, ◌-◌, ◌≤◌, ◌<◌, ◌⊎◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.signs.specs use Class
+from Rattle.globalid.specs use Valid
+
+-- Policy byte 0 or 1 is ordinary, 2 is derived, 3 or 4 is positive,
+-- 5 or 6 is nonnegative, 7 or 8 is a physical IfcGloballyUniqueId.
+-- Optional positions are 1, 4, 6 and 8.
+abbrev pub missing : ℕ → ℕ
+missing p = cond (eqb p 50) 2 (cond (eqb p 49 || eqb p 52 || eqb p 54 || eqb p 56) 0 1)
+
+-- Only one-byte fields can be omissions or derived markers. Seven
+-- means that the remaining check depends on the entire supplied value.
+abbrev pub route : ℕ → ℕ → ℕ → ℕ
+route p width first =
+    cond (eqb width 1 && eqb first 36) (missing p)
+        (cond (eqb width 1 && eqb first 42) (cond (eqb p 50) 0 2)
+            (cond (eqb p 50) 2 7))
+
+abbrev pub Dispatch : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Dispatch bs i j p step =
+    (((j ≤ i) ⊎ (length bs < j) ⊎ (p < 48) ⊎ (56 < p)) × (step ≡ 6))
+    ⊎ ((i < j) × (j ≤ length bs) × (48 ≤ p) × (p ≤ 56)
+        × (b : ℕ) × HasAt bs i b × (step ≡ route p (j - i) b))
+
+-- An ordinary value can contain a typed IfcPositiveRatioMeasure.
+-- A decimal-only field instead requires a bare numeric token.
+abbrev pub supplied : ℕ → ℕ → ℕ
+supplied p sign =
+    cond (leb p 49) (cond (eqb sign 4 || eqb sign 5) 3 0)
+        (cond (eqb sign 0 || leb 4 sign) 5
+            (cond (eqb sign 1 || (eqb sign 2 && leb p 52)) 4 0))
+
+abbrev pub Content : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Content bs i j p code =
+    ((p ≤ 54) × (sign : ℕ) × Class bs i j sign × (code ≡ supplied p sign))
+    ⊎ ((54 < p) × (((code ≡ 0) × Valid bs i j) ⊎ ((code ≡ 7) × ¬ Valid bs i j)))
+
+-- All decisions for a field use the same original byte interval.
+abbrev pub Verdict : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Verdict bs i j p code =
+    (step : ℕ) × Dispatch bs i j p step × (
+        ((step ≢ 7) × (code ≡ step))
+        ⊎ ((step ≡ 7) × Content bs i j p code))
