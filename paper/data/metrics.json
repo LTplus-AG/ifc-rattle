@@ -1,21 +1,21 @@
 {
- "commit": "4cf7173ec75c3cd780f5653ee37256a817b00d3d",
- "dist_commit": "4cf7173ec75c3cd780f5653ee37256a817b00d3d",
+ "commit": "384553412e1d9ee84631c5f35bd72a9520616099",
+ "dist_commit": "384553412e1d9ee84631c5f35bd72a9520616099",
  "totals": {
   "libraries": 62,
   "binaries": 30,
-  "code": 16862,
+  "code": 18854,
   "generated": 6550,
-  "specs": 9513,
-  "proofs": 20829,
-  "ensures": 1899,
-  "requires": 284,
-  "spec_lemmas": 298,
-  "proof_lemmas": 619,
-  "definitions": 1775,
+  "specs": 9899,
+  "proofs": 22492,
+  "ensures": 1976,
+  "requires": 320,
+  "spec_lemmas": 308,
+  "proof_lemmas": 697,
+  "definitions": 1911,
   "total": 62,
   "crates": 92,
-  "lemmas": 917
+  "lemmas": 1005
  },
  "crates": {
   "aggcli": {
@@ -133,15 +133,15 @@
   "certify": {
    "libraries": 1,
    "binaries": 0,
-   "code": 510,
+   "code": 651,
    "generated": 0,
-   "specs": 286,
-   "proofs": 683,
-   "ensures": 35,
-   "requires": 5,
+   "specs": 350,
+   "proofs": 804,
+   "ensures": 47,
+   "requires": 7,
    "spec_lemmas": 0,
-   "proof_lemmas": 14,
-   "definitions": 48,
+   "proof_lemmas": 16,
+   "definitions": 64,
    "total": 1
   },
   "certifycli": {
@@ -385,15 +385,15 @@
   "exptype": {
    "libraries": 1,
    "binaries": 0,
-   "code": 553,
+   "code": 651,
    "generated": 0,
-   "specs": 349,
-   "proofs": 587,
-   "ensures": 67,
-   "requires": 0,
-   "spec_lemmas": 9,
+   "specs": 409,
+   "proofs": 593,
+   "ensures": 78,
+   "requires": 1,
+   "spec_lemmas": 14,
    "proof_lemmas": 43,
-   "definitions": 114,
+   "definitions": 127,
    "total": 1
   },
   "exptypecli": {
@@ -413,15 +413,15 @@
   "expwhere": {
    "libraries": 1,
    "binaries": 0,
-   "code": 3221,
+   "code": 4703,
    "generated": 0,
-   "specs": 861,
-   "proofs": 1180,
-   "ensures": 125,
-   "requires": 8,
-   "spec_lemmas": 13,
-   "proof_lemmas": 36,
-   "definitions": 209,
+   "specs": 1043,
+   "proofs": 1439,
+   "ensures": 145,
+   "requires": 10,
+   "spec_lemmas": 18,
+   "proof_lemmas": 39,
+   "definitions": 285,
    "total": 1
   },
   "expwherecli": {
@@ -903,15 +903,15 @@
   "reftypes": {
    "libraries": 1,
    "binaries": 0,
-   "code": 600,
+   "code": 699,
    "generated": 0,
-   "specs": 268,
-   "proofs": 1386,
-   "ensures": 96,
-   "requires": 18,
+   "specs": 281,
+   "proofs": 1597,
+   "ensures": 115,
+   "requires": 25,
    "spec_lemmas": 0,
-   "proof_lemmas": 65,
-   "definitions": 105,
+   "proof_lemmas": 84,
+   "definitions": 114,
    "total": 1
   },
   "relcli": {
@@ -1169,15 +1169,15 @@
   "wherevm": {
    "libraries": 1,
    "binaries": 0,
-   "code": 2951,
+   "code": 3123,
    "generated": 0,
-   "specs": 1976,
-   "proofs": 8260,
-   "ensures": 583,
-   "requires": 93,
+   "specs": 2043,
+   "proofs": 9326,
+   "ensures": 598,
+   "requires": 117,
    "spec_lemmas": 7,
-   "proof_lemmas": 145,
-   "definitions": 334,
+   "proof_lemmas": 199,
+   "definitions": 356,
    "total": 1
   },
   "wide": {
@@ -1229,13 +1229,13 @@
   "unsafe": 0
  },
  "mutants": {
-  "total": 226,
-  "distinct": 213,
+  "total": 295,
+  "distinct": 281,
   "crates": 56,
   "recorded": {
-   "commit": "4cf7173ec75c3cd780f5653ee37256a817b00d3d",
-   "rejected": 226,
-   "run": 226
+   "commit": "384553412e1d9ee84631c5f35bd72a9520616099",
+   "rejected": 295,
+   "run": 295
   },
   "review_total": 8,
   "suites": {
@@ -1248,19 +1248,23 @@
     "crates": 3
    },
    "wherevm.py": {
-    "mutants": 54,
+    "mutants": 75,
     "crates": 1
    },
    "exptype.py": {
-    "mutants": 13,
+    "mutants": 20,
     "crates": 1
    },
    "expwhere.py": {
-    "mutants": 28,
+    "mutants": 53,
+    "crates": 1
+   },
+   "reftypes.py": {
+    "mutants": 9,
     "crates": 1
    },
    "certify.py": {
-    "mutants": 8,
+    "mutants": 15,
     "crates": 1
    },
    "stepstr.py": {
@@ -1321,7 +1325,8 @@
     "compiled": 752,
     "total": 752
    }
-  }
+  },
+  "bundles_equal": true
  },
  "expwhere_two": {
   "compiled": 1403,
@@ -1377,12 +1382,12 @@
   "oracle": "IfcOpenShell 0.9.0.post1",
   "total": {
    "cached": 132,
-   "compared": 127,
+   "compared": 129,
    "refused": 2,
    "no_tables": 1,
-   "absent": 2,
+   "absent": 0,
    "oracle_in_refused": 0,
-   "applications": 75829,
+   "applications": 76785,
    "agree": 251,
    "oracle_undecided": 6,
    "unknown": 13,

@@ -78,7 +78,7 @@ REPRODUCERS = {  # name in reproducers/: source
     "B3-real-range": V + "schema/positive-tiny", "B3-real-range-large": S + "extra/positive-huge", "B4-derived-value": V + "schema/derived-supplied",
     "B5-set-duplicate": V + "schema/set-duplicate", "B6-unique": V + "relations/unique-escaped-text", "B7-json-percent": V + "where-ifc4/textures",
     "B8-rule-exception": S + "errata/basis-surface-ifc4", "B8-rational-weights": S + "extra/rational-surface-positive-weights", "B9-duplicate-name": V + "step21/duplicate-instance-name", "B9-missing-end": V + "step21/missing-end",
-    "B9-unterminated-comment": S + "extra/unterminated-comment",
+    "B9-unterminated-comment": S + "extra/unterminated-comment", "B10-lone-surrogate": S + "ambiguous/x2-lone-surrogate",
 }
 
 

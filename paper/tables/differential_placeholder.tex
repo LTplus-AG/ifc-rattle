@@ -1,18 +1,37 @@
 % Written by scripts/render_scoreboard_table.py. Do not edit.
-Table~\ref{tab:diff} compares both validators. Across 634 compared open models both validators agree on 620/634 (97.8\%) verdicts without header checks and 2,566,153/2,567,172 (99.96\%) entity WHERE verdicts; 103 crafted fixtures add targeted edge cases. All disagreements are classified in scoreboard/discrepancies.md (Buckets A-D: 2 schema errors, 9 IfcOpenShell bug classes totaling 335 findings, 9 disclosed rattle-ifc limits, and 1 standard ambiguity).
+Table~\ref{tab:diff} compares both validators. The verdicts agree on 620 of 634 models (97.8\%), and so do 99.96\% of 2,670,415 WHERE verdicts. The other 20 open models have an unsupported schema or ran into the time limit. With 103 written files, the differences come from 2 schema errors, 10 kinds of IfcOpenShell defect, 8 limits of rattle-ifc and 2 points that the standards leave open. Broken string escapes and values out of range inside a SELECT, which rattle-ifc missed at first, are now found.
 
 \begin{table}[t]
 \centering\footnotesize
-\caption{Head-to-head comparison of rattle-ifc against ifcopenshell.validate 0.9.0.post1 across 634 compared open models (ignoring STEP header checks that rattle-ifc does not run; 20 of 654 open models were excluded by unsupported schemas or the 120 s limit).}
+\caption{Findings of rattle-ifc and ifcopenshell.validate 0.9.0.post1 on 634 open models. Agree and Diff count verdicts without HEADER checks, Both to IfcOS findings, and the last two columns WHERE verdicts.}
 \label{tab:diff}
 \begin{tabular}{lrrrrrrrr}
 \toprule
 Schema & Models & Agree & Diff & Both & Rattle & IfcOS & WHERE & W. diff \\
 \midrule
-IFC2X3 & 81 & 71 & 10 & 4{,}701 & 192 & 2{,}157 & 1{,}290{,}481 & 0 \\
+IFC2X3 & 81 & 71 & 10 & 5{,}051 & 193 & 1{,}807 & 1{,}393{,}724 & 0 \\
 IFC4 & 455 & 452 & 3 & 24{,}853 & 105 & 1{,}301 & 1{,}212{,}651 & 1{,}013 \\
 IFC4X3 & 98 & 97 & 1 & 90 & 1 & 9 & 64{,}040 & 6 \\
-Total & 634 & 620 & 14 & 29{,}644 & 298 & 3{,}467 & 2{,}567{,}172 & 1{,}019 \\
+Total & 634 & 620 & 14 & 29{,}994 & 299 & 3{,}117 & 2{,}670{,}415 & 1{,}019 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:diffspeed} compares their cost. Below 1 MB, starting Python and loading the rules dominates ifcopenshell. Of the 9 models above 20 MB, rattle-ifc finished 7 within 120 s and ifcopenshell none. The ifcopenshell times come from an earlier, busier run. Judging by a program whose algorithm did not change, this inflates the new ratios by a factor of about 1.8.
+
+\begin{table}[t]
+\centering\footnotesize
+\caption{CPU seconds by file size, for models that both validators checked completely. Ratios are ifcopenshell to rattle-ifc, before and after its WHERE check became linear.}
+\label{tab:diffspeed}
+\begin{tabular}{lrrrrrr}
+\toprule
+File size & Models & Rattle (s) & IfcOS (s) & Before & Now & Median now \\
+\midrule
+$<$ 10 kB & 512 & 8.9 & 2637.2 & 159.9 & 297.4 & 392.0 \\
+10-100 kB & 54 & 1.6 & 265.6 & 95.8 & 160.8 & 300.7 \\
+100 kB-1 MB & 23 & 1.5 & 141.2 & 18.7 & 92.9 & 123.0 \\
+1-10 MB & 19 & 9.1 & 212.8 & 0.7 & 23.4 & 32.1 \\
+$>$ 10 MB & 6 & 14.0 & 236.9 & 0.2 & 16.9 & 14.0 \\
 \bottomrule
 \end{tabular}
 \end{table}

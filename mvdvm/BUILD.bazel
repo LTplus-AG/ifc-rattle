@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "mvdvm",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//binding",
+        "//conformance",
+        "//envelope",
+        "//fields",
+        "//kinds",
+        "//parser",
+        "//refs",
+        "//scanner",
+        "//stepstr",
+        "//wire",
+        "@rattle//library/std",
+    ],
+)

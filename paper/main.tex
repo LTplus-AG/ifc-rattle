@@ -245,7 +245,8 @@ skipped. Its theorem fixes every byte of the output.
 \subsection{Schema compilers}\label{sec:compilers}
 The first versions of the schema tables came from Python generators. A generator is a poor thing to trust: an error in it
 corrupts every later theorem without contradicting any. Three verified compilers can now read the text of the \code{.exp} file
-itself. The released tables and rule bundles still come from the generators (Section~\ref{sec:tcb}).
+itself. The released rule and type bundles are their output, and only the entity tables that are compiled
+into the programs still come from the generators (Section~\ref{sec:tcb}).
 
 \code{expschema} produces the entity table, the supertype vector and the field policies. \code{exptype} compiles declared
 types to a program of \emph{domains}. Its main theorem defines the output through the same functions that the compiler
@@ -319,9 +320,10 @@ which proves that $\sqrt n$ is irrational because no integer has the square $n$.
 the input and not a numerical judgement.
 
 \subsection{One report}
-\code{certify} runs the ledger, inverse, uniqueness, project, \code{WR11} and placement checks on one byte string and
+\code{certify} runs the ledger, inverse, uniqueness, project, \code{WR11}, string and placement checks on one byte string and
 prints one report whose summary line has fourteen counters. \code{CertifiedPinned} describes the whole text, and separate clauses state
-that a wrong mode, header or graph is refused. The composition proof is where weak lemmas surface, as the next section
+that a wrong mode, header or graph is refused. A string that \code{stepstr} cannot decode, or that has lower-case digits in a
+hexadecimal escape, gets a line of its own. The composition proof is where weak lemmas surface, as the next section
 shows. \code{certify} does not include \code{reftypes} or \code{wherevm}, which have their own programs. A complete
 check of a file therefore runs three programs.
 
@@ -497,8 +499,9 @@ costs no order of magnitude: the verified parser stays within about ten percent 
 
 Checks against the schema cost more. Binding and the field ledger run at \BindSpeed{}\,MB/s and type checking at
 \TypeSpeed{}\,MB/s on the \BoundFiles{} files that all programs accept. Of the rest, \BindSkipped{} declare a schema for which
-these two programs have no tables, and \BindRefused{} is refused because it is malformed. Peak memory is at most
+these two programs had no tables, and \BindRefused{} is refused because it is malformed. Peak memory is at most
 \ParseRss{}\,MiB for the parser, \RustParseRss{}\,MiB for Rust, and \TypeRss{}\,MiB for type checking.
+The rate of \code{ifc-type} is that of the version before it checked numeric ranges.
 
 \subsection{Agreement on an industrial model}\label{sec:agreement}
 \emph{AC20-FZK-Haus} is a public house model of 2.5\,MB exported from an architectural design tool. It has \AcInstances{} instances and
@@ -532,8 +535,8 @@ shows consistency and not correctness. The repository also holds a second evalua
 
 \subsection{Rule coverage}
 Table~\ref{tab:where} gives the entity \code{WHERE} clauses that are compiled for five schema releases. The rule bundles shipped for IFC4
-and IFC4X3 contain \WhereCompiled{} of \WhereTotal{} clauses. They are written by an unverified Python
-program. The verified compiler \code{expwhere} compiles \ExpwhereCompiled{} clauses (\ExpwherePercent{}\,\%) from the schema text.
+and IFC4X3 contain \WhereCompiled{} of \WhereTotal{} clauses (\ExpwherePercent{}\,\%). They are the output
+of the verified compiler \code{expwhere} for the schema text.
 The IFC4X3 tables come from a development snapshot. Apart from the schema name, which also occurs inside rule strings, its text is
 identical to that of the released ADD2 schema~\cite{ifc4x3exp}.
 
@@ -582,8 +585,8 @@ The pinned entity tables inside \code{certify} are generated as well. The verifi
 schema at run time, covers the field ledger, project and placement checks but not inverses, uniqueness or \rulename{WR11}.
 
 \paragraph{Unmodelled constraints.} IFC4 has two global \code{RULE}s. \rulename{IfcSingleProjectInstance} is checked, and the other,
-about the coordinate systems of representation contexts, is not. \code{WHERE} rules attached to defined types are covered only where
-a field policy or a type domain expresses them, such as positive lengths. Some schema functions are recursive. The evaluator follows them to a fixed depth of 4 or 8 levels and
+about the coordinate systems of representation contexts, is not. \code{WHERE} rules attached to defined types are covered where
+they give a numeric range, such as positive lengths, also for a value inside a \code{SELECT}. Other rules of defined types are not covered. Some schema functions are recursive. The evaluator follows them to a fixed depth of 4 or 8 levels and
 then answers \emph{unknown}, which counts as no violation. \code{DERIVE}d attributes are evaluated only inside rules that need them.
 Checks beyond the schema, such as the implementer agreements that the Gherkin rules encode, are out of scope. So is geometry other than placement.
 

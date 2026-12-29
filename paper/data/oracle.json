@@ -8,12 +8,12 @@
  },
  "total": {
   "cached": 132,
-  "compared": 127,
+  "compared": 129,
   "refused": 2,
   "no_tables": 1,
-  "absent": 2,
+  "absent": 0,
   "oracle_in_refused": 0,
-  "applications": 75829,
+  "applications": 76785,
   "agree": 251,
   "oracle_undecided": 6,
   "unknown": 13,
@@ -32,10 +32,7 @@
   "oracle": 170,
   "matched": 170
  },
- "absent": [
-  "tests/models/ifcopenshell/generated_structural_coverage_ifc4x3.ifc",
-  "tests/models/modelling/saved-building.ifc"
- ],
+ "absent": [],
  "files": {
   "apps/viewer/public/samples/building-architecture-rev-b.ifc": {
    "outcome": "compared",
@@ -1308,6 +1305,26 @@
   "tests/models/buildingsmart/wall-with-opening-and-window.ifc": {
    "outcome": "compared",
    "applications": 193,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/ifcopenshell/generated_structural_coverage_ifc4x3.ifc": {
+   "outcome": "compared",
+   "applications": 230,
+   "agree": 0,
+   "only_verified": [],
+   "only_oracle": [],
+   "oracle_undecided": 0,
+   "unknown": 0,
+   "undecided_but_failed": []
+  },
+  "tests/models/modelling/saved-building.ifc": {
+   "outcome": "compared",
+   "applications": 726,
    "agree": 0,
    "only_verified": [],
    "only_oracle": [],

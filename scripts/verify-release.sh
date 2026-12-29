@@ -46,5 +46,6 @@ certifycli certify
 strcli str
 exptypecli exptype
 expwherecli expwhere
+mvdcli mvd
 BINARIES
 printf 'Standalone release matches %s\n' "$commit"

@@ -2,6 +2,7 @@
 """Head-to-head runner: the proved rattle-ifc binaries against ifcopenshell.validate.
 
   run_differential.py run      run both tools on the corpus and the crafted cases, cache raw results
+  run_differential.py refresh  run rattle-ifc again on the models of the earlier runs, keep the ifcopenshell results
   run_differential.py timing   repeated timings on a fixed subset, two at a time
   run_differential.py analyze  compare the cached results, write scoreboard-data.json and discrepancies.md
 
@@ -146,8 +147,11 @@ def spawn(argv, prefix, path, timeout, tmp):
         return rec, fout.read()
 
 
+REDUCER = "|r2"  # part of the cache key of the rattle-ifc programs
+
+
 def reduce_output(tool, out):
-    """Keep every finding, count the rest."""
+    """Keep every finding, count the rest. Raise REDUCER after a change here."""
     lines = out.decode("ascii", "replace").splitlines()
     if tool == "ifc-certify":
         return {"summary": lines[1] if len(lines) > 1 else "", "lines": [x for x in lines[2:] if not x.startswith("P ")]}
@@ -162,7 +166,7 @@ def reduce_output(tool, out):
         cells = f[4:]
         for i in range(0, len(cells), 4):
             if cells[i + 3] == "0":
-                bad.append([int(f[1]), i // 4, int(cells[i]), int(cells[i + 1])])
+                bad.append([int(f[1]), i // 4, int(cells[i]), int(cells[i + 1]), int(cells[i + 2])])
     return {"rows": len(lines), "bad": bad, "sha256": sha(out)}
 
 
@@ -174,7 +178,7 @@ def program(path):
 def one(job, cmds, args):
     h, corpus_name, label, path, tool = job
     argv, prefix = cmds[tool]
-    key = sha(f"{h}|{tool}|{args.timeout}|{sha(prefix) if prefix else ''}|{program(argv[-1])}".encode())[:24]
+    key = sha(f"{h}|{tool}|{args.timeout}|{sha(prefix) if prefix else ''}|{program(argv[-1])}{'' if tool == 'ifcopenshell' else REDUCER}".encode())[:24]
     f = args.work / "raw" / f"{key}.json"
     if f.is_file():
         return tool, json.loads(f.read_text())
@@ -221,6 +225,34 @@ def run(args):
     print(f"{len(table)} models, {len(jobs)} runs in {time.time() - t:.0f}s -> {index}")
 
 
+def refresh(args):
+    """Replace the rattle-ifc results in every index. ifcopenshell is never started, and no model is added."""
+    import compare
+    for index in sorted(args.work.glob("index-*.json")):
+        d = json.loads(index.read_text())
+        args.timeout, before, t = d["timeoutSeconds"], os.getloadavg(), time.time()
+        jobs, per_family = [], {}
+        for m in d["models"]:
+            path = compare.model_path(m)
+            if sha(path.read_bytes()) != m["sha256"]:
+                raise SystemExit(f"{m['path']} changed since the ifcopenshell run")
+            cmds = per_family.setdefault(m["family"], {k: v for k, v in commands(m["family"], args.python).items() if k != "ifcopenshell"})
+            m["tools"] = {"ifcopenshell": m["tools"]["ifcopenshell"]}
+            jobs += [(m, path, tool, cmds) for tool in cmds]
+        jobs.sort(key=lambda j: -j[0]["bytes"])
+        with ThreadPoolExecutor(d["jobs"]) as ex:
+            done = ex.map(lambda j: one((j[0]["sha256"], j[0]["corpus"], j[0]["path"], j[1], j[2]), j[3], args), jobs)
+            for (m, *_), (tool, rec) in zip(jobs, done):
+                m["tools"][tool] = rec
+        d.setdefault("ifcopenshellRun", {k: d[k] for k in ("loadBefore", "loadAfter", "elapsed")})
+        d |= {"host": host(), "programs": {p.name: program(str(p)) for p in sorted(DIST.iterdir()) if p.is_file()},
+              "loadBefore": before, "loadAfter": os.getloadavg(), "elapsed": time.time() - t}
+        tmp = index.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d))
+        tmp.replace(index)
+        print(f"{index.name}: {len(d['models'])} models, {len(jobs)} runs in {time.time() - t:.0f}s", flush=True)
+
+
 def host():
     cpu = next((x.split(":")[1].strip() for x in open("/proc/cpuinfo") if x.startswith("model name")), "")
     return {"cpu": cpu, "logicalCpus": os.cpu_count(), "kernel": platform.release(), "python": platform.python_version()}
@@ -236,7 +268,8 @@ def timing(args):
         fam = family(p.read_bytes()[:65536])[1]
         cm = commands(fam, args.python)
         jobs += [(r, label, tool, cm[tool], p) for r in range(args.runs) for tool in cm if tool in SUITE + ("ifcopenshell",) or tool == "ifc-exptype" and "ifc-type" not in cm]
-    jobs.sort(key=lambda j: j[0])
+    old = json.loads((args.work / "timing.json").read_text()) if args.keep_ifcopenshell else None
+    jobs = sorted((j for j in jobs if not old or j[2] != "ifcopenshell"), key=lambda j: j[0])
     before, rows = os.getloadavg(), {}
     with ThreadPoolExecutor(2) as ex:
         for (r, label, tool, _, _), (rec, _) in zip(jobs, ex.map(lambda j: spawn(*j[3], j[4], args.timeout, args.work), jobs)):
@@ -247,7 +280,12 @@ def timing(args):
                           "medianCpuSeconds": None if any(x["timeout"] for x in v) else round(statistics.median(x["cpuSeconds"] for x in v), 4),
                           "maxRssKiB": max((x["maxRssKiB"] or 0 for x in v)), "timeout": any(x["timeout"] for x in v),
                           "wallSamples": [x["wallSeconds"] for x in v]} for t, v in tools.items()}
-    (args.work / "timing.json").write_text(json.dumps({"host": host(), "runs": args.runs, "concurrency": 2, "timeoutSeconds": args.timeout,
+    extra = {}
+    if old:  # the ifcopenshell samples come from the earlier run, with its own load
+        for label, tools in out.items():
+            tools["ifcopenshell"] = old["models"][label]["ifcopenshell"]
+        extra["ifcopenshellRun"] = old.get("ifcopenshellRun") or {k: old[k] for k in ("loadBefore", "loadAfter", "runs")}
+    (args.work / "timing.json").write_text(json.dumps(extra | {"host": host(), "runs": args.runs, "concurrency": 2, "timeoutSeconds": args.timeout,
                                                       "loadBefore": before, "loadAfter": os.getloadavg(), "models": out}))
     for k, v in out.items():
         print(k, {t: (x["medianWallSeconds"], x["timeout"]) for t, x in v.items()})
@@ -255,7 +293,7 @@ def timing(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("run", "timing", "analyze"))
+    ap.add_argument("command", choices=("run", "refresh", "timing", "analyze"))
     ap.add_argument("--work", type=Path, default=Path("/tmp/bsmart-work"))
     ap.add_argument("--python", type=Path, default=Path("/tmp/bsmart-venv/bin/python"), help="interpreter with ifcopenshell and pytest")
     ap.add_argument("--jobs", type=int, default=8)
@@ -265,12 +303,13 @@ def main():
     ap.add_argument("--max-mb", type=float, default=0)
     ap.add_argument("--only-crafted", action="store_true")
     ap.add_argument("--no-crafted", action="store_true")
+    ap.add_argument("--keep-ifcopenshell", action="store_true", help="timing: measure only rattle-ifc again")
     ap.add_argument("--name", default="main", help="name of the index file")
     args = ap.parse_args()
     if args.command == "analyze":
         import analyze
         return analyze.main(args)
-    return {"run": run, "timing": timing}[args.command](args)
+    return {"run": run, "refresh": refresh, "timing": timing}[args.command](args)
 
 
 if __name__ == "__main__":

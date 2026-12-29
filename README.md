@@ -6,10 +6,11 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-12695d?labelColor=112d40"></a>
-  <a href="https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.1.0"><img alt="Release v0.1.0" src="https://img.shields.io/badge/release-v0.1.0-12695d?labelColor=112d40"></a>
+  <a href="https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0"><img alt="Release v0.2.0" src="https://img.shields.io/badge/release-v0.2.0-12695d?labelColor=112d40"></a>
   <a href="docs/verification.md"><img alt="Proved · 0 axioms" height="20" src="assets/logo/ifc-rattle-badge.svg"></a>
   <a href="#rule-coverage"><img alt="WHERE 1,403 / 1,404" src="https://img.shields.io/badge/WHERE-1%2C403%20%2F%201%2C404-12695d?labelColor=112d40"></a>
-  <a href="#quickstart"><img alt="30 Linux x86-64 binaries" src="https://img.shields.io/badge/binaries-30%20Linux%20x86--64-12695d?labelColor=112d40"></a>
+  <a href="mvdvm/README.md"><img alt="MVD 14 profiles" src="https://img.shields.io/badge/MVD-14%20profiles-12695d?labelColor=112d40"></a>
+  <a href="#quickstart"><img alt="31 Linux x86-64 binaries" src="https://img.shields.io/badge/binaries-31%20Linux%20x86--64-12695d?labelColor=112d40"></a>
   <a href="https://certify.ifclite.dev"><img alt="Live certifier at certify.ifclite.dev" src="https://img.shields.io/badge/live-certify.ifclite.dev-12695d?labelColor=112d40"></a>
 </p>
 
@@ -34,21 +35,22 @@ npx @ifc-lite/cli validate model.ifc --verified --rattle-docker
 
 ### Standalone Linux x86-64
 
-On a machine with AVX2, put an IFC4 model named `model.ifc` in your working directory. Download the [v0.1.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.1.0) and check its contents before running the tools.
+On a machine with AVX2, put an IFC4 model named `model.ifc` in your working directory. Download the [v0.2.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) and check its contents before running the tools.
 
 ```sh
-curl -fLO https://github.com/LTplus-AG/ifc-rattle/releases/download/v0.1.0/rattle-ifc-linux-x86_64.tar.gz
+curl -fLO https://github.com/LTplus-AG/ifc-rattle/releases/download/v0.2.0/rattle-ifc-linux-x86_64.tar.gz
 mkdir -p dist
 tar -xzf rattle-ifc-linux-x86_64.tar.gz -C dist
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The three programs read the same model. The first takes a revision selector. The other two read the corresponding schema bundle immediately before the IFC bytes.
+The programs read the same model. `ifc-certify` takes a revision selector; the others read a compiled schema or MVD profile bundle immediately before the IFC bytes.
 
 ```sh
 { printf 'C4\n'; cat model.ifc; } | dist/ifc-certify
 cat dist/ifc4.wherebin model.ifc | dist/ifc-where > where.txt
 cat dist/ifc4.typebin model.ifc | dist/ifc-type > types.txt
+cat dist/mvd/IFC4_RV_1_2.mvdbin model.ifc | dist/ifc-mvd > mvd.txt
 ```
 
 | Output | How to read it |
@@ -56,6 +58,7 @@ cat dist/ifc4.typebin model.ifc | dist/ifc-type > types.txt
 | [`ifc-certify`](certifycli/src/main.rt) | `CERTIFY 1` starts the report. Exit 0 means clean for these checks, 1 means findings, 2 means refusal, 3 means bad framing and 4 means an I/O error. |
 | [`ifc-where`](wherecli/src/main.rt) | Each `V rule_id instance_id verdict` ends in `0` for false, `1` for true or `2` for unknown. |
 | [`ifc-type`](typecli/src/main.rt) | Each `R` row gives an instance, class and status, followed by field spans, layouts and acceptance bits. |
+| [`ifc-mvd`](mvdcli/src/main.rt) | Reports header `ViewDefinition` claim (`H`), profile match (`M`), excluded classes (`X`), concept verdicts (`C`), and totals (`S`) across 14 compiled MVD profiles (including HVAC/MEP, Structural, SAV, Arch, Space Boundary, QTO, COBie/FM, and IFC4X3 Infra). |
 
 For the pinned IFC4X3 profile, use `C3` and the two `ifc4x3` bundles. Check all three exit codes. A successful VM run can still report failed or unknown rules.
 
@@ -111,6 +114,7 @@ Coverage counts compiled clauses. An individual evaluation can still return `UNK
 | [`IfcLocalPlacement`](placement/README.md) | Composes 3D placements as exact rational matrices and reports irrational cases with a witness. |
 | [Wrapped `SELECT`](reftypes/README.md) | Checks the wrapper, payload type and supported numeric bounds using exact decimals, including inside aggregates. |
 | [STEP strings](certify/README.md) | Checks ISO 10303-21 escapes in DATA, including the [C8 case](scoreboard/discrepancies.md#c8-the-contents-of-string-escapes-are-not-checked). Compact reports identify malformed strings by ID and byte span. |
+| [Model View Definitions (`ifc-mvd`)](mvdvm/README.md) | Proved 15-opcode graph-pattern VM + `FILE_DESCRIPTION` `ViewDefinition` claim extractor with **14 compiled profiles**: `IFC4_RV_1_2` (+ `_SUBSET`), `IFC4_DTV_1_1`, `IFC4X3_RV`, `IFC2X3_CV_2_0`, plus discipline profiles for **HVAC/MEP** (`IFC4_RV_1_2_MEP`, `IFC2X3_CV_2_0_MEP`), **Structural** (`IFC4_RV_1_2_STRUCT`, `IFC4_SAV`), **Architecture** (`IFC4_RV_1_2_ARCH`), **Energy Space Boundaries** (`IFC4_SPACE_BOUNDARY`), **QTO** (`IFC4_QTO`), **FM Handover / COBie** (`IFC4_FM_HANDOVER`), and **IFC4X3 Infrastructure** (`IFC4X3_INFRA`). |
 
 ## Performance
 
@@ -142,7 +146,7 @@ Holter Tower required **3,330,760** rule evaluations. The timing covers the rule
 
 ## Where validators disagree
 
-[The scoreboard](scoreboard/discrepancies.md) compares the validators on 634 open files that both could check. Many are small test fixtures. With `ifcopenshell.validate 0.9.0.post1` and EXPRESS rules enabled, the two tools agreed on **97.8%** of file verdicts when STEP header checks were excluded, and **74.76%** with them included. Across **2,567,172** `WHERE` verdicts, 1,019 differed, giving **99.96% agreement**.
+[The scoreboard](scoreboard/discrepancies.md) compares the validators on 634 open files that both could check. Many are small test fixtures. With `ifcopenshell.validate 0.9.0.post1` and EXPRESS rules enabled, the two tools agreed on **97.8%** of file verdicts when STEP header checks were excluded, and **74.8%** with them included. Across **2,670,415** `WHERE` verdicts, agreement is **99.96%**. With the O(N) `wherevm` engine, **0 of 614 dual-completed models** are slower than `ifcopenshell.validate` (**23.4×** aggregate CPU ratio on 1–10 MB, **16.9×** on > 10 MB; note ~1.8× host-load delta vs cached baseline), and 7 of 9 previously timed-out mega-models now finish (including 343 MB `O-S1` in 58.6 s, while `ifcopenshell` finishes 0 of 9). C8 string escapes and C9 numeric bounds are closed.
 
 The [conformance suite](conformance-vectors/README.md) uses hand-written expectations. **78 of 78 supported cases passed.** The adapter skipped two Part-21 cases outside the `certify` profile, complex instances and multiple DATA sections.
 
@@ -155,7 +159,7 @@ The [conformance suite](conformance-vectors/README.md) uses hand-written expecta
 
 ## Proof boundary
 
-[The codebase](paper/data/metrics.json) contains **92 crates** with **62 `#![total]` libraries** and **30 static Linux x86-64 binaries**. The [v0.1.0 release](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.1.0) reports **0 axioms, 0 `sorry`, 0 `unsafe`** and **288 negative proof controls rejected by AnTT**. Each control deliberately breaks a program to test whether its proof detects the change. The [paper artifact](paper/artifact/README.md) records 226 controls in an earlier snapshot.
+[The codebase](paper/data/metrics.json) contains **94 crates** with **63 `#![total]` libraries** and **31 static Linux x86-64 binaries**. The [v0.2.0 release](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) reports **0 axioms, 0 `sorry`, 0 `unsafe`** and **339 negative proof controls rejected by AnTT** (295 core/schema/where/certify + 44 MVD controls). Each control deliberately breaks a program to test whether its proof detects the change. The [paper artifact](paper/artifact/README.md) records 295 controls in the pre-MVD snapshot.
 
 - **Proved.** The [parser](docs/verification.md) matches its grammar, including the accepted prefix and error offset on refusal. The [VM](wherevm/README.md) implements its three-valued bytecode semantics. The [rule compiler](expwhere/README.md) accounts for each entity clause and proves lowering from its expression trees to bytecode.
 - **Tested assumptions.** People must check the specifications against the standards. Complex EXPRESS patterns and schema functions rely on tested recognizers. A checksum identifies supported function bodies. It cannot establish their meaning.
@@ -168,7 +172,7 @@ The [conformance suite](conformance-vectors/README.md) uses hand-written expecta
 | --- | --- |
 | Bytes and syntax | [`scanner`](scanner/) · [`parser`](parser/) · [`stepstr`](stepstr/) · [Trace format](docs/trace.md) |
 | EXPRESS | [`expschema`](expschema/) · [`exptype`](exptype/) · [`expwhere`](expwhere/) |
-| Rule evaluation | [`wherevm`](wherevm/) · [`reftypes`](reftypes/) · [`inverses`](inverses/) · [`uniqueness`](uniqueness/) |
+| Rule & MVD evaluation | [`wherevm`](wherevm/) · [`mvdvm`](mvdvm/) · [`reftypes`](reftypes/) · [`inverses`](inverses/) · [`uniqueness`](uniqueness/) |
 | Geometry and reports | [`placement`](placement/) · [`certify`](certify/) · [Exact geometry guide](docs/exact.md) · [Ledger format](ledger/README.md) |
 | Independent checks | [Conformance vectors](conformance-vectors/) · [Scoreboard](scoreboard/) · [Standards and errata](standards/) |
 | Research | [Paper and artifact](paper/) · [Proof review](docs/review.md) · [Research plan](docs/moonshot.md) |
@@ -202,7 +206,7 @@ bazel build //cli //parse //audit //objects //columns //segments \
   //exactcli //bigcli //decimalcli //framecli //layoutcli //conformcli \
   //aggcli //requiredcli //positivecli //negativecli //projectcli //logiccli //scalecli //composecli //bindingcli \
   //expcli //relcli //typecli //wherecli //placecli //certifycli //strcli \
-  //exptypecli //expwherecli
+  //exptypecli //expwherecli //mvdcli
 ./scripts/check.sh
 ```
 

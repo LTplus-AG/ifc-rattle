@@ -1,0 +1,989 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Lemmas
+use Rattle.mvdvm.crate.needs as needs
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use
+    ℕ, Bool, true, false, eqb, ltb, leb, cond, ◌||◌, ◌&&◌, List, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌%◌,
+    ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, Option, inl, inr, Some, None, length, take, drop, refl
+from std.Path use ap, subst, sym, ◌∙◌
+from std.List use append_assoc, append-nil
+from native.List use get_elem?, set, drop_of_length-le, drop-drop, length-set
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next, has_some, at_bound, at_back, at_front, at_set, at_set_same, at_set_other
+from Rattle.scanner.specs.Numbers use key_unique, key_first, class_clash
+from Rattle.scanner.specs.Spacing use trivia_unique
+from Rattle.scanner.specs.Groups use group_unique, group_clash
+from Rattle.mvdvm.specs use
+    Statement, Statements, Item, ItemOf, Items, FirstList, Each, Zipping, claim_at, claim, or_else, first_claim,
+    Declared, Node, Indexed, FactOf, Fact, ThingOf, Thing, find, look, bucket, or_find, among, digits, spaced, Count, plus, refs_at,
+    hits, incoming, inflow, refs_at, isa, at, Bundle, Checked, Column, Word, Run, Running, Many, Words, Blob, EntryAt, InstrAt, ConceptAt, TablesAt, ChoiceAt, RulesAt, BundleAt, Answered, Ran, Entry, Instr, Concept
+from Rattle.mvdvm.specs.Statements use found, later
+from Rattle.mvdvm.crate.proofs.Lemmas use *
+pub ruleset default_tactic = (with_elements, append_assoc, append-nil, drop_next, drop_of_length-le)
+
+-- ---- Texts
+
+pub same_text-returns-then-len-len-clause-unnamed-3 {𝓁} : needs.same_text-returns-then-len-len-clause-unnamed-3-goal {𝓁}
+same_text-returns-then-len-len-clause-unnamed-3 p = sym (same_text_short p.args.a.now p.args.b.now (grind default_tactic))
+
+pub same_text-returns-clause-sound {𝓁} : needs.same_text-returns-clause-sound-goal {𝓁}
+same_text-returns-clause-sound p _ = same_text_eq p.args.a.now p.args.b.now (grind default_tactic)
+
+-- ---- The header
+
+pub mark-returns-then-bytes-b-clause-complete {𝓁} : needs.mark-returns-then-bytes-b-clause-complete-goal {𝓁}
+mark-returns-then-bytes-b-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    let same = trivia_unique t.sound t.ended m.1 m.2 in
+    absurd (grind (same, at_bound p.args.bytes.now m.0 m.3))
+
+pub mark-returns-clause-complete {𝓁} : needs.mark-returns-clause-complete-goal {𝓁}
+mark-returns-clause-complete p j m =
+    let t = p.trivia-i.ensures in
+    grind (trivia_unique t.sound t.ended m.1 m.2)
+
+pub lead-returns-then-len-len-clause-complete {𝓁} : needs.lead-returns-then-len-len-clause-complete-goal {𝓁}
+lead-returns-then-len-len-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind eq
+
+pub lead-returns-then-not-same-clause-complete {𝓁} : needs.lead-returns-then-not-same-clause-complete-goal {𝓁}
+lead-returns-then-not-same-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind eq
+
+pub lead-returns-clause-complete {𝓁} : needs.lead-returns-clause-complete-goal {𝓁}
+lead-returns-clause-complete p end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.1 m.2 in
+    grind (p.mark.ensures.complete end (grind eq))
+
+pub keyword-returns-in_err-j-clause-complete {𝓁} : needs.keyword-returns-in_err-j-clause-complete-goal {𝓁}
+keyword-returns-in_err-j-clause-complete p i j m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let fst = key_first m.2 in
+    absurd (class_clash {b = fst.0} (p.keyword-j.ensures.refused p.in_err-j.is) (grind eq) fst.2)
+
+pub keyword-returns-clause-complete {𝓁} : needs.keyword-returns-clause-complete-goal {𝓁}
+keyword-returns-clause-complete p i j m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let key = p.keyword-j.ensures.sound _ p.in_ok-j.is in
+    let stop = p.keyword-j.ensures.maximal _ p.in_ok-j.is in
+    grind (eq, key_unique {j = j} key (grind eq) stop m.3)
+
+pub body-returns-in_err-j-clause-complete {𝓁} : needs.body-returns-in_err-j-clause-complete-goal {𝓁}
+body-returns-in_err-j-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    absurd (group_clash {i = j} (p.group-j.ensures.refused p.in_err-j.is) (grind eq))
+
+pub body-returns-in_err-end-clause-complete {𝓁} : needs.body-returns-in_err-end-clause-complete-goal {𝓁}
+body-returns-in_err-end-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let same = group_unique {j = j} (p.group-j.ensures.sound _ p.in_ok-j.is) (grind eq) in
+    grind (eq, same, p.mark-end.ensures.complete end (grind same))
+
+pub body-returns-clause-complete {𝓁} : needs.body-returns-clause-complete-goal {𝓁}
+body-returns-clause-complete p i j end m =
+    let t = p.trivia-i.ensures in
+    let eq = trivia_unique t.sound t.ended m.0 m.1 in
+    let same = group_unique {j = j} (p.group-j.ensures.sound _ p.in_ok-j.is) (grind eq) in
+    grind (eq, same, p.mark-end.ensures.complete end (grind same))
+
+-- What a keyword is doesn't depend on who reads it.
+pub statement-returns-in_err-i-clause-complete {𝓁} : needs.statement-returns-in_err-i-clause-complete-goal {𝓁}
+statement-returns-in_err-i-clause-complete p hit i j end m =
+    let k = p.keyword-k.ensures.complete m.0 m.1 m.2 in
+    grind (k, p.body-i.ensures.complete i j end (grind (k, m.4)))
+
+pub statement-returns-clause-sound {𝓁} : needs.statement-returns-clause-sound-goal {𝓁}
+statement-returns-clause-sound p hit i j end eq =
+    let k = p.in_ok-k.field-0 in
+    let b = p.in_ok-i.field-0 in
+    (k.0, k.1, p.keyword-k.ensures.sound _ _ p.in_ok-k.is, grind (p.same.ensures.refused p.if-same.is),
+     grind (eq, p.body-i.ensures.sound b.0 b.1 b.2 p.in_ok-i.is),
+     elim (split_bool p.same-2.result) [
+       | inl hy ↦ inl (grind (eq, hy), grind (p.same-2.ensures.value hy))
+       | inr hn ↦ inr (grind (eq, hn), grind (p.same-2.ensures.refused hn))
+     ])
+
+pub statement-returns-clause-complete {𝓁} : needs.statement-returns-clause-complete-goal {𝓁}
+statement-returns-clause-complete p hit i j end m =
+    let k = p.keyword-k.ensures.complete m.0 m.1 m.2 in
+    let b = p.body-i.ensures.complete i j end (grind (k, m.4)) in
+    elim m.5 [
+      | inl hy ↦ elim (split_bool p.same-2.result) [
+          | inl t ↦ grind (b, hy.0, t)
+          | inr f ↦ absurd (p.same-2.ensures.refused f (grind (k, hy.1)))
+        ]
+      | inr hn ↦ elim (split_bool p.same-2.result) [
+          | inl t ↦ absurd (hn.1 (grind (k, p.same-2.ensures.value t)))
+          | inr f ↦ grind (b, hn.0, f)
+        ]
+    ]
+
+next_statement : {bs tag : List ℕ} {i j start : ℕ} → Statements bs tag i j start
+    → (hit : Bool) × (a b end : ℕ) × Statement bs start tag hit a b end
+next_statement (found start end s) = (true, _, _, end, s)
+next_statement (later start end a b s _) = (false, a, b, end, s)
+
+-- The statement that was read is the only one that can stand there.
+hit_here : {bs tag : List ℕ} {i j start a b end : ℕ}
+    → ((hit : Bool) (x y z : ℕ) → Statement bs start tag hit x y z → (hit ≡ true) × (x ≡ a) × (y ≡ b) × (z ≡ end))
+    → Statements bs tag i j start → (i ≡ a) × (j ≡ b)
+hit_here only (found start end s) = let e = only true _ _ end s in (e.1, e.2)
+hit_here only (later start end a b s _) = absurd (grind (only false a b end s))
+
+go_on : {bs tag : List ℕ} {i j start a b end : ℕ}
+    → ((hit : Bool) (x y z : ℕ) → Statement bs start tag hit x y z → (hit ≡ false) × (x ≡ a) × (y ≡ b) × (z ≡ end))
+    → Statements bs tag i j start → Statements bs tag i j end
+go_on only (found start end s) = absurd (grind (only true _ _ end s))
+go_on {bs} {tag} {i} {j} only (later start end a b s rest) = subst (Statements bs tag i j) (only false a b end s).3 rest
+
+pub find_statement-returns-in_err-hit-clause-complete {𝓁} : needs.find_statement-returns-in_err-hit-clause-complete-goal {𝓁}
+find_statement-returns-in_err-hit-clause-complete p i j m =
+    let s = next_statement ((p.scan.invariant.1 i j).0 m) in
+    grind (p.statement-hit.ensures.complete s.0 s.1 s.2 s.3 s.4)
+
+pub find_statement-returns-then-hit-clause-sound {𝓁} : needs.find_statement-returns-then-hit-clause-sound-goal {𝓁}
+find_statement-returns-then-hit-clause-sound p i j eq =
+    let x = p.in_ok-hit.field-0 in
+    let ok = p.statement-hit.ensures.sound x.0 x.1 x.2 x.3 p.in_ok-hit.is in
+    (p.scan.invariant.1 i j).1 (found p.scan.pos x.3 (grind (ok, eq, p.if-hit.is)))
+
+pub find_statement-returns-then-hit-clause-complete {𝓁} : needs.find_statement-returns-then-hit-clause-complete-goal {𝓁}
+find_statement-returns-then-hit-clause-complete p i j m =
+    let x = p.in_ok-hit.field-0 in
+    let same = hit_here {a = x.1} {b = x.2} {end = x.3}
+          (λ hit a b z s. grind (p.statement-hit.ensures.complete hit a b z s, p.in_ok-hit.is, p.if-hit.is))
+          ((p.scan.invariant.1 i j).0 m) in
+    grind same
+
+pub find_statement-scan-preserved {𝓁} : needs.find_statement-scan-preserved-goal {𝓁}
+find_statement-scan-preserved p =
+    let x = p.in_ok-hit.field-0 in
+    let ok = p.statement-hit.ensures.sound x.0 x.1 x.2 x.3 p.in_ok-hit.is in
+    (grind (p.statement-hit.ensures.value x.0 x.1 x.2 x.3 p.in_ok-hit.is),
+     λ i j.
+       (λ m. go_on {a = x.1} {b = x.2} {end = x.3}
+           (λ hit a b z s. grind (p.statement-hit.ensures.complete hit a b z s, p.in_ok-hit.is, p.if-hit.is))
+           ((p.scan.invariant.1 i j).0 m),
+        λ m. (p.scan.invariant.1 i j).1 (later p.scan.pos x.3 x.1 x.2 (grind (ok, p.if-hit.is)) m)))
+
+pub header_args-returns-in_err-iso-clause-complete {𝓁} : needs.header_args-returns-in_err-iso-clause-complete-goal {𝓁}
+header_args-returns-in_err-iso-clause-complete p i j m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    grind (p.lead-iso.ensures.complete m.1 (grind (beg, m.4)))
+
+pub header_args-returns-in_err-head-clause-complete {𝓁} : needs.header_args-returns-in_err-head-clause-complete-goal {𝓁}
+header_args-returns-in_err-head-clause-complete p i j m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    let iso = p.lead-iso.ensures.complete m.1 (grind (beg, m.4)) in
+    grind (p.lead-head.ensures.complete m.2 (grind (iso, m.5)))
+
+pub header_args-returns-clause-complete {𝓁} : needs.header_args-returns-clause-complete-goal {𝓁}
+header_args-returns-clause-complete p i j m =
+    let beg = beginning_unique p.beginning-first.ensures.value.1 m.3 in
+    let iso = p.lead-iso.ensures.complete m.1 (grind (beg, m.4)) in
+    let head = p.lead-head.ensures.complete m.2 (grind (iso, m.5)) in
+    p.find_statement.ensures.complete i j (grind (head, m.6))
+
+pub items-returns-in_err-spans-clause-complete {𝓁} : needs.items-returns-in_err-spans-clause-complete-goal {𝓁}
+items-returns-in_err-spans-clause-complete p ts m = grind (p.split-spans.ensures.complete m.0 m.1)
+
+pub items-loop-span-preserved {𝓁} : needs.items-loop-span-preserved-goal {𝓁}
+items-loop-span-preserved p =
+    let bs = p.args.bytes.now in let s = p.in-Some.field-0.now in
+    let step = zip_step (ItemOf bs) p.in_ok-spans.field-0 p.loop-span.out s p.borrow-next.new p.item.result
+          (grind (default_tactic, p.loop-span.invariant)) p.item.ensures.sound p.item.ensures.complete in
+    grind (step, p.push.ensures.value)
+
+pub items-returns-clause-sound {𝓁} : needs.items-returns-clause-sound-goal {𝓁}
+items-returns-clause-sound p ts eq =
+    let all = zip_sound (ItemOf p.args.bytes.now) p.in_ok-spans.field-0 p.loop-span.out (grind (default_tactic, p.loop-span.invariant)) in
+    (p.in_ok-spans.field-0, p.split-spans.ensures.sound _ p.in_ok-spans.is, grind (all, eq))
+
+pub items-returns-clause-complete {𝓁} : needs.items-returns-clause-complete-goal {𝓁}
+items-returns-clause-complete p ts m =
+    let ss = p.split-spans.ensures.complete m.0 m.1 in
+    grind (zip_complete (ItemOf p.args.bytes.now) p.in_ok-spans.field-0 p.loop-span.out ts
+        (grind (default_tactic, p.loop-span.invariant)) (grind (ss, m.2, p.in_ok-spans.is)))
+
+pub first_list-returns-in_err-spans-clause-complete {𝓁} : needs.first_list-returns-in_err-spans-clause-complete-goal {𝓁}
+first_list-returns-in_err-spans-clause-complete p ts m = grind (p.split-spans.ensures.complete m.0 m.2)
+
+pub first_list-returns-then-len-eq0-clause-complete {𝓁} : needs.first_list-returns-then-len-eq0-clause-complete-goal {𝓁}
+first_list-returns-then-len-eq0-clause-complete p ts m =
+    absurd (grind (default_tactic, p.split-spans.ensures.complete m.0 m.2, at_bound m.0 0 m.3))
+
+pub first_list-returns-then-b-len-clause-complete {𝓁} : needs.first_list-returns-then-b-len-clause-complete-goal {𝓁}
+first_list-returns-then-b-len-clause-complete p ts m =
+    absurd (grind (default_tactic, p.split-spans.ensures.complete m.0 m.2, m.3, m.4, m.5))
+
+pub first_list-returns-clause-complete {𝓁} : needs.first_list-returns-clause-complete-goal {𝓁}
+first_list-returns-clause-complete p ts m =
+    let ss = p.split-spans.ensures.complete m.0 m.2 in
+    p.items.ensures.complete ts (grind (default_tactic, ss, m.3, m.6))
+
+pub header_strings-returns-in_err-i-clause-refused {𝓁} : needs.header_strings-returns-in_err-i-clause-refused-goal {𝓁}
+header_strings-returns-in_err-i-clause-refused p _ ts m = grind (p.header_args-i.ensures.complete m.0 m.1 m.2)
+
+pub header_strings-returns-in_err-i-clause-complete {𝓁} : needs.header_strings-returns-in_err-i-clause-complete-goal {𝓁}
+header_strings-returns-in_err-i-clause-complete p ts m = grind (p.header_args-i.ensures.complete m.0 m.1 m.2)
+
+pub header_strings-returns-clause-complete {𝓁} : needs.header_strings-returns-clause-complete-goal {𝓁}
+header_strings-returns-clause-complete p ts m =
+    let a = p.header_args-i.ensures.complete m.0 m.1 m.2 in
+    p.first_list.ensures.complete ts (grind (a, m.3))
+
+pub header_strings-returns-clause-refused {𝓁} : needs.header_strings-returns-clause-refused-goal {𝓁}
+header_strings-returns-clause-refused p none ts m =
+    let a = p.header_args-i.ensures.complete m.0 m.1 m.2 in
+    grind (none, p.first_list.ensures.complete ts (grind (a, m.3)))
+
+pub claim_at-returns-then-cps-ne91 {𝓁} : needs.claim_at-returns-then-cps-ne91-goal {𝓁}
+claim_at-returns-then-cps-ne91 p =
+    grind (default_tactic, drop-drop 14 p.args.pos p.args.cps.now, drop_next p.args.cps.now p.skip_spaces-open.result p.element-cps.is)
+
+pub claim_at-returns {𝓁} : needs.claim_at-returns-goal {𝓁}
+claim_at-returns p =
+    grind (default_tactic, drop-drop 14 p.args.pos p.args.cps.now, drop_next p.args.cps.now p.skip_spaces-open.result p.element-cps.is)
+
+claim_next : (cps : List ℕ) (i : ℕ) {c : ℕ} → get_elem? cps i ≡ Some c → claim_at (drop i cps) ≡ None
+    → claim (drop i cps) ≡ claim (drop (i + 1) cps)
+claim_next cps i {c} here hn =
+    let e = drop_next cps i here in
+    ap claim e ∙ ap (λ o. or_else o (claim (drop (i + 1) cps))) (ap claim_at (sym e) ∙ hn)
+
+pub claim-loop-i-preserved {𝓁} : needs.claim-loop-i-preserved-goal {𝓁}
+claim-loop-i-preserved p =
+    let here = has_some p.args.cps.now p.loop-i.i (grind default_tactic) in
+    let step = claim_next p.args.cps.now p.loop-i.i here.1 (grind default_tactic) in
+    grind (default_tactic, step)
+
+pub extract_view_def-returns-else-header_strings-clause-complete {𝓁} : needs.extract_view_def-returns-else-header_strings-clause-complete-goal {𝓁}
+extract_view_def-returns-else-header_strings-clause-complete p o m =
+    elim m [
+      | inl some ↦ grind (p.header_strings-texts.ensures.complete some.0 some.1)
+      | inr hn ↦ sym hn.1
+    ]
+
+pub extract_view_def-returns-clause-complete {𝓁} : needs.extract_view_def-returns-clause-complete-goal {𝓁}
+extract_view_def-returns-clause-complete p o m =
+    elim m [
+      | inl some ↦ grind (p.header_strings-texts.ensures.complete some.0 some.1, some.2)
+      | inr hn ↦ absurd (hn.0 _ (p.header_strings-texts.ensures.sound _ p.in-Some.is))
+    ]
+
+pub schema_matches-returns-else-header_strings-clause-complete {𝓁} : needs.schema_matches-returns-else-header_strings-clause-complete-goal {𝓁}
+schema_matches-returns-else-header_strings-clause-complete p m = grind (p.header_strings-texts.ensures.complete _ m.1)
+
+pub schema_matches-returns-then-len-ne1-clause-complete {𝓁} : needs.schema_matches-returns-then-len-ne1-clause-complete-goal {𝓁}
+schema_matches-returns-then-len-ne1-clause-complete p m =
+    absurd (grind (default_tactic, p.header_strings-texts.ensures.complete _ m.1))
+
+pub schema_matches-returns-else-deref-clause-complete {𝓁} : needs.schema_matches-returns-else-deref-clause-complete-goal {𝓁}
+schema_matches-returns-else-deref-clause-complete p m =
+    absurd (grind (default_tactic, p.header_strings-texts.ensures.complete _ m.1))
+
+pub schema_matches-returns-clause-complete {𝓁} : needs.schema_matches-returns-clause-complete-goal {𝓁}
+schema_matches-returns-clause-complete p m =
+    grind (default_tactic, p.header_strings-texts.ensures.complete _ m.1, m.2)
+
+pub claim_at-returns-then-open-len {𝓁} : needs.claim_at-returns-then-open-len-goal {𝓁}
+claim_at-returns-then-open-len p =
+    grind (default_tactic, drop-drop 14 p.args.pos p.args.cps.now, drop_of_length-le p.args.cps.now {i = p.skip_spaces-open.result} (grind default_tactic))
+
+-- ---- The graph
+
+pub build_index-loop-b-preserved {𝓁} : needs.build_index-loop-b-preserved-goal {𝓁}
+build_index-loop-b-preserved p =
+    (grind default_tactic, grind default_tactic,
+     λ j. grind (p.push.ensures.value, p.new.ensures.value, bucket_more p.loop-b.buckets j, p.loop-b.invariant.2 j))
+
+pub build_index-rows-preserved {𝓁} : needs.build_index-rows-preserved-goal {𝓁}
+build_index-rows-preserved p =
+    let n = p.in-Some.field-0.now in
+    (grind default_tactic, grind default_tactic, grind default_tactic,
+     λ id.
+       let step = index_next p.rows.buckets p.size.result p.rows.k n p.borrow-next.new p.element-value.value id
+             (grind default_tactic) (grind default_tactic) (grind default_tactic) in
+       grind (default_tactic, step, p.rows.invariant.3 id))
+
+pub targets-loop-id-preserved {𝓁} : needs.targets-loop-id-preserved-goal {𝓁}
+targets-loop-id-preserved p ns ix =
+    let here = p.locate.ensures.value ns ix in
+    let step = zip_step (λ id k. find 0 ns id ≡ Some k) p.args.ids.now p.loop-id.out p.in-Some.field-0.now p.borrow-next.new
+          p.in_ok-locate.field-0 (grind (default_tactic, p.loop-id.invariant ns ix)) (grind (here, p.in_ok-locate.is))
+          (λ z e. grind (here, p.in_ok-locate.is, e)) in
+    grind (step, p.push.ensures.value)
+
+pub targets-returns-clause-sound {𝓁} : needs.targets-returns-clause-sound-goal {𝓁}
+targets-returns-clause-sound p ns ix ks eq =
+    let all = zip_sound (λ id k. find 0 ns id ≡ Some k) p.args.ids.now p.loop-id.out (grind (default_tactic, p.loop-id.invariant ns ix)) in
+    grind (all, eq)
+
+pub targets-returns-clause-complete {𝓁} : needs.targets-returns-clause-complete-goal {𝓁}
+targets-returns-clause-complete p ns ix ks m =
+    grind (zip_complete (λ id k. find 0 ns id ≡ Some k) p.args.ids.now p.loop-id.out ks (grind (default_tactic, p.loop-id.invariant ns ix)) m)
+
+pub fact-returns-clause-complete {𝓁} : needs.fact-returns-clause-complete-goal {𝓁}
+fact-returns-clause-complete p ns ix f m =
+    let ids = p.collect-ids.ensures.complete m.2 (grind (default_tactic, m.3)) in
+    let ks = p.targets-ks.ensures.complete ns ix f.2 (grind (default_tactic, ids, m.4)) in
+    let d = p.describe-tag.ensures.complete f.0 f.1 (grind (default_tactic, m.5)) in
+    grind (default_tactic, ks, d)
+
+pub facts-returns-in_err-fact-clause-complete {𝓁} : needs.facts-returns-in_err-fact-clause-complete-goal {𝓁}
+facts-returns-in_err-fact-clause-complete p ns ix fs m =
+    absurd (zip_stuck (FactOf p.args.bytes.now ns) p.args.cells.now p.loop-cell.out fs p.in-Some.field-0.now p.borrow-next.new
+      (grind (default_tactic, p.loop-cell.invariant ns ix)) (λ f ok. grind (p.fact.ensures.complete ns ix f ok, p.in_err-fact.is)) m)
+
+pub facts-loop-cell-preserved {𝓁} : needs.facts-loop-cell-preserved-goal {𝓁}
+facts-loop-cell-preserved p ns ix =
+    let step = zip_step (FactOf p.args.bytes.now ns) p.args.cells.now p.loop-cell.out p.in-Some.field-0.now p.borrow-next.new
+          p.in_ok-fact.field-0 (grind (default_tactic, p.loop-cell.invariant ns ix)) (p.fact.ensures.sound ns ix _ p.in_ok-fact.is)
+          (λ z e. grind (p.fact.ensures.complete ns ix z e, p.in_ok-fact.is)) in
+    grind (step, p.push.ensures.value)
+
+pub facts-returns-clause-sound {𝓁} : needs.facts-returns-clause-sound-goal {𝓁}
+facts-returns-clause-sound p ns ix fs eq =
+    let all = zip_sound (FactOf p.args.bytes.now ns) p.args.cells.now p.loop-cell.out (grind (default_tactic, p.loop-cell.invariant ns ix)) in
+    grind (all, eq)
+
+pub facts-returns-clause-complete {𝓁} : needs.facts-returns-clause-complete-goal {𝓁}
+facts-returns-clause-complete p ns ix fs m =
+    grind (zip_complete (FactOf p.args.bytes.now ns) p.args.cells.now p.loop-cell.out fs (grind (default_tactic, p.loop-cell.invariant ns ix)) m)
+
+pub lift-returns-clause-sound {𝓁} : needs.lift-returns-clause-sound-goal {𝓁}
+lift-returns-clause-sound p ts eq =
+    let all = zip_sound (ThingOf p.args.bytes.now p.args.nodes.now) p.args.nodes.now p.loop-node.out (grind (default_tactic, p.loop-node.invariant)) in
+    grind (all, eq)
+
+pub among-returns {𝓁} : needs.among-returns-goal {𝓁}
+among-returns p =
+    let ps = p.args.parents.now in let a = p.args.class in let cs = p.args.choices.now in
+    elim (split_bool p.accepts.result) [
+      | inl hy ↦ hy ∙ sym (accepts_among ps a cs (p.accepts.ensures.sound hy))
+      | inr hn ↦ elim (split_bool (among ps a cs)) [
+          | inl t ↦ absurd (p.accepts.ensures.refused hn (among_accepts ps a cs t))
+          | inr f ↦ hn ∙ sym f
+        ]
+    ]
+
+-- ---- The machine
+
+scatter_step : (old now : Column) (k : ℕ) (m v : Count) (rest all : List ℕ)
+    → get_elem? now k ≡ Some v
+    → ((j : ℕ) (y : Count) → get_elem? now j ≡ Some y
+        → (x : Count) × (get_elem? old j ≡ Some x) × (hits (k ∷ rest) j m y ≡ hits all j m x))
+    → (j : ℕ) (y : Count) → get_elem? (set now k (plus v m)) j ≡ Some y
+    → (x : Count) × (get_elem? old j ≡ Some x) × (hits rest j m y ≡ hits all j m x)
+scatter_step old now k m v rest all spot inv j y h =
+    elim (at_set now k j (plus v m) h) [
+      | inl same ↦ let i = inv j v (grind (same.0, spot)) in (i.0, i.1, grind (same, i.2))
+      | inr other ↦ let i = inv j y other.1 in (i.0, i.1, grind (other.0, i.2))
+    ]
+
+scatter_skip : (old now : Column) (k : ℕ) (m : Count) (rest all : List ℕ)
+    → length now ≤ k
+    → ((j : ℕ) (y : Count) → get_elem? now j ≡ Some y
+        → (x : Count) × (get_elem? old j ≡ Some x) × (hits (k ∷ rest) j m y ≡ hits all j m x))
+    → (j : ℕ) (y : Count) → get_elem? now j ≡ Some y
+    → (x : Count) × (get_elem? old j ≡ Some x) × (hits rest j m y ≡ hits all j m x)
+scatter_skip old now k m rest all far inv j y h =
+    let i = inv j y h in let differ : k ≢ j = grind (at_bound now j h, far) in (i.0, i.1, grind (differ, i.2))
+
+pub scatter-loop-k-preserved {𝓁} : needs.scatter-loop-k-preserved-goal {𝓁}
+scatter-loop-k-preserved p =
+    let k = p.in-Some.field-0.now in
+    let split : p.loop-k.k-iterator ≡ k ∷ p.borrow-next.new = grind default_tactic in
+    let inv : (j : ℕ) (y : Count) → get_elem? p.loop-k.out j ≡ Some y
+        → (x : Count) × (get_elem? p.args.out j ≡ Some x) × (hits (k ∷ p.borrow-next.new) j p.args.m y ≡ hits p.args.ks.now j p.args.m x)
+        = λ j y h. let i = p.loop-k.invariant.1 j y h in (i.0, i.1, grind (split, i.2)) in
+    elim p.if-k-len.branch [
+      | inl t ↦
+          let e : p.if-k-len.out ≡ set p.loop-k.out k (plus t.element-value.value p.args.m) = grind default_tactic in
+          (grind (e, p.loop-k.invariant.0, length-set p.loop-k.out k (plus t.element-value.value p.args.m)),
+           λ j y h. scatter_step p.args.out p.loop-k.out k p.args.m t.element-value.value p.borrow-next.new p.args.ks.now
+             (grind default_tactic) inv j y (grind (e, h)))
+      | inr f ↦
+          (grind (f.out-is, p.loop-k.invariant.0),
+           λ j y h. scatter_skip p.args.out p.loop-k.out k p.args.m p.borrow-next.new p.args.ks.now
+             (grind default_tactic) inv j y (grind (f.out-is, h)))
+    ]
+
+pub follow_inverse-zero-preserved {𝓁} : needs.follow_inverse-zero-preserved-goal {𝓁}
+follow_inverse-zero-preserved p =
+    (grind default_tactic,
+     λ k y h. zero_step p.zero.out p.zero.invariant.1 k y (grind (h, p.push.ensures.value)))
+  where
+    zero_step : (out : List Count) → ((k : ℕ) (y : Count) → get_elem? out k ≡ Some y → y ≡ (0, 0))
+        → (k : ℕ) (y : Count) → get_elem? (out ++ [ (0, 0) ]) k ≡ Some y → y ≡ (0, 0)
+    zero_step [] all zero y h = grind h
+    zero_step [] all (suc k) y h = absurd (grind h)
+    zero_step (x ∷ xs) all zero y h = all 0 y h
+    zero_step (x ∷ xs) all (suc k) y h = zero_step xs (λ k. all (suc k)) k y h
+
+pub follow_inverse-rows-preserved {𝓁} : needs.follow_inverse-rows-preserved-goal {𝓁}
+follow_inverse-rows-preserved p =
+    let t = p.in-Some-next.field-0.now in
+    let split : p.rows.rows-iterator ≡ t ∷ p.borrow-next-2.new = grind default_tactic in
+    elim p.after-if-isa.branch [
+      | inl w ↦
+          let refs : refs_at t p.args.slot ≡ w.deref-then-slot-len.result.now = grind default_tactic in
+          (grind default_tactic, grind default_tactic,
+           λ k y h.
+             let s = w.scatter-out.ensures.value.1 k y (grind (w.out-is, h)) in
+             let i = p.rows.invariant.2 k s.0 s.1 in
+             grind (split, s.2, i, refs, p.isa.ensures.value, w.if-isa.is, w.at.ensures.value, p.r.is))
+      | inr w ↦
+          (grind default_tactic, grind default_tactic,
+           λ k y h.
+             let i = p.rows.invariant.2 k y (grind (w.out-is, h)) in
+             elim w.not-then-isa.branch [
+               | inl off ↦ grind (split, i, p.isa.ensures.value, off.if-isa.is, p.r.is)
+               | inr far ↦
+                   let refs : refs_at t p.args.slot ≡ [] = grind default_tactic in
+                   grind (split, i, refs, p.isa.ensures.value, far.if-isa.is, p.r.is)
+             ])
+    ]
+
+pub follow_inverse-returns {𝓁} : needs.follow_inverse-returns-goal {𝓁}
+follow_inverse-returns p =
+    let ps = p.args.parents.now in let col = p.args.column.now in let ts = p.args.things.now in
+    same_column p.rows.out _
+      (grind (p.rows.invariant.0, inflow_length ps col p.args.class p.args.slot ts 0 ts))
+      (λ k x y hx hy.
+        let there = inflow_at ps col p.args.class p.args.slot ts 0 ts k y hy in
+        let i = p.rows.invariant.2 k x hx in
+        let done : p.rows.rows-iterator ≡ [] = grind default_tactic in
+        grind (there, i, done))
+
+pub put_number-returns {𝓁} : needs.put_number-returns-goal {𝓁}
+put_number-returns p = grind (default_tactic, number_digits p.field.ensures.value p.args.n omega, append_assoc p.args.out [ 32 ] (digits (suc p.args.n) p.args.n))
+
+pub check-returns-clause-sound {𝓁} : needs.check-returns-clause-sound-goal {𝓁}
+check-returns-clause-sound p r eq =
+    let ns = p.in_ok-_rows.field-0.1 in
+    (p.valid_bundle.ensures.sound p.if-not-valid_bundle.is,
+     grind (default_tactic, p.schema_matches.ensures.sound p.if-not-schema_matches.is),
+     p.in_ok-_rows.field-0.0, ns,
+     grind (default_tactic, p.load-_rows.ensures.sound _ _ p.in_ok-_rows.is),
+     grind default_tactic, p.in_ok-things.field-0,
+     grind (default_tactic, p.lift-things.ensures.sound _ p.in_ok-things.is),
+     p.extract_view_def-declared.result, p.extract_view_def-declared.ensures.sound,
+     grind (default_tactic, eq))
+
+pub check-returns-clause-complete {𝓁} : needs.check-returns-clause-complete-goal {𝓁}
+check-returns-clause-complete p r m =
+    let l = p.load-_rows.ensures.complete m.2 m.3 (grind (default_tactic, m.4)) in
+    let same : p.in_ok-_rows.field-0.1 ≡ m.3 = grind (l, p.in_ok-_rows.is) in
+    let t = p.lift-things.ensures.complete m.6 (grind (default_tactic, same, m.7)) in
+    let d = p.extract_view_def-declared.ensures.complete m.8 m.9 in
+    grind (default_tactic, t, d, m.10)
+
+-- ---- The input
+
+
+pub read_numbers-items-preserved {𝓁} : needs.read_numbers-items-preserved-goal {𝓁}
+read_numbers-items-preserved p  =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out (suc l) p.items.here = subst (λ m. Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out m p.items.here) some p.items.invariant in
+    let step = run_step (Word p.args.bytes.now) p.args.n p.args.i l p.items.here p.in_ok-x.field-0.1 p.items.out p.in_ok-x.field-0.0 old
+          (p.read_word-x.ensures.sound _ _ p.in_ok-x.is) (λ y j r. agree p.in_ok-x.is (p.read_word-x.ensures.complete y j r)) in
+    grind (step, p.push.ensures.value, some)
+
+
+pub read_texts-items-preserved {𝓁} : needs.read_texts-items-preserved-goal {𝓁}
+read_texts-items-preserved p  =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ m. Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out m p.items.here) some p.items.invariant in
+    let step = run_step (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here p.in_ok-x.field-0.1 p.items.out p.in_ok-x.field-0.0 old
+          (p.read_words-x.ensures.sound _ _ p.in_ok-x.is) (λ y j r. agree p.in_ok-x.is (p.read_words-x.ensures.complete y j r)) in
+    grind (step, p.push.ensures.value, some)
+
+
+pub read_entries-items-preserved {𝓁} : needs.read_entries-items-preserved-goal {𝓁}
+read_entries-items-preserved p  =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ m. Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out m p.items.here) some p.items.invariant in
+    let step = run_step (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here p.in_ok-x.field-0.1 p.items.out p.in_ok-x.field-0.0 old
+          (p.read_entry-x.ensures.sound _ _ p.in_ok-x.is) (λ y j r. agree p.in_ok-x.is (p.read_entry-x.ensures.complete y j r)) in
+    grind (step, p.push.ensures.value, some)
+
+
+pub read_program-items-preserved {𝓁} : needs.read_program-items-preserved-goal {𝓁}
+read_program-items-preserved p  =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ m. Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out m p.items.here) some p.items.invariant in
+    let step = run_step (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here p.in_ok-x.field-0.1 p.items.out p.in_ok-x.field-0.0 old
+          (p.read_instr-x.ensures.sound _ _ p.in_ok-x.is) (λ y j r. agree p.in_ok-x.is (p.read_instr-x.ensures.complete y j r)) in
+    grind (step, p.push.ensures.value, some)
+
+
+pub read_concepts-items-preserved {𝓁} : needs.read_concepts-items-preserved-goal {𝓁}
+read_concepts-items-preserved p  =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ m. Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out m p.items.here) some p.items.invariant in
+    let step = run_step (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here p.in_ok-x.field-0.1 p.items.out p.in_ok-x.field-0.0 old
+          (p.read_concept-x.ensures.sound _ _ p.in_ok-x.is) (λ y j r. agree p.in_ok-x.is (p.read_concept-x.ensures.complete y j r)) in
+    grind (step, p.push.ensures.value, some)
+
+-- ---- Reads in a row: each one is the only reading from its place
+
+pub read_numbers-returns-in_err-x-clause-complete {𝓁} : needs.read_numbers-returns-in_err-x-clause-complete-goal {𝓁}
+read_numbers-returns-in_err-x-clause-complete p x j m =
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out (suc l) p.items.here = subst (λ q. Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out q p.items.here) some p.items.invariant in
+    absurd (run_stuck (Word p.args.bytes.now) p.args.n p.args.i l p.items.here j p.items.out x old
+      (λ y k r. grind (p.read_word-x.ensures.complete y k r, p.in_err-x.is)) m)
+
+pub read_numbers-returns-clause-sound {𝓁} : needs.read_numbers-returns-clause-sound-goal {𝓁}
+read_numbers-returns-clause-sound p x j eq =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out 0 p.items.here =
+          subst (λ q. Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out q p.items.here) none p.items.invariant in
+    let r = run_sound (Word p.args.bytes.now) p.args.n p.args.i p.items.here p.items.out old in
+    grind (r, eq)
+
+pub read_numbers-returns-clause-complete {𝓁} : needs.read_numbers-returns-clause-complete-goal {𝓁}
+read_numbers-returns-clause-complete p x j m =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out 0 p.items.here =
+          subst (λ q. Running (Word p.args.bytes.now) p.args.n p.args.i p.items.out q p.items.here) none p.items.invariant in
+    let e = run_complete (Word p.args.bytes.now) p.args.n p.args.i p.items.here j p.items.out x old m in
+    grind e
+
+pub read_texts-returns-in_err-n-clause-complete {𝓁} : needs.read_texts-returns-in_err-n-clause-complete-goal {𝓁}
+read_texts-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_texts-returns-in_err-x-clause-complete {𝓁} : needs.read_texts-returns-in_err-x-clause-complete-goal {𝓁}
+read_texts-returns-in_err-x-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ q. Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) some p.items.invariant in
+    absurd (run_stuck (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here j p.items.out x old
+      (λ y k r. grind (p.read_words-x.ensures.complete y k r, p.in_err-x.is)) (subst (λ q. Run (Words p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (Words p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)))
+
+pub read_texts-returns-clause-sound {𝓁} : needs.read_texts-returns-clause-sound-goal {𝓁}
+read_texts-returns-clause-sound p x j eq =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let r = run_sound (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here p.items.out old in
+    let w = p.read_word-n.ensures.sound _ _ p.in_ok-n.is in
+    (p.in_ok-n.field-0.0, p.in_ok-n.field-0.1, w, grind (r, eq))
+
+pub read_texts-returns-clause-complete {𝓁} : needs.read_texts-returns-clause-complete-goal {𝓁}
+read_texts-returns-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let e = run_complete (Words p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here j p.items.out x old (subst (λ q. Run (Words p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (Words p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)) in
+    grind e
+
+pub read_entries-returns-in_err-n-clause-complete {𝓁} : needs.read_entries-returns-in_err-n-clause-complete-goal {𝓁}
+read_entries-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_entries-returns-in_err-x-clause-complete {𝓁} : needs.read_entries-returns-in_err-x-clause-complete-goal {𝓁}
+read_entries-returns-in_err-x-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ q. Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) some p.items.invariant in
+    absurd (run_stuck (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here j p.items.out x old
+      (λ y k r. grind (p.read_entry-x.ensures.complete y k r, p.in_err-x.is)) (subst (λ q. Run (EntryAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (EntryAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)))
+
+pub read_entries-returns-clause-sound {𝓁} : needs.read_entries-returns-clause-sound-goal {𝓁}
+read_entries-returns-clause-sound p x j eq =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let r = run_sound (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here p.items.out old in
+    let w = p.read_word-n.ensures.sound _ _ p.in_ok-n.is in
+    (p.in_ok-n.field-0.0, p.in_ok-n.field-0.1, w, grind (r, eq))
+
+pub read_entries-returns-clause-complete {𝓁} : needs.read_entries-returns-clause-complete-goal {𝓁}
+read_entries-returns-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let e = run_complete (EntryAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here j p.items.out x old (subst (λ q. Run (EntryAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (EntryAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)) in
+    grind e
+
+pub read_program-returns-in_err-n-clause-complete {𝓁} : needs.read_program-returns-in_err-n-clause-complete-goal {𝓁}
+read_program-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_program-returns-in_err-x-clause-complete {𝓁} : needs.read_program-returns-in_err-x-clause-complete-goal {𝓁}
+read_program-returns-in_err-x-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ q. Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) some p.items.invariant in
+    absurd (run_stuck (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here j p.items.out x old
+      (λ y k r. grind (p.read_instr-x.ensures.complete y k r, p.in_err-x.is)) (subst (λ q. Run (InstrAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (InstrAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)))
+
+pub read_program-returns-clause-sound {𝓁} : needs.read_program-returns-clause-sound-goal {𝓁}
+read_program-returns-clause-sound p x j eq =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let r = run_sound (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here p.items.out old in
+    let w = p.read_word-n.ensures.sound _ _ p.in_ok-n.is in
+    (p.in_ok-n.field-0.0, p.in_ok-n.field-0.1, w, grind (r, eq))
+
+pub read_program-returns-clause-complete {𝓁} : needs.read_program-returns-clause-complete-goal {𝓁}
+read_program-returns-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let e = run_complete (InstrAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here j p.items.out x old (subst (λ q. Run (InstrAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (InstrAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)) in
+    grind e
+
+pub read_concepts-returns-in_err-n-clause-complete {𝓁} : needs.read_concepts-returns-in_err-n-clause-complete-goal {𝓁}
+read_concepts-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_concepts-returns-in_err-x-clause-complete {𝓁} : needs.read_concepts-returns-in_err-x-clause-complete-goal {𝓁}
+read_concepts-returns-in_err-x-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let l = p.items.left - 1 in
+    let some : p.items.left ≡ suc l = grind default_tactic in
+    let old : Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out (suc l) p.items.here = subst (λ q. Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) some p.items.invariant in
+    absurd (run_stuck (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 l p.items.here j p.items.out x old
+      (λ y k r. grind (p.read_concept-x.ensures.complete y k r, p.in_err-x.is)) (subst (λ q. Run (ConceptAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (ConceptAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)))
+
+pub read_concepts-returns-clause-sound {𝓁} : needs.read_concepts-returns-clause-sound-goal {𝓁}
+read_concepts-returns-clause-sound p x j eq =
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let r = run_sound (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here p.items.out old in
+    let w = p.read_word-n.ensures.sound _ _ p.in_ok-n.is in
+    (p.in_ok-n.field-0.0, p.in_ok-n.field-0.1, w, grind (r, eq))
+
+pub read_concepts-returns-clause-complete {𝓁} : needs.read_concepts-returns-clause-complete-goal {𝓁}
+read_concepts-returns-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    let a0 = agree p.in_ok-n.is c0 in
+    let none : p.items.left ≡ 0 = grind default_tactic in
+    let old : Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out 0 p.items.here =
+          subst (λ q. Running (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.out q p.items.here) none p.items.invariant in
+    let e = run_complete (ConceptAt p.args.bytes.now) p.in_ok-n.field-0.0 p.in_ok-n.field-0.1 p.items.here j p.items.out x old (subst (λ q. Run (ConceptAt p.args.bytes.now) q p.in_ok-n.field-0.1 x j) (sym a0.0) (subst (λ q. Run (ConceptAt p.args.bytes.now) m.0 q x j) (sym a0.1) m.3)) in
+    grind e
+
+pub read_words-returns-in_err-n-clause-complete {𝓁} : needs.read_words-returns-in_err-n-clause-complete-goal {𝓁}
+read_words-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_blob-returns-in_err-n-clause-complete {𝓁} : needs.read_blob-returns-in_err-n-clause-complete-goal {𝓁}
+read_blob-returns-in_err-n-clause-complete p x j m =
+    let c0 = p.read_word-n.ensures.complete m.0 m.1 m.2 in
+    absurd (grind (c0, p.in_err-n.is))
+
+pub read_entry-returns-in_err-name-clause-complete {𝓁} : needs.read_entry-returns-in_err-name-clause-complete-goal {𝓁}
+read_entry-returns-in_err-name-clause-complete p x j m =
+    let c0 = p.read_blob-name.ensures.complete x.0 m.0 m.3 in
+    absurd (grind (c0, p.in_err-name.is))
+
+pub read_entry-returns-in_err-policy-clause-complete {𝓁} : needs.read_entry-returns-in_err-policy-clause-complete-goal {𝓁}
+read_entry-returns-in_err-policy-clause-complete p x j m =
+    let c0 = p.read_blob-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_blob-policy.ensures.complete x.1 m.1 (subst (λ q. Blob p.args.bytes.now q x.1 m.1) (sym a0.1) m.4) in
+    absurd (grind (c1, p.in_err-policy.is))
+
+pub read_entry-returns-in_err-flag-clause-complete {𝓁} : needs.read_entry-returns-in_err-flag-clause-complete-goal {𝓁}
+read_entry-returns-in_err-flag-clause-complete p x j m =
+    let c0 = p.read_blob-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_blob-policy.ensures.complete x.1 m.1 (subst (λ q. Blob p.args.bytes.now q x.1 m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-policy.is c1 in
+    let c2 = p.read_word-flag.ensures.complete m.2 j (subst (λ q. Word p.args.bytes.now q m.2 j) (sym a1.1) m.5) in
+    absurd (grind (c2, p.in_err-flag.is))
+
+pub read_instr-returns-in_err-ns-clause-complete {𝓁} : needs.read_instr-returns-in_err-ns-clause-complete-goal {𝓁}
+read_instr-returns-in_err-ns-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3 ] m.0 m.1 in
+    absurd (grind (c0, p.in_err-ns.is))
+
+pub read_instr-returns-in_err-text-clause-complete {𝓁} : needs.read_instr-returns-in_err-text-clause-complete-goal {𝓁}
+read_instr-returns-in_err-text-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3 ] m.0 m.1 in
+    let a0 = agree p.in_ok-ns.is c0 in
+    let c1 = p.read_words-text.ensures.complete x.4 j (subst (λ q. Words p.args.bytes.now q x.4 j) (sym a0.1) m.3) in
+    absurd (grind (c1, p.in_err-text.is))
+
+pub read_instr-returns-clause-complete {𝓁} : needs.read_instr-returns-clause-complete-goal {𝓁}
+read_instr-returns-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3 ] m.0 m.1 in
+    let a0 = agree p.in_ok-ns.is c0 in
+    let c1 = p.read_words-text.ensures.complete x.4 j (subst (λ q. Words p.args.bytes.now q x.4 j) (sym a0.1) m.3) in
+    let a1 = agree p.in_ok-text.is c1 in
+    grind (default_tactic, a0, a1, m)
+
+pub read_instr-returns-then-len-ne4-clause-complete {𝓁} : needs.read_instr-returns-then-len-ne4-clause-complete-goal {𝓁}
+read_instr-returns-then-len-ne4-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3 ] m.0 m.1 in
+    let a0 = agree p.in_ok-ns.is c0 in
+    grind (default_tactic, a0, m)
+
+pub read_instr-returns-then-deref-gt255-clause-complete {𝓁} : needs.read_instr-returns-then-deref-gt255-clause-complete-goal {𝓁}
+read_instr-returns-then-deref-gt255-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3 ] m.0 m.1 in
+    let a0 = agree p.in_ok-ns.is c0 in
+    grind (default_tactic, a0, m)
+
+pub read_concept-returns-in_err-ns-clause-complete {𝓁} : needs.read_concept-returns-in_err-ns-clause-complete-goal {𝓁}
+read_concept-returns-in_err-ns-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3, x.4, x.5, x.6 ] j m in
+    absurd (grind (c0, p.in_err-ns.is))
+
+pub read_concept-returns-clause-complete {𝓁} : needs.read_concept-returns-clause-complete-goal {𝓁}
+read_concept-returns-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3, x.4, x.5, x.6 ] j m in
+    let a0 = agree p.in_ok-ns.is c0 in
+    grind (default_tactic, a0, m)
+
+pub read_concept-returns-then-len-ne7-clause-complete {𝓁} : needs.read_concept-returns-then-len-ne7-clause-complete-goal {𝓁}
+read_concept-returns-then-len-ne7-clause-complete p x j m =
+    let c0 = p.read_numbers-ns.ensures.complete [ x.0, x.1, x.2, x.3, x.4, x.5, x.6 ] j m in
+    let a0 = agree p.in_ok-ns.is c0 in
+    grind (default_tactic, a0, m)
+
+pub read_tables-returns-in_err-names-clause-complete {𝓁} : needs.read_tables-returns-in_err-names-clause-complete-goal {𝓁}
+read_tables-returns-in_err-names-clause-complete p x j m =
+    let c0 = p.read_texts-names.ensures.complete x.0 m.0 m.2 in
+    absurd (grind (c0, p.in_err-names.is))
+
+pub read_tables-returns-in_err-table-clause-complete {𝓁} : needs.read_tables-returns-in_err-table-clause-complete-goal {𝓁}
+read_tables-returns-in_err-table-clause-complete p x j m =
+    let c0 = p.read_texts-names.ensures.complete x.0 m.0 m.2 in
+    let a0 = agree p.in_ok-names.is c0 in
+    let c1 = p.read_entries-table.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (EntryAt p.args.bytes.now) q x.1 m.1) (sym a0.1) m.3) in
+    absurd (grind (c1, p.in_err-table.is))
+
+pub read_tables-returns-in_err-parents-clause-complete {𝓁} : needs.read_tables-returns-in_err-parents-clause-complete-goal {𝓁}
+read_tables-returns-in_err-parents-clause-complete p x j m =
+    let c0 = p.read_texts-names.ensures.complete x.0 m.0 m.2 in
+    let a0 = agree p.in_ok-names.is c0 in
+    let c1 = p.read_entries-table.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (EntryAt p.args.bytes.now) q x.1 m.1) (sym a0.1) m.3) in
+    let a1 = agree p.in_ok-table.is c1 in
+    let c2 = p.read_words-parents.ensures.complete x.2 j (subst (λ q. Words p.args.bytes.now q x.2 j) (sym a1.1) m.4) in
+    absurd (grind (c2, p.in_err-parents.is))
+
+pub read_tables-returns-clause-complete {𝓁} : needs.read_tables-returns-clause-complete-goal {𝓁}
+read_tables-returns-clause-complete p x j m =
+    let c0 = p.read_texts-names.ensures.complete x.0 m.0 m.2 in
+    let a0 = agree p.in_ok-names.is c0 in
+    let c1 = p.read_entries-table.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (EntryAt p.args.bytes.now) q x.1 m.1) (sym a0.1) m.3) in
+    let a1 = agree p.in_ok-table.is c1 in
+    let c2 = p.read_words-parents.ensures.complete x.2 j (subst (λ q. Words p.args.bytes.now q x.2 j) (sym a1.1) m.4) in
+    let a2 = agree p.in_ok-parents.is c2 in
+    grind (default_tactic, a0, a1, a2, m)
+
+pub read_choice-returns-in_err-name-clause-complete {𝓁} : needs.read_choice-returns-in_err-name-clause-complete-goal {𝓁}
+read_choice-returns-in_err-name-clause-complete p x j m =
+    let c0 = p.read_words-name.ensures.complete x.0 m.0 m.3 in
+    absurd (grind (c0, p.in_err-name.is))
+
+pub read_choice-returns-in_err-claims-clause-complete {𝓁} : needs.read_choice-returns-in_err-claims-clause-complete-goal {𝓁}
+read_choice-returns-in_err-claims-clause-complete p x j m =
+    let c0 = p.read_words-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_texts-claims.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (Words p.args.bytes.now) q x.1 m.1) (sym a0.1) m.4) in
+    absurd (grind (c1, p.in_err-claims.is))
+
+pub read_choice-returns-in_err-allowed-1-clause-complete {𝓁} : needs.read_choice-returns-in_err-allowed-1-clause-complete-goal {𝓁}
+read_choice-returns-in_err-allowed-1-clause-complete p x j m =
+    let c0 = p.read_words-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_texts-claims.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (Words p.args.bytes.now) q x.1 m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-claims.is c1 in
+    let c2 = p.read_words-allowed-1.ensures.complete x.2 m.2 (subst (λ q. Words p.args.bytes.now q x.2 m.2) (sym a1.1) m.5) in
+    absurd (grind (c2, p.in_err-allowed-1.is))
+
+pub read_choice-returns-in_err-excluded-clause-complete {𝓁} : needs.read_choice-returns-in_err-excluded-clause-complete-goal {𝓁}
+read_choice-returns-in_err-excluded-clause-complete p x j m =
+    let c0 = p.read_words-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_texts-claims.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (Words p.args.bytes.now) q x.1 m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-claims.is c1 in
+    let c2 = p.read_words-allowed-1.ensures.complete x.2 m.2 (subst (λ q. Words p.args.bytes.now q x.2 m.2) (sym a1.1) m.5) in
+    let a2 = agree p.in_ok-allowed-1.is c2 in
+    let c3 = p.read_words-excluded.ensures.complete x.3 j (subst (λ q. Words p.args.bytes.now q x.3 j) (sym a2.1) m.6) in
+    absurd (grind (c3, p.in_err-excluded.is))
+
+pub read_choice-returns-clause-complete {𝓁} : needs.read_choice-returns-clause-complete-goal {𝓁}
+read_choice-returns-clause-complete p x j m =
+    let c0 = p.read_words-name.ensures.complete x.0 m.0 m.3 in
+    let a0 = agree p.in_ok-name.is c0 in
+    let c1 = p.read_texts-claims.ensures.complete x.1 m.1 (subst (λ q. Many p.args.bytes.now (Words p.args.bytes.now) q x.1 m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-claims.is c1 in
+    let c2 = p.read_words-allowed-1.ensures.complete x.2 m.2 (subst (λ q. Words p.args.bytes.now q x.2 m.2) (sym a1.1) m.5) in
+    let a2 = agree p.in_ok-allowed-1.is c2 in
+    let c3 = p.read_words-excluded.ensures.complete x.3 j (subst (λ q. Words p.args.bytes.now q x.3 j) (sym a2.1) m.6) in
+    let a3 = agree p.in_ok-excluded.is c3 in
+    grind (default_tactic, a0, a1, a2, a3, m)
+
+pub read_rules-returns-in_err-program-clause-complete {𝓁} : needs.read_rules-returns-in_err-program-clause-complete-goal {𝓁}
+read_rules-returns-in_err-program-clause-complete p x j m =
+    let c0 = p.read_program-program.ensures.complete x.0 m.0 m.1 in
+    absurd (grind (c0, p.in_err-program.is))
+
+pub read_rules-returns-in_err-concepts-clause-complete {𝓁} : needs.read_rules-returns-in_err-concepts-clause-complete-goal {𝓁}
+read_rules-returns-in_err-concepts-clause-complete p x j m =
+    let c0 = p.read_program-program.ensures.complete x.0 m.0 m.1 in
+    let a0 = agree p.in_ok-program.is c0 in
+    let c1 = p.read_concepts-concepts.ensures.complete x.1 j (subst (λ q. Many p.args.bytes.now (ConceptAt p.args.bytes.now) q x.1 j) (sym a0.1) m.2) in
+    absurd (grind (c1, p.in_err-concepts.is))
+
+pub read_rules-returns-clause-complete {𝓁} : needs.read_rules-returns-clause-complete-goal {𝓁}
+read_rules-returns-clause-complete p x j m =
+    let c0 = p.read_program-program.ensures.complete x.0 m.0 m.1 in
+    let a0 = agree p.in_ok-program.is c0 in
+    let c1 = p.read_concepts-concepts.ensures.complete x.1 j (subst (λ q. Many p.args.bytes.now (ConceptAt p.args.bytes.now) q x.1 j) (sym a0.1) m.2) in
+    let a1 = agree p.in_ok-concepts.is c1 in
+    grind (default_tactic, a0, a1, m)
+
+pub read_bundle-returns-in_err-magic-clause-complete {𝓁} : needs.read_bundle-returns-in_err-magic-clause-complete-goal {𝓁}
+read_bundle-returns-in_err-magic-clause-complete p x j m =
+    let c0 = p.read_word-magic.ensures.complete 1297499185 m.0 m.3 in
+    absurd (grind (c0, p.in_err-magic.is))
+
+pub read_bundle-returns-in_err-tables-clause-complete {𝓁} : needs.read_bundle-returns-in_err-tables-clause-complete-goal {𝓁}
+read_bundle-returns-in_err-tables-clause-complete p x j m =
+    let c0 = p.read_word-magic.ensures.complete 1297499185 m.0 m.3 in
+    let a0 = agree p.in_ok-magic.is c0 in
+    let c1 = p.read_tables-tables.ensures.complete (x.0, x.1, x.2) m.1 (subst (λ q. TablesAt p.args.bytes.now q (x.0, x.1, x.2) m.1) (sym a0.1) m.4) in
+    absurd (grind (c1, p.in_err-tables.is))
+
+pub read_bundle-returns-in_err-choice-clause-complete {𝓁} : needs.read_bundle-returns-in_err-choice-clause-complete-goal {𝓁}
+read_bundle-returns-in_err-choice-clause-complete p x j m =
+    let c0 = p.read_word-magic.ensures.complete 1297499185 m.0 m.3 in
+    let a0 = agree p.in_ok-magic.is c0 in
+    let c1 = p.read_tables-tables.ensures.complete (x.0, x.1, x.2) m.1 (subst (λ q. TablesAt p.args.bytes.now q (x.0, x.1, x.2) m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-tables.is c1 in
+    let c2 = p.read_choice-choice.ensures.complete (x.3, x.4, x.5, x.6) m.2 (subst (λ q. ChoiceAt p.args.bytes.now q (x.3, x.4, x.5, x.6) m.2) (sym a1.1) m.5) in
+    absurd (grind (c2, p.in_err-choice.is))
+
+pub read_bundle-returns-in_err-rules-clause-complete {𝓁} : needs.read_bundle-returns-in_err-rules-clause-complete-goal {𝓁}
+read_bundle-returns-in_err-rules-clause-complete p x j m =
+    let c0 = p.read_word-magic.ensures.complete 1297499185 m.0 m.3 in
+    let a0 = agree p.in_ok-magic.is c0 in
+    let c1 = p.read_tables-tables.ensures.complete (x.0, x.1, x.2) m.1 (subst (λ q. TablesAt p.args.bytes.now q (x.0, x.1, x.2) m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-tables.is c1 in
+    let c2 = p.read_choice-choice.ensures.complete (x.3, x.4, x.5, x.6) m.2 (subst (λ q. ChoiceAt p.args.bytes.now q (x.3, x.4, x.5, x.6) m.2) (sym a1.1) m.5) in
+    let a2 = agree p.in_ok-choice.is c2 in
+    let c3 = p.read_rules-rules.ensures.complete (x.7, x.8) j (subst (λ q. RulesAt p.args.bytes.now q (x.7, x.8) j) (sym a2.1) m.6) in
+    absurd (grind (c3, p.in_err-rules.is))
+
+pub read_bundle-returns-clause-complete {𝓁} : needs.read_bundle-returns-clause-complete-goal {𝓁}
+read_bundle-returns-clause-complete p x j m =
+    let c0 = p.read_word-magic.ensures.complete 1297499185 m.0 m.3 in
+    let a0 = agree p.in_ok-magic.is c0 in
+    let c1 = p.read_tables-tables.ensures.complete (x.0, x.1, x.2) m.1 (subst (λ q. TablesAt p.args.bytes.now q (x.0, x.1, x.2) m.1) (sym a0.1) m.4) in
+    let a1 = agree p.in_ok-tables.is c1 in
+    let c2 = p.read_choice-choice.ensures.complete (x.3, x.4, x.5, x.6) m.2 (subst (λ q. ChoiceAt p.args.bytes.now q (x.3, x.4, x.5, x.6) m.2) (sym a1.1) m.5) in
+    let a2 = agree p.in_ok-choice.is c2 in
+    let c3 = p.read_rules-rules.ensures.complete (x.7, x.8) j (subst (λ q. RulesAt p.args.bytes.now q (x.7, x.8) j) (sym a2.1) m.6) in
+    let a3 = agree p.in_ok-rules.is c3 in
+    grind (default_tactic, a0, a1, a2, a3, m)
+
+pub read_instr-returns-clause-sound {𝓁} : needs.read_instr-returns-clause-sound-goal {𝓁}
+read_instr-returns-clause-sound p x j eq =
+    let ns = p.in_ok-ns.field-0.0 in
+    let all : ns ≡ [ p.element-value-2.value, p.element-value-3.value, p.element-value-4.value, p.element-value-5.value ]
+        = four ns (grind default_tactic) (grind default_tactic) (grind default_tactic) (grind default_tactic) (grind default_tactic) in
+    let r = p.read_numbers-ns.ensures.sound _ _ p.in_ok-ns.is in
+    let t = p.read_words-text.ensures.sound _ _ p.in_ok-text.is in
+    (p.in_ok-ns.field-0.1, grind (r, all, eq), grind (default_tactic, all, eq), grind (t, eq))
+  where
+    four : (ns : List ℕ) {a b c d : ℕ} → length ns ≡ 4 → get_elem? ns 0 ≡ Some a → get_elem? ns 1 ≡ Some b
+        → get_elem? ns 2 ≡ Some c → get_elem? ns 3 ≡ Some d → ns ≡ [ a, b, c, d ]
+    four [] h _ _ _ _ = absurd (grind h)
+    four (_ ∷ []) h _ _ _ _ = absurd (grind h)
+    four (_ ∷ _ ∷ []) h _ _ _ _ = absurd (grind h)
+    four (_ ∷ _ ∷ _ ∷ []) h _ _ _ _ = absurd (grind h)
+    four (_ ∷ _ ∷ _ ∷ _ ∷ []) _ p q r s = grind (p, q, r, s)
+    four (_ ∷ _ ∷ _ ∷ _ ∷ _ ∷ _) h _ _ _ _ = absurd (grind h)
+
+pub answer-returns-in_err-b-clause-complete {𝓁} : needs.answer-returns-in_err-b-clause-complete-goal {𝓁}
+answer-returns-in_err-b-clause-complete p r m =
+    absurd (grind (p.read_bundle-b.ensures.complete m.0 m.1 m.3, p.in_err-b.is))
+
+pub answer-returns-then-j-len-clause-complete {𝓁} : needs.answer-returns-then-j-len-clause-complete-goal {𝓁}
+answer-returns-then-j-len-clause-complete p r m =
+    let a = agree p.in_ok-b.is (p.read_bundle-b.ensures.complete m.0 m.1 m.3) in
+    absurd (grind (default_tactic, a, bundle_end p.args.input.now m.0 m.1 m.3))
+
+pub answer-returns-in_err-report-clause-complete {𝓁} : needs.answer-returns-in_err-report-clause-complete-goal {𝓁}
+answer-returns-in_err-report-clause-complete p r m =
+    let a = agree p.in_ok-b.is (p.read_bundle-b.ensures.complete m.0 m.1 m.3) in
+    let c = p.check-report.ensures.complete m.2 (grind (default_tactic, a, m.4)) in
+    absurd (grind (c, p.in_err-report.is))
+
+pub answer-returns-clause-complete {𝓁} : needs.answer-returns-clause-complete-goal {𝓁}
+answer-returns-clause-complete p r m =
+    let a = agree p.in_ok-b.is (p.read_bundle-b.ensures.complete m.0 m.1 m.3) in
+    let c = p.check-report.ensures.complete m.2 (grind (default_tactic, a, m.4)) in
+    grind (default_tactic, c, m.5, m.6)
+
+pub run-returns {𝓁} : needs.run-returns-goal {𝓁}
+run-returns p  =
+    elim p.match-answer.branch [
+      | inl w ↦ inr (
+          (λ b j c read good.
+            let k = p.answer.ensures.complete (c.0, cond c.1 1 0) (b, j, c, read, good, refl, refl) in
+            absurd (grind (k, w.in-None.is))),
+          grind default_tactic, grind default_tactic)
+      | inr w ↦ inl (subst (λ r. Answered p.args.input.now r) (sym w.value-is) (p.answer.ensures.sound w.in-Some.field-0 w.in-Some.is))
+    ]
+
+pub run-returns-clause-complete {𝓁} : needs.run-returns-clause-complete-goal {𝓁}
+run-returns-clause-complete p r m =
+    elim p.match-answer.branch [
+      | inl w ↦ elim m [
+          | inl good ↦ absurd (grind (p.answer.ensures.complete r good, w.in-None.is))
+          | inr bad ↦ grind (default_tactic, bad.1, bad.2)
+        ]
+      | inr w ↦ elim m [
+          | inl good ↦ grind (p.answer.ensures.complete r good, w.in-Some.is, w.value-is)
+          | inr bad ↦
+              let g = p.answer.ensures.sound w.in-Some.field-0 w.in-Some.is in
+              absurd (bad.0 g.0 g.1 g.2 g.3 g.4)
+        ]
+    ]

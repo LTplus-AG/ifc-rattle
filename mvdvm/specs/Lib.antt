@@ -1,0 +1,713 @@
+-- What the checker computes. Three relations read bytes: the header, the decoded
+-- attributes and the bound rows. Everything after them is a function on lists, so a
+-- contract `result ≡ specs.f ..` is sound, complete and deterministic at once.
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use
+    ℕ, Bool, true, false, eqb, ltb, leb, cond, ◌||◌, ◌&&◌, not,
+    List, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌,
+    Option, inl, inr, Some, None, length, take, drop, ⊤, refl
+from native.List use get_elem?
+from Rattle.kinds.specs use Exact
+from Rattle.scanner.specs use At, Ended, Trivia, Key, NotClass, key_rest, Group
+from Rattle.fields.specs use Fields, Spans
+from Rattle.refs.specs use Refs
+from Rattle.stepstr.specs use Decoded
+from Rattle.wire.specs use Number
+pub from Rattle.binding.specs use Cell, Node, Model
+pub from Rattle.parser.specs use Row
+pub from Rattle.envelope.specs use Beginning, magic, heading, endsec
+
+abbrev pub Slice : List ℕ → ℕ → ℕ → List ℕ
+Slice bs a b = drop a (take b bs)
+
+abbrev pub Count : Type 0
+Count = ℕ × ℕ
+
+abbrev pub Column : Type 0
+Column = List Count
+
+-- 0 absent, 1 string, 2 string that can't be decoded, 3 other single value, 4 list
+abbrev pub Fact : Type 0
+Fact = ℕ × List ℕ × List ℕ
+
+abbrev pub Thing : Type 0
+Thing = ℕ × ℕ × List Fact
+
+abbrev pub Instr : Type 0
+Instr = ℕ × ℕ × ℕ × ℕ × List ℕ
+
+abbrev pub Concept : Type 0
+Concept = ℕ × ℕ × ℕ × ℕ × ℕ × ℕ × ℕ
+
+abbrev pub Entry : Type 0
+Entry = List ℕ × List ℕ × Bool
+
+abbrev pub Bundle : Type 0
+Bundle = List (List ℕ) × List Entry × List ℕ × List ℕ × List (List ℕ) × List ℕ × List ℕ × List Instr × List Concept
+
+abbrev pub Check : Type 0
+Check = ℕ × ℕ × ℕ
+
+abbrev pub Item : Type 0
+Item = Option (List ℕ)
+
+-- ---- Truth values: 0 false, 1 true, 2 unknown
+
+abbrev pub tri_not : ℕ → ℕ
+tri_not x = cond (eqb x 0) 1 (cond (eqb x 1) 0 2)
+
+abbrev pub tri_and : ℕ → ℕ → ℕ
+tri_and x y = cond (eqb x 0 || eqb y 0) 0 (cond (eqb x 1 && eqb y 1) 1 2)
+
+abbrev pub tri_or : ℕ → ℕ → ℕ
+tri_or x y = cond (eqb x 1 || eqb y 1) 1 (cond (eqb x 0 && eqb y 0) 0 2)
+
+-- The rows are for false, unknown and true.
+abbrev TriRow : (ℕ → ℕ) → (ℕ × ℕ × ℕ)
+TriRow f = (f 0, f 2, f 1)
+
+not_table : TriRow tri_not ≡ (1, 2, 0)
+not_table = refl
+
+and_table : (TriRow (tri_and 0) ≡ (0, 0, 0)) × (TriRow (tri_and 2) ≡ (0, 2, 2)) × (TriRow (tri_and 1) ≡ (0, 2, 1))
+and_table = (refl, refl, refl)
+
+or_table : (TriRow (tri_or 0) ≡ (0, 2, 1)) × (TriRow (tri_or 2) ≡ (2, 2, 1)) × (TriRow (tri_or 1) ≡ (1, 1, 1))
+or_table = (refl, refl, refl)
+
+implies_table : (TriRow (λ y. tri_or (tri_not 0) y) ≡ (1, 1, 1))
+    × (TriRow (λ y. tri_or (tri_not 2) y) ≡ (2, 2, 1))
+    × (TriRow (λ y. tri_or (tri_not 1) y) ≡ (0, 2, 1))
+implies_table = (refl, refl, refl)
+
+-- ---- Counts of matches: at least the first, at most the second
+
+abbrev pub cap_add : ℕ → ℕ → ℕ
+cap_add x y = cond (ltb (4294967295 - x) y) 4294967295 (x + y)
+
+abbrev pub plus : Count → Count → Count
+plus x y = (cap_add x.0 y.0, cap_add x.1 y.1)
+
+abbrev pub truth : Count → ℕ
+truth m = cond (ltb 0 m.0) 1 (cond (eqb m.1 0) 0 2)
+
+abbrev pub count_of : ℕ → Count
+count_of v = cond (eqb v 0) (0, 0) (cond (eqb v 1) (1, 1) (0, 1))
+
+abbrev pub at_least : Count → ℕ → ℕ
+at_least m k = cond (leb k m.0) 1 (cond (ltb m.1 k) 0 2)
+
+abbrev pub at_most : Count → ℕ → ℕ
+at_most m k = cond (leb m.1 k) 1 (cond (ltb k m.0) 0 2)
+
+-- 0 =, 1 ≥, 2 ≤, 3 >, 4 <, 5 ≠
+abbrev pub compare : Count → ℕ → ℕ → ℕ
+compare m op k =
+    cond (eqb op 0) (tri_and (at_least m k) (at_most m k))
+    (cond (eqb op 1) (at_least m k)
+    (cond (eqb op 2) (at_most m k)
+    (cond (eqb op 3) (tri_not (at_most m k))
+    (cond (eqb op 4) (tri_not (at_least m k))
+    (tri_not (tri_and (at_least m k) (at_most m k)))))))
+
+abbrev CompareRow : ℕ → (ℕ × ℕ × ℕ × ℕ × ℕ)
+CompareRow op = (compare (1, 1) op 2, compare (2, 2) op 2, compare (3, 3) op 2, compare (1, 2) op 2, compare (2, 3) op 2)
+
+compare_table : (CompareRow 0 ≡ (0, 1, 0, 2, 2)) × (CompareRow 1 ≡ (0, 1, 1, 2, 1))
+    × (CompareRow 2 ≡ (1, 1, 0, 1, 2)) × (CompareRow 3 ≡ (0, 0, 1, 0, 2))
+    × (CompareRow 4 ≡ (1, 0, 0, 2, 0)) × (CompareRow 5 ≡ (1, 0, 1, 2, 2))
+compare_table = (refl, refl, refl, refl, refl, refl)
+
+-- ---- Lists
+
+abbrev pub same_text : List ℕ → List ℕ → Bool
+same_text [] [] = true
+same_text [] (_ ∷ _) = false
+same_text (_ ∷ _) [] = false
+same_text (x ∷ xs) (y ∷ ys) = eqb x y && same_text xs ys
+
+abbrev pub listed : List (List ℕ) → List ℕ → Bool
+listed [] text = false
+listed (n ∷ ns) text = same_text n text || listed ns text
+
+-- The two lists have the same length, and R holds between them item by item.
+abbrev pub Each : {A B : Type 0} → (A → B → Type 0) → List A → List B → Type 0
+Each R [] [] = ⊤
+Each R [] (_ ∷ _) = ⊥
+Each R (_ ∷ _) [] = ⊥
+Each R (x ∷ xs) (y ∷ ys) = R x y × Each R xs ys
+
+-- A loop's state: `made` belongs to the items before `rest`, and nothing else would.
+abbrev pub Zipping : {A B : Type 0} → (A → B → Type 0) → List A → List B → List A → Type 0
+Zipping {A} {B} R all made rest =
+    ((tail : List B) → Each R rest tail → Each R all (made ++ tail))
+    × ((ys : List B) → Each R all ys → (tail : List B) × (ys ≡ made ++ tail) × Each R rest tail)
+
+-- ---- The header
+
+abbrev pub Mark : List ℕ → ℕ → ℕ → ℕ → Type 0
+Mark bs s b end = (i : ℕ) × Trivia bs s i × Ended bs i × At bs i b × (end ≡ i + 1)
+
+abbrev pub Lead : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Lead bs start tag end =
+    (i : ℕ) × Trivia bs start i × Ended bs i × (i + length tag ≤ length bs)
+    × Exact (Slice bs i (i + length tag)) tag × Mark bs (i + length tag) 59 end
+
+abbrev pub Keyword : List ℕ → ℕ → ℕ → ℕ → Type 0
+Keyword bs start i j = Trivia bs start i × Ended bs i × Key bs i j × NotClass key_rest bs j
+
+abbrev pub Body : List ℕ → ℕ → ℕ → ℕ → ℕ → Type 0
+Body bs start i j end = Trivia bs start i × Ended bs i × Group bs i j × Mark bs j 59 end
+
+abbrev pub Statement : List ℕ → ℕ → List ℕ → Bool → ℕ → ℕ → ℕ → Type 0
+Statement bs start tag hit i j end =
+    (k h : ℕ) × Keyword bs start k h × (¬ Exact (Slice bs k h) endsec) × Body bs h i j end
+    × (((hit ≡ true) × Exact (Slice bs k h) tag) ⊎ ((hit ≡ false) × (¬ Exact (Slice bs k h) tag)))
+
+-- The first statement with this name has its arguments at i..j.
+pub data Statements (bs tag : List ℕ) (i j : ℕ) : ℕ → Type 0 where
+  found : (start end : ℕ) → Statement bs start tag true i j end → Statements bs tag i j start
+  later : (start end a b : ℕ) → Statement bs start tag false a b end → Statements bs tag i j end
+      → Statements bs tag i j start
+
+abbrev pub HeaderArgs : List ℕ → List ℕ → ℕ → ℕ → Type 0
+HeaderArgs bs tag i j = (first iso head : ℕ) × Beginning bs first × Lead bs first magic iso
+    × Lead bs iso heading head × Statements bs tag i j head
+
+-- A string that can't be decoded, or a value that is no string, stays without a text.
+abbrev pub ItemOf : List ℕ → (ℕ × ℕ) → Item → Type 0
+ItemOf bs s o =
+    (((s.1 < s.0) ⊎ (length bs < s.1)) × (o ≡ None))
+    ⊎ ((s.0 ≤ s.1) × (s.1 ≤ length bs)
+        × (((cps : List ℕ) × Decoded (Slice bs s.0 s.1) cps × (o ≡ Some cps))
+           ⊎ (((cps : List ℕ) → Decoded (Slice bs s.0 s.1) cps → ⊥) × (o ≡ None))))
+
+abbrev pub Items : List ℕ → List Item → Type 0
+Items bs ts = (ss : Spans) × Fields bs ss × Each (ItemOf bs) ss ts
+
+abbrev pub FirstList : List ℕ → List Item → Type 0
+FirstList args ts =
+    (ss : Spans) × (s : ℕ × ℕ) × Fields args ss × (get_elem? ss 0 ≡ Some s)
+    × (s.0 ≤ s.1) × (s.1 ≤ length args) × Items (Slice args s.0 s.1) ts
+
+abbrev pub HeaderStrings : List ℕ → List ℕ → List Item → Type 0
+HeaderStrings bs tag ts = (i j : ℕ) × HeaderArgs bs tag i j × FirstList (Slice bs i j) ts
+
+-- `ViewDefinition`
+abbrev pub view_marker : List ℕ
+view_marker = [ 86, 105, 101, 119, 68, 101, 102, 105, 110, 105, 116, 105, 111, 110 ]
+
+-- `FILE_DESCRIPTION` and `FILE_SCHEMA`
+abbrev pub description : List ℕ
+description = [ 70, 73, 76, 69, 95, 68, 69, 83, 67, 82, 73, 80, 84, 73, 79, 78 ]
+
+abbrev pub schema : List ℕ
+schema = [ 70, 73, 76, 69, 95, 83, 67, 72, 69, 77, 65 ]
+
+abbrev pub begins : List ℕ → List ℕ → Bool
+begins [] cs = true
+begins (_ ∷ _) [] = false
+begins (m ∷ ms) (c ∷ cs) = eqb c m && begins ms cs
+
+abbrev pub skip_spaces : List ℕ → List ℕ
+skip_spaces [] = []
+skip_spaces (c ∷ cs) = cond (eqb c 32) (skip_spaces cs) (c ∷ cs)
+
+-- The text before the first `]`
+abbrev pub until_close : List ℕ → List ℕ → Option (List ℕ)
+until_close [] acc = None
+until_close (c ∷ cs) acc = cond (eqb c 93) (Some acc) (until_close cs (acc ++ [ c ]))
+
+abbrev pub bracketed : List ℕ → Option (List ℕ)
+bracketed [] = None
+bracketed (c ∷ cs) = cond (eqb c 91) (until_close cs []) None
+
+abbrev pub claim_at : List ℕ → Option (List ℕ)
+claim_at cs = cond (begins view_marker cs) (bracketed (skip_spaces (drop 14 cs))) None
+
+abbrev pub or_else : Option (List ℕ) → Option (List ℕ) → Option (List ℕ)
+or_else x y = elim x [ | None ↦ y | Some v ↦ Some v ]
+
+abbrev pub claim : List ℕ → Option (List ℕ)
+claim [] = None
+claim (c ∷ cs) = or_else (claim_at (c ∷ cs)) (claim cs)
+
+abbrev pub claim_in : Item → Option (List ℕ)
+claim_in o = elim o [ | None ↦ None | Some cps ↦ claim cps ]
+
+abbrev pub first_claim : List Item → Option (List ℕ)
+first_claim [] = None
+first_claim (o ∷ os) = or_else (claim_in o) (first_claim os)
+
+abbrev pub Declared : List ℕ → Option (List ℕ) → Type 0
+Declared bs o =
+    ((ts : List Item) × HeaderStrings bs description ts × (o ≡ first_claim ts))
+    ⊎ (((ts : List Item) → ¬ HeaderStrings bs description ts) × (o ≡ None))
+
+abbrev pub is_separator : ℕ → Bool
+is_separator c = eqb c 32 || eqb c 44 || eqb c 59
+
+abbrev pub ended : List ℕ → List (List ℕ)
+ended name = cond (ltb 0 (length name)) [ name ] []
+
+abbrev pub view_names : List ℕ → List ℕ → List (List ℕ)
+view_names [] name = ended name
+view_names (c ∷ cs) name = cond (is_separator c) (ended name ++ view_names cs []) (view_names cs (name ++ [ c ]))
+
+abbrev pub any_listed : List (List ℕ) → List (List ℕ) → Bool
+any_listed claims [] = false
+any_listed claims (n ∷ ns) = listed claims n || any_listed claims ns
+
+abbrev pub selects : List (List ℕ) → Option (List ℕ) → Bool
+selects claims o = elim o [ | None ↦ false | Some cps ↦ any_listed claims (view_names cps []) ]
+
+abbrev pub SchemaMatches : List ℕ → List (List ℕ) → Type 0
+SchemaMatches bs names = (name : List ℕ) × HeaderStrings bs schema [ Some name ] × (listed names name ≡ true)
+
+-- ---- The graph
+
+abbrev pub find : ℕ → List Node → ℕ → Option ℕ
+find i [] id = None
+find i (n ∷ ns) id = cond (eqb n.0 id) (Some i) (find (i + 1) ns id)
+
+abbrev pub look : List (ℕ × ℕ) → ℕ → Option ℕ
+look [] id = None
+look (p ∷ ps) id = cond (eqb p.0 id) (Some p.1) (look ps id)
+
+abbrev pub or_find : Option ℕ → Option ℕ → Option ℕ
+or_find x y = elim x [ | None ↦ y | Some v ↦ Some v ]
+
+abbrev pub bucket : List (List (ℕ × ℕ)) → ℕ → List (ℕ × ℕ)
+bucket table b = elim (get_elem? table b) [ | None ↦ [] | Some xs ↦ xs ]
+
+-- Finding an ID through its bucket is the same as reading every row.
+abbrev pub Indexed : List Node → List (List (ℕ × ℕ)) → Type 0
+Indexed ns table = (0 < length table)
+    × ((id : ℕ) → look (bucket table (id % length table)) id ≡ find 0 ns id)
+
+abbrev pub first_byte : List ℕ → ℕ
+first_byte bs = elim bs [ | [] ↦ 36 | b ∷ _ ↦ b ]
+
+abbrev pub Described : List ℕ → ℕ → List ℕ → Type 0
+Described raw tag text =
+    let b = first_byte raw in
+    (((b ≡ 36) ⊎ (b ≡ 42)) × (tag ≡ 0) × (text ≡ []))
+    ⊎ ((b ≡ 39) × (tag ≡ 1) × Decoded raw text)
+    ⊎ ((b ≡ 39) × (tag ≡ 2) × (text ≡ []) × ((cps : List ℕ) → Decoded raw cps → ⊥))
+    ⊎ ((b ≡ 40) × (tag ≡ 4) × (text ≡ []))
+    ⊎ ((b ≢ 36) × (b ≢ 42) × (b ≢ 39) × (b ≢ 40) × (tag ≡ 3) × (text ≡ raw))
+
+abbrev pub FactOf : List ℕ → List Node → Cell → Fact → Type 0
+FactOf bs ns c f =
+    (c.0 ≤ c.1) × (c.1 ≤ length bs) × (ids : List ℕ) × Refs (Slice bs c.0 c.1) ids
+    × Each (λ id k. find 0 ns id ≡ Some k) ids f.2 × Described (Slice bs c.0 c.1) f.0 f.1
+
+abbrev pub class_id : ℕ → ℕ
+class_id i = cond (ltb i 4294967295) (i + 1) 0
+
+abbrev pub ThingOf : List ℕ → List Node → Node → Thing → Type 0
+ThingOf bs ns n t = (t.0 ≡ n.0) × (t.1 ≡ class_id n.1) × Each (FactOf bs ns) n.3 t.2
+
+abbrev pub Graph : List ℕ → List Node → List Thing → Type 0
+Graph bs ns ts = Each (ThingOf bs ns) ns ts
+
+-- ---- Classes
+
+abbrev pub parent : List ℕ → ℕ → ℕ
+parent ps a = elim (get_elem? ps a) [ | None ↦ 0 | Some p ↦ p ]
+
+-- b is a or one of the classes above it, at most n steps away. 0 is above every root.
+abbrev pub reach : ℕ → List ℕ → ℕ → ℕ → Bool
+reach zero ps a b = eqb a b
+reach (suc n) ps a b = eqb a b || (ltb 0 a && ltb a (length ps) && reach n ps (parent ps a) b)
+
+abbrev pub valid_class : List ℕ → ℕ → Bool
+valid_class ps c = ltb 0 c && ltb c (length ps)
+
+abbrev pub valid_classes : List ℕ → List ℕ → Bool
+valid_classes ps [] = true
+valid_classes ps (c ∷ cs) = valid_class ps c && valid_classes ps cs
+
+abbrev pub any_reach : List ℕ → ℕ → List ℕ → Bool
+any_reach ps a [] = false
+any_reach ps a (c ∷ cs) = reach 128 ps a c || any_reach ps a cs
+
+abbrev pub rooted : List ℕ → Bool
+rooted ps = elim (get_elem? ps 0) [ | None ↦ false | Some p ↦ eqb p 0 ]
+
+abbrev pub among : List ℕ → ℕ → List ℕ → Bool
+among ps a cs = rooted ps && ltb 0 a && valid_classes ps cs && reach 128 ps a 0 && any_reach ps a cs
+
+abbrev pub isa : List ℕ → ℕ → ℕ → Bool
+isa ps a c = among ps a [ c ]
+
+-- ---- The machine
+
+abbrev pub at : Column → ℕ → Count
+at col i = elim (get_elem? col i) [ | None ↦ (0, 0) | Some m ↦ m ]
+
+abbrev pub cell : List Column → ℕ → ℕ → Count
+cell cols j i = elim (get_elem? cols j) [ | None ↦ (0, 0) | Some col ↦ at col i ]
+
+abbrev pub class_at : List Thing → ℕ → ℕ
+class_at ts k = elim (get_elem? ts k) [ | None ↦ 0 | Some t ↦ t.1 ]
+
+-- A slot that the row doesn't have is unknown, not absent.
+abbrev pub attr_exists : Thing → ℕ → ℕ
+attr_exists t slot = elim (get_elem? t.2 slot) [ | None ↦ 2 | Some f ↦ cond (eqb f.0 0) 0 1 ]
+
+abbrev pub attr_str_eq : Thing → ℕ → List ℕ → ℕ
+attr_str_eq t slot text = elim (get_elem? t.2 slot) [
+    | None ↦ 2
+    | Some f ↦ cond (eqb f.0 2) 2 (cond (eqb f.0 1) (cond (same_text f.1 text) 1 0) 0)
+  ]
+
+abbrev pub attr_str_non_empty : Thing → ℕ → ℕ
+attr_str_non_empty t slot = elim (get_elem? t.2 slot) [
+    | None ↦ 2
+    | Some f ↦ cond (eqb f.0 2) 2 (cond (eqb f.0 1) (cond (ltb 0 (length f.1)) 1 0) 0)
+  ]
+
+-- The exact bytes of an enumeration item, a number or a typed value
+abbrev pub attr_token_eq : Thing → ℕ → List ℕ → ℕ
+attr_token_eq t slot text = elim (get_elem? t.2 slot) [
+    | None ↦ 2
+    | Some f ↦ cond (eqb f.0 3) (cond (same_text f.1 text) 1 0) 0
+  ]
+
+abbrev pub only_class : List Thing → List ℕ → List ℕ → ℕ → ℕ
+only_class ts ps [] c = 0
+only_class ts ps (k ∷ []) c = cond (isa ps (class_at ts k) c) 1 0
+only_class ts ps (_ ∷ _ ∷ _) c = 0
+
+-- One reference, to a row of this class or below it
+abbrev pub attr_type_of : List Thing → List ℕ → Thing → ℕ → ℕ → ℕ
+attr_type_of ts ps t slot c = elim (get_elem? t.2 slot) [
+    | None ↦ 2
+    | Some f ↦ cond (eqb f.0 3) (only_class ts ps f.2 c) 0
+  ]
+
+-- One match of the inner pattern for each reference and each match behind it
+abbrev pub sum_at : Column → List ℕ → Count → Count
+sum_at col [] acc = acc
+sum_at col (k ∷ ks) acc = sum_at col ks (plus acc (at col k))
+
+abbrev pub follow_attr : Column → Thing → ℕ → Count
+follow_attr col t slot = elim (get_elem? t.2 slot) [ | None ↦ (0, 1) | Some f ↦ sum_at col f.2 (0, 0) ]
+
+abbrev pub guarded : Count → Count → Count
+guarded g m = cond (eqb (truth g) 0) (0, 0) (cond (eqb (truth g) 1) m (0, m.1))
+
+abbrev pub leaf : List Thing → List ℕ → Instr → Thing → ℕ
+leaf ts ps ins t =
+    cond (eqb ins.0 10) (attr_exists t ins.1)
+    (cond (eqb ins.0 11) (attr_str_eq t ins.1 ins.4)
+    (cond (eqb ins.0 12) (attr_str_non_empty t ins.1)
+    (cond (eqb ins.0 13) (attr_type_of ts ps t ins.1 ins.2)
+    (cond (eqb ins.0 14) (attr_token_eq t ins.1 ins.4) 2))))
+
+abbrev pub value : List Thing → List ℕ → List Column → Instr → ℕ → Thing → Count
+value ts ps cols ins i t =
+    cond (eqb ins.0 0) (count_of (cond (ltb 2 ins.1) 2 ins.1))
+    (cond (eqb ins.0 1) (count_of (tri_not (truth (cell cols ins.1 i))))
+    (cond (eqb ins.0 2) (count_of (tri_and (truth (cell cols ins.1 i)) (truth (cell cols ins.2 i))))
+    (cond (eqb ins.0 3) (count_of (tri_or (truth (cell cols ins.1 i)) (truth (cell cols ins.2 i))))
+    (cond (eqb ins.0 4) (count_of (tri_or (tri_not (truth (cell cols ins.1 i))) (truth (cell cols ins.2 i))))
+    (cond (eqb ins.0 5) (elim (get_elem? cols ins.2) [ | None ↦ (0, 1) | Some col ↦ follow_attr col t ins.1 ])
+    (cond (eqb ins.0 7) (cond (isa ps t.1 ins.1) (cell cols ins.2 i) (0, 0))
+    (cond (eqb ins.0 8) (guarded (cell cols ins.1 i) (cell cols ins.2 i))
+    (cond (eqb ins.0 9) (count_of (compare (cell cols ins.3 i) ins.1 ins.2))
+    (count_of (leaf ts ps ins t))))))))))
+
+abbrev pub values : List Thing → List ℕ → List Column → Instr → ℕ → List Thing → Column
+values ts ps cols ins i [] = []
+values ts ps cols ins i (t ∷ rest) = value ts ps cols ins i t ∷ values ts ps cols ins (i + 1) rest
+
+-- What row k gets from one list of references: m for each time that k is in it.
+abbrev pub hits : List ℕ → ℕ → Count → Count → Count
+hits [] k m acc = acc
+hits (x ∷ xs) k m acc = hits xs k m (cond (eqb x k) (plus acc m) acc)
+
+abbrev pub refs_at : Thing → ℕ → List ℕ
+refs_at t slot = elim (get_elem? t.2 slot) [ | None ↦ [] | Some f ↦ f.2 ]
+
+-- What row k gets from the rows r, r + 1, .. of the relation's class
+abbrev pub incoming : List ℕ → Column → ℕ → ℕ → ℕ → ℕ → List Thing → Count → Count
+incoming ps col rel slot k r [] acc = acc
+incoming ps col rel slot k r (t ∷ ts) acc =
+    incoming ps col rel slot k (r + 1) ts (cond (isa ps t.1 rel) (hits (refs_at t slot) k (at col r) acc) acc)
+
+abbrev pub inflow : List ℕ → Column → ℕ → ℕ → List Thing → ℕ → List Thing → Column
+inflow ps col rel slot all k [] = []
+inflow ps col rel slot all k (_ ∷ rest) = incoming ps col rel slot k 0 all (0, 0) ∷ inflow ps col rel slot all (k + 1) rest
+
+abbrev pub Scattered : Column → List ℕ → Count → Column → Type 0
+Scattered old ks m new = (length new ≡ length old)
+    × ((k : ℕ) (y : Count) → get_elem? new k ≡ Some y → (x : Count) × (get_elem? old k ≡ Some x) × (y ≡ hits ks k m x))
+
+abbrev pub column_at : List Column → ℕ → Column
+column_at cols j = elim (get_elem? cols j) [ | None ↦ [] | Some col ↦ col ]
+
+abbrev pub column : List Thing → List ℕ → List Column → Instr → Column
+column ts ps cols ins =
+    cond (eqb ins.0 6) (inflow ps (column_at cols ins.3) ins.1 ins.2 ts 0 ts) (values ts ps cols ins 0 ts)
+
+abbrev pub execute : List Thing → List ℕ → List Column → List Instr → List Column
+execute ts ps cols [] = cols
+execute ts ps cols (ins ∷ rest) = execute ts ps (cols ++ [ column ts ps cols ins ]) rest
+
+-- ---- Verdicts: 0 fail, 1 pass, 2 unknown, 3 not applicable
+-- Usage: 0 mandatory, 1 excluded, 2 optional, 3 not applicable
+
+abbrev pub decide : ℕ → ℕ → ℕ → ℕ
+decide usage applies holds =
+    cond (eqb usage 3 || eqb applies 0) 3
+    (cond (eqb applies 2) 2
+    (cond (eqb usage 0) holds
+    (cond (eqb usage 1) (tri_not holds)
+    (cond (eqb holds 0) 3 holds))))
+
+-- An applicable root whose requirement is false, unknown or true
+abbrev UsageRow : ℕ → (ℕ × ℕ × ℕ)
+UsageRow usage = (decide usage 1 0, decide usage 1 2, decide usage 1 1)
+
+usage_table : (UsageRow 0 ≡ (0, 2, 1)) × (UsageRow 1 ≡ (1, 2, 0)) × (UsageRow 2 ≡ (3, 2, 1)) × (UsageRow 3 ≡ (3, 3, 3))
+usage_table = (refl, refl, refl, refl)
+
+abbrev pub root_check : List Column → Concept → ℕ → Thing → Check
+root_check cols c i t = (c.0, t.0, decide c.4 (truth (cell cols c.2 i)) (truth (cell cols c.3 i)))
+
+abbrev pub root_checks : List ℕ → List Column → Concept → ℕ → List Thing → List Check
+root_checks ps cols c i [] = []
+root_checks ps cols c i (t ∷ ts) =
+    cond (isa ps t.1 c.1) [ root_check cols c i t ] [] ++ root_checks ps cols c (i + 1) ts
+
+abbrev pub root_count : List ℕ → List Column → Concept → ℕ → Count → List Thing → Count
+root_count ps cols c i acc [] = acc
+root_count ps cols c i acc (t ∷ ts) =
+    root_count ps cols c (i + 1) (cond (isa ps t.1 c.1) (plus acc (count_of (truth (cell cols c.2 i)))) acc) ts
+
+-- The number of applicable roots lies in c.5 .. c.6. 2^32 - 1 stands for no upper limit.
+abbrev pub cardinality : Concept → Count → ℕ
+cardinality c m = tri_and (at_least m c.5) (cond (eqb c.6 4294967295) 1 (at_most m c.6))
+
+abbrev pub file_check : List Thing → List ℕ → List Column → Concept → List Check
+file_check ts ps cols c =
+    cond (eqb c.5 0 && eqb c.6 4294967295) [] [ (c.0, 0, cardinality c (root_count ps cols c 0 (0, 0) ts)) ]
+
+abbrev pub check_concepts : List Thing → List ℕ → List Column → List Concept → List Check
+check_concepts ts ps cols [] = []
+check_concepts ts ps cols (c ∷ cs) =
+    file_check ts ps cols c ++ (root_checks ps cols c 0 ts ++ check_concepts ts ps cols cs)
+
+abbrev pub forbidden : List ℕ → List ℕ → List ℕ → ℕ → Bool
+forbidden ps allowed excluded c = among ps c excluded || (ltb 0 (length allowed) && not (among ps c allowed))
+
+abbrev pub violations : List ℕ → List ℕ → List ℕ → List Thing → List (ℕ × ℕ)
+violations ps allowed excluded [] = []
+violations ps allowed excluded (t ∷ ts) =
+    cond (forbidden ps allowed excluded t.1) [ (t.0, t.1) ] [] ++ violations ps allowed excluded ts
+
+abbrev pub tally : List Check → ℕ → ℕ
+tally [] v = 0
+tally (c ∷ cs) v = cond (eqb c.2 v) 1 0 + tally cs v
+
+-- ---- Valid profiles
+
+-- Every class from c on is in a chain of parents that ends.
+abbrev pub all_end : List ℕ → ℕ → List ℕ → Bool
+all_end ps c [] = true
+all_end ps c (_ ∷ rest) = (eqb c 0 || isa ps c c) && all_end ps (c + 1) rest
+
+abbrev pub valid_parents : List ℕ → ℕ → Bool
+valid_parents ps size = ltb size 4294967295 && eqb (length ps) (size + 1) && all_end ps 0 ps
+
+abbrev pub arity : List Entry → ℕ → ℕ
+arity table c = cond (eqb c 0) 0 (elim (get_elem? table (c - 1)) [ | None ↦ 0 | Some e ↦ length e.1 ])
+
+abbrev pub valid_instr : List Entry → List ℕ → ℕ → Instr → Bool
+valid_instr table ps i ins =
+    cond (eqb ins.0 0) (leb ins.1 2)
+    (cond (eqb ins.0 1) (ltb ins.1 i)
+    (cond (eqb ins.0 2 || eqb ins.0 3 || eqb ins.0 4 || eqb ins.0 8) (ltb ins.1 i && ltb ins.2 i)
+    (cond (eqb ins.0 5) (ltb ins.2 i)
+    (cond (eqb ins.0 6) (valid_class ps ins.1 && ltb ins.2 (arity table ins.1) && ltb ins.3 i)
+    (cond (eqb ins.0 7) (valid_class ps ins.1 && ltb ins.2 i)
+    (cond (eqb ins.0 9) (leb ins.1 5 && ltb ins.2 4294967295 && ltb ins.3 i)
+    (cond (eqb ins.0 13) (valid_class ps ins.2)
+    (eqb ins.0 10 || eqb ins.0 11 || eqb ins.0 12 || eqb ins.0 14))))))))
+
+abbrev pub valid_program : List Entry → List ℕ → ℕ → List Instr → Bool
+valid_program table ps i [] = true
+valid_program table ps i (ins ∷ rest) = valid_instr table ps i ins && valid_program table ps (i + 1) rest
+
+abbrev pub valid_concept : List ℕ → ℕ → Concept → Bool
+valid_concept ps size c =
+    valid_class ps c.1 && ltb c.2 size && ltb c.3 size && leb c.4 3 && leb c.5 c.6
+
+abbrev pub valid_concepts : List ℕ → ℕ → List Concept → Bool
+valid_concepts ps size [] = true
+valid_concepts ps size (c ∷ cs) = valid_concept ps size c && valid_concepts ps size cs
+
+abbrev pub ValidBundle : Bundle → Type 0
+ValidBundle b =
+    (valid_parents b.2 (length b.1) ≡ true)
+    × (valid_classes b.2 b.5 ≡ true) × (valid_classes b.2 b.6 ≡ true)
+    × (valid_program b.1 b.2 0 b.7 ≡ true)
+    × (valid_concepts b.2 (length b.7) b.8 ≡ true)
+
+-- Every row has the number of attributes that its class declares.
+abbrev pub valid_rows : List Node → Bool
+valid_rows [] = true
+valid_rows (n ∷ ns) = (eqb n.4 0 || eqb n.4 2) && valid_rows ns
+
+-- ---- The report
+
+-- Decimal digits. The fuel suffices if it is greater than n.
+abbrev pub digits : ℕ → ℕ → List ℕ
+digits zero n = []
+digits (suc fuel) n = cond (ltb n 10) [ 48 + n ] (digits fuel (n / 10) ++ [ 48 + n % 10 ])
+
+abbrev pub spaced : ℕ → List ℕ
+spaced n = 32 ∷ digits (suc n) n
+
+abbrev pub is_plain : ℕ → Bool
+is_plain c = leb 32 c && leb c 126 && not (eqb c 92)
+
+-- `\ 233;` stands for the character 233, so that no text can end its line.
+abbrev pub escape : List ℕ → List ℕ
+escape [] = []
+escape (c ∷ cs) = cond (is_plain c) [ c ] (92 ∷ (spaced c ++ [ 59 ])) ++ escape cs
+
+abbrev pub none : List ℕ
+none = [ 78, 79, 78, 69 ]
+
+-- `\;NONE` is a claim of the text NONE, and `NONE` is no claim.
+abbrev pub header_text : Option (List ℕ) → List ℕ
+header_text o = elim o [ | None ↦ none | Some cps ↦ cond (same_text cps none) [ 92, 59 ] [] ++ escape cps ]
+
+abbrev pub header_line : Option (List ℕ) → List ℕ
+header_line o = 72 ∷ 32 ∷ (header_text o ++ [ 10 ])
+
+abbrev pub match_line : List ℕ → Bool → List ℕ
+match_line name matched = 77 ∷ 32 ∷ (escape name ++ (spaced (cond matched 1 0) ++ [ 10 ]))
+
+abbrev pub violation_line : (ℕ × ℕ) → List ℕ
+violation_line x = 88 ∷ (spaced x.0 ++ (spaced x.1 ++ [ 10 ]))
+
+abbrev pub violation_lines : List (ℕ × ℕ) → List ℕ
+violation_lines [] = []
+violation_lines (x ∷ xs) = violation_line x ++ violation_lines xs
+
+abbrev pub check_line : Check → List ℕ
+check_line c = 67 ∷ (spaced c.0 ++ (spaced c.1 ++ (spaced c.2 ++ [ 10 ])))
+
+abbrev pub check_lines : List Check → List ℕ
+check_lines [] = []
+check_lines (c ∷ cs) = check_line c ++ check_lines cs
+
+abbrev pub summary_line : ℕ → ℕ → List Check → List ℕ
+summary_line total xs cs =
+    83 ∷ (spaced total ++ (spaced xs ++ (spaced (length cs) ++ (spaced (tally cs 0) ++ (spaced (tally cs 2) ++ [ 10 ])))))
+
+abbrev pub report : List Thing → Bundle → Option (List ℕ) → List (ℕ × ℕ) → List Check → List ℕ
+report ts b o xs cs =
+    header_line o ++ (match_line b.3 (selects b.4 o) ++ (violation_lines xs ++ (check_lines cs
+        ++ summary_line (length ts) (length xs) cs)))
+
+abbrev pub found_violations : List Thing → Bundle → List (ℕ × ℕ)
+found_violations ts b = violations b.2 b.5 b.6 ts
+
+abbrev pub found_checks : List Thing → Bundle → List Check
+found_checks ts b = check_concepts ts b.2 (execute ts b.2 [] b.7) b.8
+
+abbrev pub judge : List Thing → Bundle → Option (List ℕ) → (List ℕ × Bool)
+judge ts b o =
+    let xs = found_violations ts b in let cs = found_checks ts b in
+    (report ts b o xs cs, ltb 0 (length xs) || ltb 0 (tally cs 0))
+
+abbrev pub Checked : List ℕ → Bundle → (List ℕ × Bool) → Type 0
+Checked bs b r =
+    ValidBundle b × SchemaMatches bs b.0
+    × (rows : List Row) × (ns : List Node) × Model bs b.1 rows ns × (valid_rows ns ≡ true)
+    × (ts : List Thing) × Graph bs ns ts
+    × (o : Option (List ℕ)) × Declared bs o × (r ≡ judge ts b o)
+
+-- ---- The input: a profile, and then the model. Numbers are 32 bits, big end first.
+
+abbrev pub Word : List ℕ → ℕ → ℕ → ℕ → Type 0
+Word bs i n j =
+    (a b c d : ℕ) × At bs i a × At bs (i + 1) b × At bs (i + 2) c × At bs (i + 3) d
+    × (n ≡ ((a * 256 + b) * 256 + c) * 256 + d) × (j ≡ i + 4)
+
+-- n items one after another from i to j
+abbrev pub Run : {A : Type 0} → (ℕ → A → ℕ → Type 0) → ℕ → ℕ → List A → ℕ → Type 0
+Run R zero i [] j = j ≡ i
+Run R zero i (_ ∷ _) j = ⊥
+Run R (suc n) i [] j = ⊥
+Run R (suc n) i (x ∷ xs) j = (k : ℕ) × R i x k × Run R n k xs j
+
+-- A loop's state: `made` is read, and `left` items follow from `at` on.
+abbrev pub Running : {A : Type 0} → (ℕ → A → ℕ → Type 0) → ℕ → ℕ → List A → ℕ → ℕ → Type 0
+Running {A} R n first made left here =
+    ((ys : List A) (j : ℕ) → Run R left here ys j → Run R n first (made ++ ys) j)
+    × ((ys : List A) (j : ℕ) → Run R n first ys j → (tail : List A) × (ys ≡ made ++ tail) × Run R left here tail j)
+
+-- The number of items, and then the items
+abbrev pub Many : List ℕ → {A : Type 0} → (ℕ → A → ℕ → Type 0) → ℕ → List A → ℕ → Type 0
+Many bs R i xs j = (n k : ℕ) × Word bs i n k × Run R n k xs j
+
+abbrev pub Words : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Words bs i xs j = Many bs (Word bs) i xs j
+
+abbrev pub Blob : List ℕ → ℕ → List ℕ → ℕ → Type 0
+Blob bs i xs j = (n k : ℕ) × Word bs i n k × (j ≡ k + n) × (j ≤ length bs) × (xs ≡ Slice bs k j)
+
+abbrev pub EntryAt : List ℕ → ℕ → Entry → ℕ → Type 0
+EntryAt bs i e j =
+    (k l n : ℕ) × Blob bs i e.0 k × Blob bs k e.1 l × Word bs l n j × (n ≤ 1) × (e.2 ≡ eqb n 1)
+
+abbrev pub InstrAt : List ℕ → ℕ → Instr → ℕ → Type 0
+InstrAt bs i s j =
+    (k : ℕ) × Run (Word bs) 4 i [ s.0, s.1, s.2, s.3 ] k × (s.0 < 256) × Words bs k s.4 j
+
+abbrev pub ConceptAt : List ℕ → ℕ → Concept → ℕ → Type 0
+ConceptAt bs i c j = Run (Word bs) 7 i [ c.0, c.1, c.2, c.3, c.4, c.5, c.6 ] j
+
+abbrev pub Tables : Type 0
+Tables = List (List ℕ) × List Entry × List ℕ
+
+abbrev pub TablesAt : List ℕ → ℕ → Tables → ℕ → Type 0
+TablesAt bs i t j =
+    (k l : ℕ) × Many bs (Words bs) i t.0 k × Many bs (EntryAt bs) k t.1 l × Words bs l t.2 j
+
+abbrev pub Choice : Type 0
+Choice = List ℕ × List (List ℕ) × List ℕ × List ℕ
+
+abbrev pub ChoiceAt : List ℕ → ℕ → Choice → ℕ → Type 0
+ChoiceAt bs i t j =
+    (k l m : ℕ) × Words bs i t.0 k × Many bs (Words bs) k t.1 l × Words bs l t.2 m × Words bs m t.3 j
+
+abbrev pub Rules : Type 0
+Rules = List Instr × List Concept
+
+abbrev pub RulesAt : List ℕ → ℕ → Rules → ℕ → Type 0
+RulesAt bs i t j = (k : ℕ) × Many bs (InstrAt bs) i t.0 k × Many bs (ConceptAt bs) k t.1 j
+
+-- `MVD1`, and the parts of the profile
+abbrev pub BundleAt : List ℕ → Bundle → ℕ → Type 0
+BundleAt bs b j =
+    (h k l : ℕ) × Word bs 0 1297499185 h × TablesAt bs h (b.0, b.1, b.2) k
+    × ChoiceAt bs k (b.3, b.4, b.5, b.6) l × RulesAt bs l (b.7, b.8) j
+
+-- Status 0: nothing is wrong. 1: a violation or a failed check. 2: no report.
+abbrev pub Answered : List ℕ → (List ℕ × ℕ) → Type 0
+Answered bs r =
+    (b : Bundle) × (j : ℕ) × (c : List ℕ × Bool) × BundleAt bs b j × Checked (drop j bs) b c
+    × (r.0 ≡ c.0) × (r.1 ≡ cond c.1 1 0)
+
+abbrev pub Ran : List ℕ → (List ℕ × ℕ) → Type 0
+Ran bs r =
+    Answered bs r
+    ⊎ (((b : Bundle) → (j : ℕ) → (c : List ℕ × Bool) → BundleAt bs b j → Checked (drop j bs) b c → ⊥)
+        × (r.0 ≡ []) × (r.1 ≡ 2))

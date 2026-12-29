@@ -1,0 +1,1284 @@
+//! A checker for Model View Definitions over graph patterns.
+//! It reads the `ViewDefinition [...]` claim from the STEP header, turns the bound
+//! rows into a closed graph, and evaluates a compiled profile on that graph.
+#![targets("x86_64-linux")]
+#![total]
+
+use binding::{Cell, Entry, Node};
+
+/// Number of matches of a pattern: at least the first, at most the second.
+/// Both ends stop at 2^32 - 1.
+pub type Count = (u32, u32);
+pub type Column = Vec<Count>;
+/// Tag, text and references of one attribute. The tags are 0 for `$` and `*`, 1 for a
+/// string, 2 for a string that can't be decoded, 3 for another single value, 4 for a list.
+pub type Fact = (u8, Vec<u32>, Vec<usize>);
+/// Instance ID, class ID counted from one, and attributes in order.
+pub type Thing = (u32, u32, Vec<Fact>);
+/// Opcode, three operands and a text.
+pub type Instr = (u8, u32, u32, u32, Vec<u32>);
+/// Concept ID, root class, applicability, requirement, usage, and the least and
+/// greatest number of applicable roots.
+pub type Concept = (u32, u32, u32, u32, u32, u32, u32);
+/// Schema names, entity table, parents, profile name, claims in the header that select the
+/// profile, allowed classes, excluded classes, program and concepts.
+pub type Bundle = (Vec<Vec<u32>>, Vec<Entry>, Vec<u32>, Vec<u32>, Vec<Vec<u32>>, Vec<u32>, Vec<u32>, Vec<Instr>, Vec<Concept>);
+/// Concept ID, instance ID (0 for the whole file) and verdict.
+pub type Check = (u32, u32, u8);
+pub type Item = Option<Vec<u32>>;
+type Buckets = Vec<Vec<(u32, usize)>>;
+
+// ---- Truth values and counts
+
+fn tri_not(x: u8) -> u8
+    ensures { result ≡ specs.tri_not x }
+{
+    if x == 0 { 1 } else if x == 1 { 0 } else { 2 }
+}
+
+fn tri_and(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.tri_and x y }
+{
+    if x == 0 || y == 0 { 0 } else if x == 1 && y == 1 { 1 } else { 2 }
+}
+
+fn tri_or(x: u8, y: u8) -> u8
+    ensures { result ≡ specs.tri_or x y }
+{
+    if x == 1 || y == 1 { 1 } else if x == 0 && y == 0 { 0 } else { 2 }
+}
+
+fn cap_add(x: u32, y: u32) -> u32
+    ensures { result ≡ specs.cap_add x y }
+{
+    if y > 4294967295 - x { return 4294967295; }
+    x + y
+}
+
+fn plus(x: Count, y: Count) -> Count
+    ensures { result ≡ specs.plus x y }
+{
+    (cap_add(x.0, y.0), cap_add(x.1, y.1))
+}
+
+fn truth(m: Count) -> u8
+    ensures { result ≡ specs.truth m }
+{
+    if m.0 > 0 { 1 } else if m.1 == 0 { 0 } else { 2 }
+}
+
+fn count_of(v: u8) -> Count
+    ensures { result ≡ specs.count_of v }
+{
+    if v == 0 { (0, 0) } else if v == 1 { (1, 1) } else { (0, 1) }
+}
+
+fn at_least(m: Count, k: u32) -> u8
+    ensures { result ≡ specs.at_least m k }
+{
+    if m.0 >= k { 1 } else if m.1 < k { 0 } else { 2 }
+}
+
+fn at_most(m: Count, k: u32) -> u8
+    ensures { result ≡ specs.at_most m k }
+{
+    if m.1 <= k { 1 } else if m.0 > k { 0 } else { 2 }
+}
+
+fn compare(m: Count, op: u32, k: u32) -> u8
+    ensures { result ≡ specs.compare m op k }
+{
+    if op == 0 { return tri_and(at_least(m, k), at_most(m, k)); }
+    if op == 1 { return at_least(m, k); }
+    if op == 2 { return at_most(m, k); }
+    if op == 3 { return tri_not(at_most(m, k)); }
+    if op == 4 { return tri_not(at_least(m, k)); }
+    tri_not(tri_and(at_least(m, k), at_most(m, k)))
+}
+
+fn same_text(a: &[u32], b: &[u32]) -> bool
+    ensures sound { result ≡ true → a.now ≡ b.now }
+    ensures refused { result ≡ false → a.now ≢ b.now }
+    ensures { result ≡ specs.same_text a.now b.now }
+{
+    if a.len() != b.len() { return false; }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn listed(names: &[Vec<u32>], text: &[u32]) -> bool
+    ensures { result ≡ specs.listed names.now text.now }
+{
+    for name in names {
+        if same_text(name, text) { return true; }
+    }
+    false
+}
+
+// ---- The header
+
+fn beginning(bytes: &[u8]) -> usize
+    ensures { (result ≤ length bytes.now) × specs.Beginning bytes.now result }
+{
+    if bytes.len() >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 {
+        return 3;
+    }
+    0
+}
+
+fn mark(bytes: &[u8], start: usize, b: u8) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (j : ℕ) → result ≡ Some j → (start < j) × (j ≤ length bytes.now) }
+    ensures sound { (j : ℕ) → result ≡ Some j → specs.Mark bytes.now start b j }
+    ensures complete { (j : ℕ) → specs.Mark bytes.now start b j → result ≡ Some j }
+{
+    let i = scanner::trivia(bytes, start);
+    if i == bytes.len() || bytes[i] != b {
+        return None;
+    }
+    Some(i + 1)
+}
+
+fn lead(bytes: &[u8], start: usize, tag: &[u8]) -> Option<usize>
+    requires { start ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Some end → end ≤ length bytes.now }
+    ensures sound { (end : ℕ) → result ≡ Some end → specs.Lead bytes.now start tag.now end }
+    ensures complete { (end : ℕ) → specs.Lead bytes.now start tag.now end → result ≡ Some end }
+{
+    let i = scanner::trivia(bytes, start);
+    if bytes.len() - i < tag.len() { return None; }
+    let stop = i + tag.len();
+    if !kinds::same(bytes.split_at(stop).0.split_at(i).1, tag) { return None; }
+    mark(bytes, stop, b';')
+}
+
+fn keyword(bytes: &[u8], start: usize) -> Option<(usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (i j : ℕ) → result ≡ Some (i, j) → (start ≤ i) × (i < j) × (j ≤ length bytes.now) }
+    ensures sound { (i j : ℕ) → result ≡ Some (i, j) → specs.Keyword bytes.now start i j }
+    ensures complete { (i j : ℕ) → specs.Keyword bytes.now start i j → result ≡ Some (i, j) }
+{
+    let i = scanner::trivia(bytes, start);
+    let j = scanner::keyword(bytes, i)?;
+    Some((i, j))
+}
+
+fn body(bytes: &[u8], start: usize) -> Option<(usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (i j end : ℕ) → result ≡ Some (i, j, end) → (start ≤ i) × (i < j) × (j < end) × (end ≤ length bytes.now) }
+    ensures sound { (i j end : ℕ) → result ≡ Some (i, j, end) → specs.Body bytes.now start i j end }
+    ensures complete { (i j end : ℕ) → specs.Body bytes.now start i j end → result ≡ Some (i, j, end) }
+{
+    let i = scanner::trivia(bytes, start);
+    let j = scanner::group(bytes, i)?;
+    let end = mark(bytes, j, b';')?;
+    Some((i, j, end))
+}
+
+/// The next statement: whether it is the wanted one, its arguments and its end.
+fn statement(bytes: &[u8], start: usize, tag: &[u8]) -> Option<(bool, usize, usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures {
+        (hit : Bool) (i j end : ℕ) → result ≡ Some (hit, i, j, end) →
+            (start < end) × (i < j) × (j < end) × (end ≤ length bytes.now)
+    }
+    ensures sound { (hit : Bool) (i j end : ℕ) → result ≡ Some (hit, i, j, end) → specs.Statement bytes.now start tag.now hit i j end }
+    ensures complete { (hit : Bool) (i j end : ℕ) → specs.Statement bytes.now start tag.now hit i j end → result ≡ Some (hit, i, j, end) }
+{
+    let (k, h) = keyword(bytes, start)?;
+    let key = bytes.split_at(h).0.split_at(k).1;
+    if kinds::same(key, b"ENDSEC") { return None; }
+    let (i, j, end) = body(bytes, h)?;
+    Some((kinds::same(key, tag), i, j, end))
+}
+
+fn find_statement(bytes: &[u8], start: usize, tag: &[u8]) -> Option<(usize, usize)>
+    requires { start ≤ length bytes.now }
+    ensures { (i j : ℕ) → result ≡ Some (i, j) → (i < j) × (j ≤ length bytes.now) }
+    ensures sound { (i j : ℕ) → result ≡ Some (i, j) → specs.Statements bytes.now tag.now i j start }
+    ensures complete { (i j : ℕ) → specs.Statements bytes.now tag.now i j start → result ≡ Some (i, j) }
+{
+    let mut pos = start;
+    'scan: loop {
+        let (hit, i, j, end) = statement(bytes, pos, tag)?;
+        if hit { return Some((i, j)); }
+        pos = end;
+    }
+}
+
+/// The arguments of the first header statement with this name.
+fn header_args(bytes: &[u8], tag: &[u8]) -> Option<(usize, usize)>
+    ensures { (i j : ℕ) → result ≡ Some (i, j) → (i < j) × (j ≤ length bytes.now) }
+    ensures sound { (i j : ℕ) → result ≡ Some (i, j) → specs.HeaderArgs bytes.now tag.now i j }
+    ensures complete { (i j : ℕ) → specs.HeaderArgs bytes.now tag.now i j → result ≡ Some (i, j) }
+{
+    let first = beginning(bytes);
+    let iso = lead(bytes, first, b"ISO-10303-21")?;
+    let head = lead(bytes, iso, b"HEADER")?;
+    find_statement(bytes, head, tag)
+}
+
+fn item(bytes: &[u8], span: (usize, usize)) -> Item
+    ensures sound { specs.ItemOf bytes.now span result }
+    ensures complete { (o : Option (List ℕ)) → specs.ItemOf bytes.now span o → result ≡ o }
+{
+    let (a, b) = span;
+    if a > b || b > bytes.len() { return None; }
+    stepstr::decode(bytes.split_at(b).0.split_at(a).1)
+}
+
+fn items(bytes: &[u8]) -> Option<Vec<Item>>
+    ensures sound { (ts : List specs.Item) → result ≡ Some ts → specs.Items bytes.now ts }
+    ensures complete { (ts : List specs.Item) → specs.Items bytes.now ts → result ≡ Some ts }
+{
+    let spans = fields::split(bytes)?;
+    let mut out: Vec<Item> = Vec::new();
+    for &span in &spans {
+        out.push(item(bytes, span));
+    }
+    Some(out)
+}
+
+/// The strings of the list that is the first argument.
+fn first_list(args: &[u8]) -> Option<Vec<Item>>
+    ensures sound { (ts : List specs.Item) → result ≡ Some ts → specs.FirstList args.now ts }
+    ensures complete { (ts : List specs.Item) → specs.FirstList args.now ts → result ≡ Some ts }
+{
+    let spans = fields::split(args)?;
+    if spans.len() == 0 { return None; }
+    let (a, b) = spans[0];
+    if a > b || b > args.len() { return None; }
+    items(args.split_at(b).0.split_at(a).1)
+}
+
+/// The strings in the first argument of a header statement, each decoded.
+pub fn header_strings(bytes: &[u8], tag: &[u8]) -> Option<Vec<Item>>
+    ensures sound { (ts : List specs.Item) → result ≡ Some ts → specs.HeaderStrings bytes.now tag.now ts }
+    ensures complete { (ts : List specs.Item) → specs.HeaderStrings bytes.now tag.now ts → result ≡ Some ts }
+    ensures refused { result ≡ None → (ts : List specs.Item) → ¬ specs.HeaderStrings bytes.now tag.now ts }
+{
+    let (i, j) = header_args(bytes, tag)?;
+    first_list(bytes.split_at(j).0.split_at(i).1)
+}
+
+/// Does the text at `pos` begin with `ViewDefinition`?
+fn marker_at(cps: &[u32], pos: usize) -> bool
+    requires { pos ≤ length cps.now }
+    ensures { result ≡ specs.begins specs.view_marker (drop pos cps.now) }
+{
+    let marker = b"ViewDefinition";
+    let mut i = 0;
+    while i < marker.len() {
+        if cps.len() - pos <= i || cps[pos + i] != marker[i] as u32 { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn skip_spaces(cps: &[u32], pos: usize) -> usize
+    requires { pos ≤ length cps.now }
+    ensures bound { (pos ≤ result) × (result ≤ length cps.now) }
+    ensures { drop result cps.now ≡ specs.skip_spaces (drop pos cps.now) }
+{
+    let mut i = pos;
+    while i < cps.len() {
+        if cps[i] != 32 { return i; }
+        i += 1;
+    }
+    i
+}
+
+fn until_close(cps: &[u32], pos: usize) -> Option<Vec<u32>>
+    requires { pos ≤ length cps.now }
+    ensures { result ≡ specs.until_close (drop pos cps.now) [] }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut i = pos;
+    while i < cps.len() {
+        if cps[i] == 93 { return Some(out); }
+        out.push(cps[i]);
+        i += 1;
+    }
+    None
+}
+
+/// What stands in the brackets if `ViewDefinition [...]` begins at `pos`.
+fn claim_at(cps: &[u32], pos: usize) -> Option<Vec<u32>>
+    requires { pos ≤ length cps.now }
+    ensures { result ≡ specs.claim_at (drop pos cps.now) }
+{
+    if !marker_at(cps, pos) { return None; }
+    if cps.len() - pos < 14 { return None; }
+    let open = skip_spaces(cps, pos + 14);
+    if open >= cps.len() { return None; }
+    if cps[open] != 91 { return None; }
+    until_close(cps, open + 1)
+}
+
+/// The first `ViewDefinition [...]` within one string.
+fn claim(cps: &[u32]) -> Option<Vec<u32>>
+    ensures { result ≡ specs.claim cps.now }
+{
+    let mut i = 0;
+    while i < cps.len() {
+        let found = claim_at(cps, i);
+        if found.is_some() { return found; }
+        i += 1;
+    }
+    None
+}
+
+fn first_claim(texts: &[Item]) -> Option<Vec<u32>>
+    ensures { result ≡ specs.first_claim texts.now }
+{
+    for text in texts {
+        if let Some(cps) = text {
+            let found = claim(cps);
+            if found.is_some() { return found; }
+        }
+    }
+    None
+}
+
+/// The contents of the brackets of `ViewDefinition [...]` in FILE_DESCRIPTION.
+pub fn extract_view_def(bytes: &[u8]) -> Option<Vec<u32>>
+    ensures sound { specs.Declared bytes.now result }
+    ensures complete { (o : Option (List ℕ)) → specs.Declared bytes.now o → result ≡ o }
+{
+    let Some(texts) = header_strings(bytes, b"FILE_DESCRIPTION") else { return None; };
+    first_claim(&texts)
+}
+
+/// The names in the brackets. Commas, semicolons and spaces separate them.
+pub fn view_names(cps: &[u32]) -> Vec<Vec<u32>>
+    ensures { result ≡ specs.view_names cps.now [] }
+{
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    let mut name: Vec<u32> = Vec::new();
+    for &c in cps {
+        if c == 32 || c == 44 || c == 59 {
+            if name.len() > 0 { out.push(name); }
+            name = Vec::new();
+        } else {
+            name.push(c);
+        }
+    }
+    if name.len() > 0 { out.push(name); }
+    out
+}
+
+fn any_listed(claims: &[Vec<u32>], names: &[Vec<u32>]) -> bool
+    ensures { result ≡ specs.any_listed claims.now names.now }
+{
+    for name in names {
+        if listed(claims, name) { return true; }
+    }
+    false
+}
+
+fn selects(claims: &[Vec<u32>], declared: &Option<Vec<u32>>) -> bool
+    ensures { result ≡ specs.selects claims.now declared.now }
+{
+    let Some(cps) = declared else { return false; };
+    any_listed(claims, &view_names(cps))
+}
+
+/// FILE_SCHEMA names exactly one schema, and the profile knows it.
+fn schema_matches(bytes: &[u8], names: &[Vec<u32>]) -> bool
+    ensures sound { result ≡ true → specs.SchemaMatches bytes.now names.now }
+    ensures complete { specs.SchemaMatches bytes.now names.now → result ≡ true }
+{
+    let Some(texts) = header_strings(bytes, b"FILE_SCHEMA") else { return false; };
+    if texts.len() != 1 { return false; }
+    let Some(name) = &texts[0] else { return false; };
+    listed(names, name)
+}
+
+// ---- From bound rows to a closed graph
+
+fn look(bucket: &[(u32, usize)], id: u32) -> Option<usize>
+    ensures { result ≡ specs.look bucket.now id }
+{
+    for &(i, k) in bucket {
+        if i == id { return Some(k); }
+    }
+    None
+}
+
+fn build_index(nodes: &[Node]) -> Buckets
+    ensures { specs.Indexed nodes.now result }
+{
+    let size = nodes.len() / 2 + 1;
+    let mut buckets: Buckets = Vec::new();
+    let mut b = 0;
+    while b < size {
+        buckets.push(Vec::new());
+        b += 1;
+    }
+    let mut k: usize = 0;
+    'rows: for node in nodes {
+        let slot = node.0 as usize % size;
+        buckets[slot].push((node.0, k));
+        k += 1;
+    }
+    buckets
+}
+
+fn locate(buckets: &Buckets, id: u32) -> Option<usize>
+    ensures { (ns : List specs.Node) → specs.Indexed ns buckets.now → result ≡ specs.find 0 ns id }
+{
+    if buckets.len() == 0 { return None; }
+    look(&buckets[id as usize % buckets.len()], id)
+}
+
+fn targets(buckets: &Buckets, ids: &[u32]) -> Option<Vec<usize>>
+    ensures sound {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (ks : List ℕ) → result ≡ Some ks → specs.Each (λ id k. specs.find 0 ns id ≡ Some k) ids.now ks
+    }
+    ensures complete {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (ks : List ℕ) → specs.Each (λ id k. specs.find 0 ns id ≡ Some k) ids.now ks → result ≡ Some ks
+    }
+{
+    let mut out: Vec<usize> = Vec::new();
+    for &id in ids {
+        out.push(locate(buckets, id)?);
+    }
+    Some(out)
+}
+
+fn widen(raw: &[u8]) -> Vec<u32>
+    ensures { result ≡ raw.now }
+{
+    let mut out: Vec<u32> = Vec::new();
+    for &b in raw {
+        out.push(b as u32);
+    }
+    out
+}
+
+fn describe(raw: &[u8]) -> (u8, Vec<u32>)
+    ensures sound { specs.Described raw.now result.0 result.1 }
+    ensures complete {
+        (tag : ℕ) (text : List ℕ) → specs.Described raw.now tag text → (result.0 ≡ tag) × (result.1 ≡ text)
+    }
+{
+    if raw.len() == 0 { return (0, Vec::new()); }
+    let b = raw[0];
+    if b == b'$' || b == b'*' { return (0, Vec::new()); }
+    if b == 39 {
+        if let Some(cps) = stepstr::decode(raw) { return (1, cps); }
+        return (2, Vec::new());
+    }
+    if b == b'(' { return (4, Vec::new()); }
+    (3, widen(raw))
+}
+
+fn fact(bytes: &[u8], buckets: &Buckets, cell: Cell) -> Option<Fact>
+    ensures sound {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (f : specs.Fact) → result ≡ Some f → specs.FactOf bytes.now ns cell f
+    }
+    ensures complete {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (f : specs.Fact) → specs.FactOf bytes.now ns cell f → result ≡ Some f
+    }
+{
+    if cell.0 > cell.1 || cell.1 > bytes.len() { return None; }
+    let raw = bytes.split_at(cell.1).0.split_at(cell.0).1;
+    let ids = refs::collect(raw)?;
+    let ks = targets(buckets, &ids)?;
+    let (tag, text) = describe(raw);
+    Some((tag, text, ks))
+}
+
+fn facts(bytes: &[u8], buckets: &Buckets, cells: &[Cell]) -> Option<Vec<Fact>>
+    ensures sound {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (fs : List specs.Fact) → result ≡ Some fs → specs.Each (specs.FactOf bytes.now ns) cells.now fs
+    }
+    ensures complete {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (fs : List specs.Fact) → specs.Each (specs.FactOf bytes.now ns) cells.now fs → result ≡ Some fs
+    }
+{
+    let mut out: Vec<Fact> = Vec::new();
+    for &cell in cells {
+        out.push(fact(bytes, buckets, cell)?);
+    }
+    Some(out)
+}
+
+fn class_id(index: usize) -> u32
+    ensures { result ≡ specs.class_id index }
+{
+    if index >= 4294967295 { return 0; }
+    index as u32 + 1
+}
+
+fn thing(bytes: &[u8], buckets: &Buckets, node: &Node) -> Option<Thing>
+    ensures sound {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (t : specs.Thing) → result ≡ Some t → specs.ThingOf bytes.now ns node.now t
+    }
+    ensures complete {
+        (ns : List specs.Node) → specs.Indexed ns buckets.now →
+            (t : specs.Thing) → specs.ThingOf bytes.now ns node.now t → result ≡ Some t
+    }
+{
+    let fs = facts(bytes, buckets, &node.3)?;
+    Some((node.0, class_id(node.1), fs))
+}
+
+/// Decode every attribute once and replace instance IDs by row numbers.
+pub fn lift(bytes: &[u8], nodes: &[Node]) -> Option<Vec<Thing>>
+    ensures sound { (ts : List specs.Thing) → result ≡ Some ts → specs.Graph bytes.now nodes.now ts }
+    ensures complete { (ts : List specs.Thing) → specs.Graph bytes.now nodes.now ts → result ≡ Some ts }
+{
+    let buckets = build_index(nodes);
+    let mut out: Vec<Thing> = Vec::new();
+    for node in nodes {
+        out.push(thing(bytes, &buckets, node)?);
+    }
+    Some(out)
+}
+
+// ---- The machine
+
+/// Is the class one of these, or below one of them?
+fn among(parents: &[u32], class: u32, choices: &[u32]) -> bool
+    ensures { result ≡ specs.among parents.now class choices.now }
+{
+    conformance::accepts(parents, class, choices)
+}
+
+fn isa(parents: &[u32], class: u32, target: u32) -> bool
+    ensures { result ≡ specs.isa parents.now class target }
+{
+    among(parents, class, &[target])
+}
+
+fn at(column: &[Count], i: usize) -> Count
+    ensures { result ≡ specs.at column.now i }
+{
+    if i >= column.len() { return (0, 0); }
+    column[i]
+}
+
+fn cell(columns: &[Column], j: u32, i: usize) -> Count
+    ensures { result ≡ specs.cell columns.now j i }
+{
+    if j as usize >= columns.len() { return (0, 0); }
+    at(&columns[j as usize], i)
+}
+
+fn class_at(things: &[Thing], k: usize) -> u32
+    ensures { result ≡ specs.class_at things.now k }
+{
+    if k >= things.len() { return 0; }
+    things[k].1
+}
+
+fn attr_exists(t: &Thing, slot: u32) -> u8
+    ensures { result ≡ specs.attr_exists t.now slot }
+{
+    if slot as usize >= t.2.len() { return 2; }
+    if t.2[slot as usize].0 == 0 { 0 } else { 1 }
+}
+
+fn attr_str_eq(t: &Thing, slot: u32, text: &[u32]) -> u8
+    ensures { result ≡ specs.attr_str_eq t.now slot text.now }
+{
+    if slot as usize >= t.2.len() { return 2; }
+    let f = &t.2[slot as usize];
+    if f.0 == 2 { return 2; }
+    if f.0 != 1 { return 0; }
+    if same_text(&f.1, text) { 1 } else { 0 }
+}
+
+fn attr_str_non_empty(t: &Thing, slot: u32) -> u8
+    ensures { result ≡ specs.attr_str_non_empty t.now slot }
+{
+    if slot as usize >= t.2.len() { return 2; }
+    let f = &t.2[slot as usize];
+    if f.0 == 2 { return 2; }
+    if f.0 != 1 { return 0; }
+    if f.1.len() > 0 { 1 } else { 0 }
+}
+
+fn attr_token_eq(t: &Thing, slot: u32, text: &[u32]) -> u8
+    ensures { result ≡ specs.attr_token_eq t.now slot text.now }
+{
+    if slot as usize >= t.2.len() { return 2; }
+    let f = &t.2[slot as usize];
+    if f.0 != 3 { return 0; }
+    if same_text(&f.1, text) { 1 } else { 0 }
+}
+
+fn attr_type_of(things: &[Thing], parents: &[u32], t: &Thing, slot: u32, class: u32) -> u8
+    ensures { result ≡ specs.attr_type_of things.now parents.now t.now slot class }
+{
+    if slot as usize >= t.2.len() { return 2; }
+    let f = &t.2[slot as usize];
+    if f.0 != 3 || f.2.len() != 1 { return 0; }
+    if isa(parents, class_at(things, f.2[0]), class) { 1 } else { 0 }
+}
+
+fn follow_attr(column: &[Count], t: &Thing, slot: u32) -> Count
+    ensures { result ≡ specs.follow_attr column.now t.now slot }
+{
+    if slot as usize >= t.2.len() { return (0, 1); }
+    let mut total = (0u32, 0u32);
+    let ks = &t.2[slot as usize].2;
+    for &k in ks {
+        total = plus(total, at(column, k));
+    }
+    total
+}
+
+fn guarded(guard: Count, inner: Count) -> Count
+    ensures { result ≡ specs.guarded guard inner }
+{
+    let g = truth(guard);
+    if g == 0 { return (0, 0); }
+    if g == 1 { return inner; }
+    (0, inner.1)
+}
+
+fn leaf(things: &[Thing], parents: &[u32], ins: &Instr, t: &Thing) -> u8
+    ensures { result ≡ specs.leaf things.now parents.now ins.now t.now }
+{
+    let op = ins.0;
+    if op == 10 { return attr_exists(t, ins.1); }
+    if op == 11 { return attr_str_eq(t, ins.1, &ins.4); }
+    if op == 12 { return attr_str_non_empty(t, ins.1); }
+    if op == 13 { return attr_type_of(things, parents, t, ins.1, ins.2); }
+    if op == 14 { return attr_token_eq(t, ins.1, &ins.4); }
+    2
+}
+
+/// The value of one instruction on one row, for all but `FollowInverse`.
+fn value(things: &[Thing], parents: &[u32], columns: &[Column], ins: &Instr, i: usize, t: &Thing) -> Count
+    ensures { result ≡ specs.value things.now parents.now columns.now ins.now i t.now }
+{
+    let op = ins.0;
+    if op == 0 { return count_of(if ins.1 > 2 { 2 } else { ins.1 as u8 }); }
+    if op == 1 { return count_of(tri_not(truth(cell(columns, ins.1, i)))); }
+    if op == 2 { return count_of(tri_and(truth(cell(columns, ins.1, i)), truth(cell(columns, ins.2, i)))); }
+    if op == 3 { return count_of(tri_or(truth(cell(columns, ins.1, i)), truth(cell(columns, ins.2, i)))); }
+    if op == 4 { return count_of(tri_or(tri_not(truth(cell(columns, ins.1, i))), truth(cell(columns, ins.2, i)))); }
+    if op == 5 {
+        if ins.2 as usize >= columns.len() { return (0, 1); }
+        return follow_attr(&columns[ins.2 as usize], t, ins.1);
+    }
+    if op == 7 {
+        if !isa(parents, t.1, ins.1) { return (0, 0); }
+        return cell(columns, ins.2, i);
+    }
+    if op == 8 { return guarded(cell(columns, ins.1, i), cell(columns, ins.2, i)); }
+    if op == 9 { return count_of(compare(cell(columns, ins.3, i), ins.1, ins.2)); }
+    count_of(leaf(things, parents, ins, t))
+}
+
+fn values(things: &[Thing], parents: &[u32], columns: &[Column], ins: &Instr) -> Column
+    ensures { result ≡ specs.values things.now parents.now columns.now ins.now 0 things.now }
+{
+    let mut out: Column = Vec::new();
+    for t in things {
+        let i = out.len();
+        out.push(value(things, parents, columns, ins, i, t));
+    }
+    out
+}
+
+fn scatter(out: Column, ks: &[usize], m: Count) -> Column
+    ensures { specs.Scattered out ks.now m result }
+{
+    let mut out = out;
+    for &k in ks {
+        if k < out.len() { out[k] = plus(out[k], m); }
+    }
+    out
+}
+
+/// Each row with the relation's class adds its value to every row that it refers to.
+/// The specification reads the edges from the other end.
+fn follow_inverse(things: &[Thing], parents: &[u32], column: &[Count], class: u32, slot: u32) -> Column
+    ensures { result ≡ specs.inflow parents.now column.now class slot things.now 0 things.now }
+{
+    let mut out: Column = Vec::new();
+    'zero: for _t in things {
+        out.push((0, 0));
+    }
+    let mut r: usize = 0;
+    'rows: for t in things {
+        if isa(parents, t.1, class) && (slot as usize) < t.2.len() {
+            out = scatter(out, &t.2[slot as usize].2, at(column, r));
+        }
+        r += 1;
+    }
+    out
+}
+
+fn column(things: &[Thing], parents: &[u32], columns: &[Column], ins: &Instr) -> Column
+    ensures { result ≡ specs.column things.now parents.now columns.now ins.now }
+{
+    if ins.0 == 6 {
+        if ins.3 as usize >= columns.len() {
+            let none: Column = Vec::new();
+            return follow_inverse(things, parents, &none, ins.1, ins.2);
+        }
+        return follow_inverse(things, parents, &columns[ins.3 as usize], ins.1, ins.2);
+    }
+    values(things, parents, columns, ins)
+}
+
+/// One column of match counts for each instruction, each made from the ones before it.
+pub fn execute(things: &[Thing], parents: &[u32], program: &[Instr]) -> Vec<Column>
+    ensures { result ≡ specs.execute things.now parents.now [] program.now }
+{
+    let mut columns: Vec<Column> = Vec::new();
+    for ins in program {
+        let next = column(things, parents, &columns, ins);
+        columns.push(next);
+    }
+    columns
+}
+
+// ---- Verdicts
+
+fn decide(usage: u32, applies: u8, holds: u8) -> u8
+    ensures { result ≡ specs.decide usage applies holds }
+{
+    if usage == 3 || applies == 0 { return 3; }
+    if applies == 2 { return 2; }
+    if usage == 0 { return holds; }
+    if usage == 1 { return tri_not(holds); }
+    if holds == 0 { 3 } else { holds }
+}
+
+fn root_checks(things: &[Thing], parents: &[u32], columns: &[Column], c: Concept) -> Vec<Check>
+    ensures { result ≡ specs.root_checks parents.now columns.now c 0 things.now }
+{
+    let mut out: Vec<Check> = Vec::new();
+    let mut i: usize = 0;
+    'rows: for t in things {
+        if isa(parents, t.1, c.1) {
+            out.push((c.0, t.0, decide(c.4, truth(cell(columns, c.2, i)), truth(cell(columns, c.3, i)))));
+        }
+        i += 1;
+    }
+    out
+}
+
+fn root_count(things: &[Thing], parents: &[u32], columns: &[Column], c: Concept) -> Count
+    ensures { result ≡ specs.root_count parents.now columns.now c 0 (0, 0) things.now }
+{
+    let mut total = (0u32, 0u32);
+    let mut i: usize = 0;
+    'rows: for t in things {
+        if isa(parents, t.1, c.1) {
+            total = plus(total, count_of(truth(cell(columns, c.2, i))));
+        }
+        i += 1;
+    }
+    total
+}
+
+fn file_check(things: &[Thing], parents: &[u32], columns: &[Column], c: Concept) -> Vec<Check>
+    ensures { result ≡ specs.file_check things.now parents.now columns.now c }
+{
+    let mut out: Vec<Check> = Vec::new();
+    if c.5 == 0 && c.6 == 4294967295 { return out; }
+    let m = root_count(things, parents, columns, c);
+    let high = if c.6 == 4294967295 { 1 } else { at_most(m, c.6) };
+    out.push((c.0, 0, tri_and(at_least(m, c.5), high)));
+    out
+}
+
+pub fn check_concepts(things: &[Thing], parents: &[u32], columns: &[Column], concepts: &[Concept]) -> Vec<Check>
+    ensures { result ≡ specs.check_concepts things.now parents.now columns.now concepts.now }
+{
+    let mut out: Vec<Check> = Vec::new();
+    for &c in concepts {
+        let mut whole = file_check(things, parents, columns, c);
+        out.append(&mut whole);
+        let mut each = root_checks(things, parents, columns, c);
+        out.append(&mut each);
+    }
+    out
+}
+
+/// Rows whose class the profile excludes, or doesn't allow.
+pub fn violations(things: &[Thing], parents: &[u32], allowed: &[u32], excluded: &[u32]) -> Vec<(u32, u32)>
+    ensures { result ≡ specs.violations parents.now allowed.now excluded.now things.now }
+{
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for t in things {
+        if among(parents, t.1, excluded) || (allowed.len() > 0 && !among(parents, t.1, allowed)) {
+            out.push((t.0, t.1));
+        }
+    }
+    out
+}
+
+fn tally(checks: &[Check], verdict: u8) -> usize
+    ensures bound { result ≤ length checks.now }
+    ensures { result ≡ specs.tally checks.now verdict }
+{
+    let mut n = 0;
+    for c in checks {
+        if c.2 == verdict { n += 1; }
+    }
+    n
+}
+
+// ---- Validation of a profile
+
+fn valid_class(parents: &[u32], class: u32) -> bool
+    ensures { result ≡ specs.valid_class parents.now class }
+{
+    class > 0 && (class as usize) < parents.len()
+}
+
+fn valid_classes(parents: &[u32], classes: &[u32]) -> bool
+    ensures { result ≡ specs.valid_classes parents.now classes.now }
+{
+    for &class in classes {
+        if !valid_class(parents, class) { return false; }
+    }
+    true
+}
+
+/// Every class reaches the end of its chain of parents.
+fn valid_parents(parents: &[u32], size: usize) -> bool
+    ensures { result ≡ specs.valid_parents parents.now size }
+{
+    if size >= 4294967295 || parents.len() != size + 1 { return false; }
+    let mut class: u32 = 0;
+    'classes: for _parent in parents {
+        if class > 0 && !isa(parents, class, class) { return false; }
+        class = class.wrapping_add(1);
+    }
+    true
+}
+
+fn arity(table: &[Entry], class: u32) -> usize
+    ensures { result ≡ specs.arity table.now class }
+{
+    if class == 0 || class as usize > table.len() { return 0; }
+    table[class as usize - 1].1.len()
+}
+
+/// Operands are in range, and an instruction reads only the columns before its own.
+fn valid_instr(table: &[Entry], parents: &[u32], i: usize, ins: &Instr) -> bool
+    ensures { result ≡ specs.valid_instr table.now parents.now i ins.now }
+{
+    let op = ins.0;
+    if op == 0 { return ins.1 <= 2; }
+    if op == 1 { return (ins.1 as usize) < i; }
+    if op == 2 || op == 3 || op == 4 || op == 8 { return (ins.1 as usize) < i && (ins.2 as usize) < i; }
+    if op == 5 { return (ins.2 as usize) < i; }
+    if op == 6 {
+        return valid_class(parents, ins.1) && (ins.2 as usize) < arity(table, ins.1) && (ins.3 as usize) < i;
+    }
+    if op == 7 { return valid_class(parents, ins.1) && (ins.2 as usize) < i; }
+    if op == 9 { return ins.1 <= 5 && ins.2 < 4294967295 && (ins.3 as usize) < i; }
+    if op == 13 { return valid_class(parents, ins.2); }
+    op == 10 || op == 11 || op == 12 || op == 14
+}
+
+fn valid_program(table: &[Entry], parents: &[u32], program: &[Instr]) -> bool
+    ensures { result ≡ specs.valid_program table.now parents.now 0 program.now }
+{
+    let mut i: usize = 0;
+    'code: for ins in program {
+        if !valid_instr(table, parents, i, ins) { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn valid_concept(parents: &[u32], size: usize, c: Concept) -> bool
+    ensures { result ≡ specs.valid_concept parents.now size c }
+{
+    valid_class(parents, c.1) && (c.2 as usize) < size && (c.3 as usize) < size && c.4 <= 3 && c.5 <= c.6
+}
+
+fn valid_concepts(parents: &[u32], size: usize, concepts: &[Concept]) -> bool
+    ensures { result ≡ specs.valid_concepts parents.now size concepts.now }
+{
+    for &c in concepts {
+        if !valid_concept(parents, size, c) { return false; }
+    }
+    true
+}
+
+/// Refuse a profile with a class, slot, operand or link out of range.
+pub fn valid_bundle(b: &Bundle) -> bool
+    ensures sound { result ≡ true → specs.ValidBundle b.now }
+    ensures complete { specs.ValidBundle b.now → result ≡ true }
+{
+    valid_parents(&b.2, b.1.len())
+        && valid_classes(&b.2, &b.5)
+        && valid_classes(&b.2, &b.6)
+        && valid_program(&b.1, &b.2, &b.7)
+        && valid_concepts(&b.2, b.7.len(), &b.8)
+}
+
+fn valid_rows(nodes: &[Node]) -> bool
+    ensures { result ≡ specs.valid_rows nodes.now }
+{
+    for n in nodes {
+        if n.4 != 0 && n.4 != 2 { return false; }
+    }
+    true
+}
+
+// ---- The report
+
+fn put_number(out: Vec<u8>, n: usize) -> Vec<u8>
+    ensures { result ≡ out ++ specs.spaced n }
+{
+    let mut out = out;
+    wire::field(&mut out, n);
+    out
+}
+
+fn put_text(out: Vec<u8>, cps: &[u32]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.escape cps.now }
+{
+    let mut out = out;
+    for &c in cps {
+        if c >= 32 && c <= 126 && c != 92 {
+            out.push(c as u8);
+        } else {
+            out.push(92);
+            out = put_number(out, c as usize);
+            out.push(59);
+        }
+    }
+    out
+}
+
+fn put_header(out: Vec<u8>, declared: &Option<Vec<u32>>) -> Vec<u8>
+    ensures { result ≡ out ++ specs.header_line declared.now }
+{
+    let mut out = out;
+    out.push(b'H');
+    out.push(b' ');
+    if let Some(cps) = declared {
+        if same_text(cps, &[78, 79, 78, 69]) {
+            out.push(92);
+            out.push(59);
+        }
+        out = put_text(out, cps);
+    } else {
+        out.push(b'N');
+        out.push(b'O');
+        out.push(b'N');
+        out.push(b'E');
+    }
+    out.push(b'\n');
+    out
+}
+
+fn put_match(out: Vec<u8>, name: &[u32], matched: bool) -> Vec<u8>
+    ensures { result ≡ out ++ specs.match_line name.now matched }
+{
+    let mut out = out;
+    out.push(b'M');
+    out.push(b' ');
+    out = put_text(out, name);
+    out = put_number(out, if matched { 1 } else { 0 });
+    out.push(b'\n');
+    out
+}
+
+fn put_violations(out: Vec<u8>, xs: &[(u32, u32)]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.violation_lines xs.now }
+{
+    let mut out = out;
+    for &(id, class) in xs {
+        out.push(b'X');
+        out = put_number(out, id as usize);
+        out = put_number(out, class as usize);
+        out.push(b'\n');
+    }
+    out
+}
+
+fn put_checks(out: Vec<u8>, cs: &[Check]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.check_lines cs.now }
+{
+    let mut out = out;
+    for &(concept, id, verdict) in cs {
+        out.push(b'C');
+        out = put_number(out, concept as usize);
+        out = put_number(out, id as usize);
+        out = put_number(out, verdict as usize);
+        out.push(b'\n');
+    }
+    out
+}
+
+fn put_summary(out: Vec<u8>, total: usize, xs: usize, cs: &[Check]) -> Vec<u8>
+    ensures { result ≡ out ++ specs.summary_line total xs cs.now }
+{
+    let mut out = out;
+    out.push(b'S');
+    out = put_number(out, total);
+    out = put_number(out, xs);
+    out = put_number(out, cs.len());
+    out = put_number(out, tally(cs, 0));
+    out = put_number(out, tally(cs, 2));
+    out.push(b'\n');
+    out
+}
+
+/// Evaluate a valid profile on a closed graph. The flag says that a check failed.
+pub fn judge(things: &[Thing], b: &Bundle, declared: &Option<Vec<u32>>) -> (Vec<u8>, bool)
+    ensures { result ≡ specs.judge things.now b.now declared.now }
+{
+    let columns = execute(things, &b.2, &b.7);
+    let xs = violations(things, &b.2, &b.5, &b.6);
+    let cs = check_concepts(things, &b.2, &columns, &b.8);
+    let out = put_header(Vec::new(), declared);
+    let out = put_match(out, &b.3, selects(&b.4, declared));
+    let out = put_violations(out, &xs);
+    let out = put_checks(out, &cs);
+    let out = put_summary(out, things.len(), xs.len(), &cs);
+    (out, xs.len() > 0 || tally(&cs, 0) > 0)
+}
+
+/// Check one file against one profile.
+pub fn check(bytes: &[u8], b: &Bundle) -> Option<(Vec<u8>, bool)>
+    ensures sound { (r : List ℕ × Bool) → result ≡ Some r → specs.Checked bytes.now b.now r }
+    ensures complete { (r : List ℕ × Bool) → specs.Checked bytes.now b.now r → result ≡ Some r }
+{
+    if !valid_bundle(b) { return None; }
+    if !schema_matches(bytes, &b.0) { return None; }
+    let (_rows, nodes) = binding::load(bytes, &b.1)?;
+    if !valid_rows(&nodes) { return None; }
+    let things = lift(bytes, &nodes)?;
+    let declared = extract_view_def(bytes);
+    Some(judge(&things, b, &declared))
+}
+
+// ---- The input
+
+type Tables = (Vec<Vec<u32>>, Vec<Entry>, Vec<u32>);
+type Choice = (Vec<u32>, Vec<Vec<u32>>, Vec<u32>, Vec<u32>);
+type Rules = (Vec<Instr>, Vec<Concept>);
+
+fn read_word(bytes: &[u8], i: usize) -> Option<(u32, usize)>
+    ensures sound { (x : ℕ) (j : ℕ) → result ≡ Some (x, j) → specs.Word bytes.now i x j }
+    ensures complete { (x : ℕ) (j : ℕ) → specs.Word bytes.now i x j → result ≡ Some (x, j) }
+{
+    if bytes.len() < 4 || i > bytes.len() - 4 { return None; }
+    let high = bytes[i] as u32 * 256 + bytes[i + 1] as u32;
+    let low = bytes[i + 2] as u32 * 256 + bytes[i + 3] as u32;
+    Some((high * 65536 + low, i + 4))
+}
+
+fn read_numbers(bytes: &[u8], i: usize, n: u32) -> Option<(Vec<u32>, usize)>
+    ensures sound { (x : List ℕ) (j : ℕ) → result ≡ Some (x, j) → specs.Run (specs.Word bytes.now) n i x j }
+    ensures complete { (x : List ℕ) (j : ℕ) → specs.Run (specs.Word bytes.now) n i x j → result ≡ Some (x, j) }
+{
+    let mut out: Vec<u32> = Vec::new();
+    let mut here = i;
+    let mut left = n;
+    'items: while left > 0 {
+        let (x, next) = read_word(bytes, here)?;
+        out.push(x);
+        here = next;
+        left -= 1;
+    }
+    Some((out, here))
+}
+
+fn read_words(bytes: &[u8], i: usize) -> Option<(Vec<u32>, usize)>
+    ensures sound { (x : List ℕ) (j : ℕ) → result ≡ Some (x, j) → specs.Words bytes.now i x j }
+    ensures complete { (x : List ℕ) (j : ℕ) → specs.Words bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    read_numbers(bytes, first, n)
+}
+
+fn read_blob(bytes: &[u8], i: usize) -> Option<(Vec<u8>, usize)>
+    ensures sound { (x : List ℕ) (j : ℕ) → result ≡ Some (x, j) → specs.Blob bytes.now i x j }
+    ensures complete { (x : List ℕ) (j : ℕ) → specs.Blob bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    if first > bytes.len() || n as usize > bytes.len() - first { return None; }
+    let end = first + n as usize;
+    Some((bytes[first..end].to_vec(), end))
+}
+
+fn read_entry(bytes: &[u8], i: usize) -> Option<(Entry, usize)>
+    ensures sound { (x : specs.Entry) (j : ℕ) → result ≡ Some (x, j) → specs.EntryAt bytes.now i x j }
+    ensures complete { (x : specs.Entry) (j : ℕ) → specs.EntryAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (name, k) = read_blob(bytes, i)?;
+    let (policy, l) = read_blob(bytes, k)?;
+    let (flag, j) = read_word(bytes, l)?;
+    if flag > 1 { return None; }
+    Some(((name, policy, flag == 1), j))
+}
+
+fn read_instr(bytes: &[u8], i: usize) -> Option<(Instr, usize)>
+    ensures sound { (x : specs.Instr) (j : ℕ) → result ≡ Some (x, j) → specs.InstrAt bytes.now i x j }
+    ensures complete { (x : specs.Instr) (j : ℕ) → specs.InstrAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (ns, k) = read_numbers(bytes, i, 4)?;
+    if ns.len() != 4 { return None; }
+    if ns[0] > 255 { return None; }
+    let (text, j) = read_words(bytes, k)?;
+    Some(((ns[0] as u8, ns[1], ns[2], ns[3], text), j))
+}
+
+fn read_concept(bytes: &[u8], i: usize) -> Option<(Concept, usize)>
+    ensures sound { (x : specs.Concept) (j : ℕ) → result ≡ Some (x, j) → specs.ConceptAt bytes.now i x j }
+    ensures complete { (x : specs.Concept) (j : ℕ) → specs.ConceptAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (ns, j) = read_numbers(bytes, i, 7)?;
+    if ns.len() != 7 { return None; }
+    Some(((ns[0], ns[1], ns[2], ns[3], ns[4], ns[5], ns[6]), j))
+}
+
+fn read_texts(bytes: &[u8], i: usize) -> Option<(Vec<Vec<u32>>, usize)>
+    ensures sound { (x : List (List ℕ)) (j : ℕ) → result ≡ Some (x, j) → specs.Many bytes.now (specs.Words bytes.now) i x j }
+    ensures complete { (x : List (List ℕ)) (j : ℕ) → specs.Many bytes.now (specs.Words bytes.now) i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    let mut out: Vec<Vec<u32>> = Vec::new();
+    let mut here = first;
+    let mut left = n;
+    'items: while left > 0 {
+        let (x, next) = read_words(bytes, here)?;
+        out.push(x);
+        here = next;
+        left -= 1;
+    }
+    Some((out, here))
+}
+
+fn read_entries(bytes: &[u8], i: usize) -> Option<(Vec<Entry>, usize)>
+    ensures sound { (x : List specs.Entry) (j : ℕ) → result ≡ Some (x, j) → specs.Many bytes.now (specs.EntryAt bytes.now) i x j }
+    ensures complete { (x : List specs.Entry) (j : ℕ) → specs.Many bytes.now (specs.EntryAt bytes.now) i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    let mut out: Vec<Entry> = Vec::new();
+    let mut here = first;
+    let mut left = n;
+    'items: while left > 0 {
+        let (x, next) = read_entry(bytes, here)?;
+        out.push(x);
+        here = next;
+        left -= 1;
+    }
+    Some((out, here))
+}
+
+fn read_program(bytes: &[u8], i: usize) -> Option<(Vec<Instr>, usize)>
+    ensures sound { (x : List specs.Instr) (j : ℕ) → result ≡ Some (x, j) → specs.Many bytes.now (specs.InstrAt bytes.now) i x j }
+    ensures complete { (x : List specs.Instr) (j : ℕ) → specs.Many bytes.now (specs.InstrAt bytes.now) i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    let mut out: Vec<Instr> = Vec::new();
+    let mut here = first;
+    let mut left = n;
+    'items: while left > 0 {
+        let (x, next) = read_instr(bytes, here)?;
+        out.push(x);
+        here = next;
+        left -= 1;
+    }
+    Some((out, here))
+}
+
+fn read_concepts(bytes: &[u8], i: usize) -> Option<(Vec<Concept>, usize)>
+    ensures sound { (x : List specs.Concept) (j : ℕ) → result ≡ Some (x, j) → specs.Many bytes.now (specs.ConceptAt bytes.now) i x j }
+    ensures complete { (x : List specs.Concept) (j : ℕ) → specs.Many bytes.now (specs.ConceptAt bytes.now) i x j → result ≡ Some (x, j) }
+{
+    let (n, first) = read_word(bytes, i)?;
+    let mut out: Vec<Concept> = Vec::new();
+    let mut here = first;
+    let mut left = n;
+    'items: while left > 0 {
+        let (x, next) = read_concept(bytes, here)?;
+        out.push(x);
+        here = next;
+        left -= 1;
+    }
+    Some((out, here))
+}
+
+fn read_tables(bytes: &[u8], i: usize) -> Option<(Tables, usize)>
+    ensures sound { (x : specs.Tables) (j : ℕ) → result ≡ Some (x, j) → specs.TablesAt bytes.now i x j }
+    ensures complete { (x : specs.Tables) (j : ℕ) → specs.TablesAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (names, k) = read_texts(bytes, i)?;
+    let (table, l) = read_entries(bytes, k)?;
+    let (parents, j) = read_words(bytes, l)?;
+    Some(((names, table, parents), j))
+}
+
+fn read_choice(bytes: &[u8], i: usize) -> Option<(Choice, usize)>
+    ensures sound { (x : specs.Choice) (j : ℕ) → result ≡ Some (x, j) → specs.ChoiceAt bytes.now i x j }
+    ensures complete { (x : specs.Choice) (j : ℕ) → specs.ChoiceAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (name, k) = read_words(bytes, i)?;
+    let (claims, l) = read_texts(bytes, k)?;
+    let (allowed, m) = read_words(bytes, l)?;
+    let (excluded, j) = read_words(bytes, m)?;
+    Some(((name, claims, allowed, excluded), j))
+}
+
+fn read_rules(bytes: &[u8], i: usize) -> Option<(Rules, usize)>
+    ensures sound { (x : specs.Rules) (j : ℕ) → result ≡ Some (x, j) → specs.RulesAt bytes.now i x j }
+    ensures complete { (x : specs.Rules) (j : ℕ) → specs.RulesAt bytes.now i x j → result ≡ Some (x, j) }
+{
+    let (program, k) = read_program(bytes, i)?;
+    let (concepts, j) = read_concepts(bytes, k)?;
+    Some(((program, concepts), j))
+}
+
+/// The profile at the start of the input, and the place where the model starts.
+pub fn read_bundle(bytes: &[u8]) -> Option<(Bundle, usize)>
+    ensures sound { (x : specs.Bundle) (j : ℕ) → result ≡ Some (x, j) → specs.BundleAt bytes.now x j }
+    ensures complete { (x : specs.Bundle) (j : ℕ) → specs.BundleAt bytes.now x j → result ≡ Some (x, j) }
+{
+    let (magic, h) = read_word(bytes, 0)?;
+    if magic != 1297499185 { return None; }
+    let (tables, k) = read_tables(bytes, h)?;
+    let (choice, l) = read_choice(bytes, k)?;
+    let (rules, j) = read_rules(bytes, l)?;
+    Some(((tables.0, tables.1, tables.2, choice.0, choice.1, choice.2, choice.3, rules.0, rules.1), j))
+}
+
+fn answer(input: &[u8]) -> Option<(Vec<u8>, u8)>
+    ensures sound { (r : List ℕ × ℕ) → result ≡ Some r → specs.Answered input.now r }
+    ensures complete { (r : List ℕ × ℕ) → specs.Answered input.now r → result ≡ Some r }
+{
+    let (b, j) = read_bundle(input)?;
+    if j > input.len() { return None; }
+    let (report, bad) = check(&input[j..], &b)?;
+    Some((report, if bad { 1 } else { 0 }))
+}
+
+/// The whole program: a report and an exit status.
+pub fn run(input: &[u8]) -> (Vec<u8>, u8)
+    ensures { specs.Ran input.now result }
+    ensures complete { (r : List ℕ × ℕ) → specs.Ran input.now r → result ≡ r }
+{
+    match answer(input) {
+        None => (Vec::new(), 2),
+        Some(r) => r,
+    }
+}

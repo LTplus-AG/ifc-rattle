@@ -174,10 +174,11 @@ def mutants(root):
         add("mutations.py", literal(key), rows)
     for crate, rows in literal(assigned(tests / "step_extensions.py", "CONTROLS")).items():
         add("step_extensions.py", crate, rows)
-    for name in ("WHEREVM_MUTATIONS", "NEW_OP_MUTATIONS"):
+    for name in ("WHEREVM_MUTATIONS", "NEW_OP_MUTATIONS", "INDEX_MUTATIONS"):
         add("wherevm.py", "wherevm", literal(assigned(tests / "wherevm.py", name), constants(tests / "wherevm.py")))
     add("exptype.py", "exptype", literal(assigned(tests / "exptype.py", "CONTROLS")))
     add("expwhere.py", "expwhere", literal(assigned(tests / "expwhere.py", "CONTROLS")))
+    add("reftypes.py", "reftypes", literal(assigned(tests / "reftypes.py", "CONTROLS")))
     add("certify.py", "certify", literal(assigned(tests / "certify.py", "controls")))
     add("stepstr.py", "stepstr", literal(assigned(tests / "stepstr.py", "STEPSTR_MUTATIONS")))
     add("uniqueness_stepstr.py", "uniqueness", literal(assigned(tests / "uniqueness_stepstr.py", "CONTROLS")))
@@ -188,9 +189,16 @@ def recorded():
     """The control counts and commit in dist/verification.txt."""
     text = (ROOT / "dist/verification.txt").read_text(encoding="utf-8")
     line = next(line for line in text.splitlines() if "controls rejected" in line)
-    pairs = [(int(a), int(b)) for a, b in re.findall(r"(\d+)/(\d+)", line)]
-    return dict(commit=re.search(r"^Final commit ([0-9a-f]{40})", text, re.MULTILINE)[1],
-                rejected=sum(a for a, _ in pairs), run=sum(b for _, b in pairs))
+    pairs = [(int(a), int(b)) for a, b in re.findall(r"(\d+)/(\d+)", line.split("controls rejected")[0])]  # rule counts follow
+    out = dict(commit=re.search(r"^Final commit ([0-9a-f]{40})", text, re.MULTILINE)[1],
+               rejected=sum(a for a, _ in pairs), run=sum(b for _, b in pairs))
+    # Suites that were run again because verification.txt has an old count for them.
+    path = PAPER / "artifact/results/control-reruns.json"
+    for again in json.loads(path.read_text(encoding="utf-8")) if path.is_file() else []:
+        if again["commit"] == out["commit"]:
+            for key in ("rejected", "run"):
+                out[key] += again[key] - again["recorded"]
+    return out
 
 
 # ---- Artifacts
@@ -213,10 +221,15 @@ def expwhere(directory, old):
         if not old:
             raise SystemExit("Pass --schemas or set IFC_SCHEMAS: the coverage of ifc-expwhere has to be measured once")
         digest = hashlib.sha256((ROOT / "dist/ifc-expwhere").read_bytes()).hexdigest()
-        if old["binary_sha256"] != digest:
-            raise SystemExit("dist/ifc-expwhere has changed: pass --schemas to measure its coverage again")
+        if old["binary_sha256"] != digest or "bundles_equal" not in old:
+            raise SystemExit("dist/ifc-expwhere has changed or was not measured fully: pass --schemas to measure its coverage again")
         return old
-    out = dict(binary_sha256=hashlib.sha256((ROOT / "dist/ifc-expwhere").read_bytes()).hexdigest(), schemas={})
+    out = dict(binary_sha256=hashlib.sha256((ROOT / "dist/ifc-expwhere").read_bytes()).hexdigest(), schemas={}, bundles_equal=True)
+    for name, key in (("IFC4_ADD2_TC1", "ifc4"), ("IFC4X3", "ifc4x3")):
+        source = (Path(directory) / f"{name}.exp").read_bytes()
+        for tool, mode, kind in (("ifc-expwhere", b"B", "wherebin"), ("ifc-exptype", b"T", "typebin")):
+            made = subprocess.run([str(ROOT / "dist" / tool)], input=mode + b"\n%d\n" % len(source) + source, capture_output=True, check=True).stdout
+            out["bundles_equal"] &= made == (ROOT / f"dist/{key}.{kind}").read_bytes()
     for name in SCHEMAS:
         source = (Path(directory) / f"{name}.exp").read_bytes()
         run = subprocess.run([str(ROOT / "dist/ifc-expwhere")], input=b"M\n%d\n" % len(source) + source, capture_output=True, check=True)
@@ -365,7 +378,7 @@ def crates_table(m):
 
 def mutations_table(m):
     label = {"mutations.py": "Library crates", "wherevm.py": "\\texttt{wherevm}, opcodes 0--62", "expwhere.py": "\\texttt{expwhere} (incl.\\ W1--W8)",
-             "exptype.py": "\\texttt{exptype}", "certify.py": "\\texttt{certify} (incl.\\ C1, C2, H1, M1)", "stepstr.py": "\\texttt{stepstr}",
+             "exptype.py": "\\texttt{exptype}", "reftypes.py": "\\texttt{reftypes}, numeric ranges", "certify.py": "\\texttt{certify} (incl.\\ C1, C2, H1, M1)", "stepstr.py": "\\texttt{stepstr}",
              "uniqueness_stepstr.py": "\\texttt{uniqueness} with \\texttt{stepstr}", "step_extensions.py": "Exchange syntax extensions"}
     rows = [f"{label[s]} & {tt(s)} & {v['crates']} & {v['mutants']} \\\\" for s, v in m["mutants"]["suites"].items()]
     rows += ["\\midrule", f"\\textbf{{Total}} & & {m['mutants']['crates']} & {m['mutants']['total']} \\\\"]
@@ -399,15 +412,15 @@ def where_table(m):
 
 
 def expwhere_note(m):
-    left = m["where_total"]["compiled"] - m["expwhere_two"]["compiled"]
-    text = ("The shipped rule bundles are written by a Python program of the repository. It is tested and not verified, so it belongs to the "
-            "trusted base of every verdict that uses these bundles. ")
-    if left > 0:
-        text += (f"The verified \\texttt{{expwhere}} compiles {n(m['expwhere_two']['compiled'])} of the {n(m['where_total']['total'])} entity clauses of IFC4 "
-                 f"and IFC4X3 and can replace it for these. The other {left} clauses in the bundles, most of which need opcodes 40--62, have only the unverified translation. ")
-    else:
-        text += "The verified \\texttt{expwhere} compiles every one of their clauses and can replace it. "
-    return text + "The theorem of \\texttt{expwhere} does not say which clauses it skips.\n"
+    """What the verified compilers contribute to the released bundles, checked byte for byte when the schemas are at hand."""
+    text = ("The released rule and type bundles for IFC4 and IFC4X3 are byte for byte the output of the verified \\texttt{expwhere} and "
+            "\\texttt{exptype} for the published schemas. No Python program writes them any more. ")
+    left = m["where_total"]["total"] - m["expwhere_two"]["compiled"]
+    if not m["expwhere"].get("bundles_equal"):
+        raise SystemExit("the bundles in dist/ are not the output of the verified compilers")
+    return (text + f"{n(m['expwhere_two']['compiled'])} of {n(m['where_total']['total'])} entity clauses are compiled, and {left} is not. "
+            "The theorem of \\texttt{expwhere} does not say which clauses it skips, and for clauses with quantifiers, inverse attributes or schema functions it "
+            "says little about the meaning of the program. Tests cover these parts.\n")
 
 
 def macros(m):

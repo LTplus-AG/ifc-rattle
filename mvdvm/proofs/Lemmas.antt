@@ -1,0 +1,288 @@
+-- Facts about the specification alone. Nothing here cites a goal.
+from Prim.Native.Nat use zero, suc
+from RattleGenerated.Prelude use
+    ℕ, Bool, true, false, eqb, ltb, leb, cond, ◌||◌, ◌&&◌, List, [], ◌∷◌, ◌++◌, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌,
+    ◌<◌, ◌≤◌, ◌≡◌, ◌≢◌, ◌⊎◌, Option, inl, inr, Some, None, length, take, drop, refl, ⊤
+from native.List use get_elem?, set, length-set
+from std.List use append_assoc, append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_same, at_set_other, at_set, at_front, at_back, at_bound, has_some
+from Rattle.scanner.specs.Records use clash
+from Rattle.wire.specs use Number
+from Rattle.wire.specs.Number use one, more
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.conformance.specs use Path, Reach, Valid, Hit, Accepts
+from Rattle.conformance.specs.Path use here, follow
+from Rattle.mvdvm.specs use
+    same_text, Each, Zipping, Beginning, or_find, look, find, Node, bucket, digits, spaced,
+    reach, parent, rooted, valid_class, valid_classes, any_reach, among, hits, plus, incoming, inflow, Count, Thing, Column, Run, Running, Word, ConceptAt, BundleAt, Bundle
+
+pub split_bool : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+split_bool true = inl refl
+split_bool false = inr refl
+
+-- ---- Texts
+
+pub same_text_eq : (a b : List ℕ) → same_text a b ≡ true → a ≡ b
+same_text_eq [] [] _ = refl
+same_text_eq [] (_ ∷ _) h = absurd (grind h)
+same_text_eq (_ ∷ _) [] h = absurd (grind h)
+same_text_eq (x ∷ xs) (y ∷ ys) h = grind (h, same_text_eq xs ys (grind h))
+
+pub same_text_short : (a b : List ℕ) → length a ≢ length b → same_text a b ≡ false
+same_text_short [] [] h = absurd (h refl)
+same_text_short [] (_ ∷ _) _ = refl
+same_text_short (_ ∷ _) [] _ = refl
+same_text_short (x ∷ xs) (y ∷ ys) h = grind (same_text_short xs ys (λ e. h (grind e)))
+
+-- ---- Lists made item by item
+
+pub uncons : {A B : Type 0} {R : A → B → Type 0} {x : A} {xs : List A} (ys : List B)
+    → Each R (x ∷ xs) ys → (y : B) × (tail : List B) × (ys ≡ y ∷ tail) × R x y × Each R xs tail
+uncons [] bad = absurd bad
+uncons (y ∷ ys) pair = (y, ys, refl, pair.0, pair.1)
+
+pub at_end : {A B : Type 0} {R : A → B → Type 0} (ys : List B) → Each R [] ys → ys ≡ []
+at_end [] _ = refl
+at_end (_ ∷ _) bad = absurd bad
+
+pub zip_start : {A B : Type 0} (R : A → B → Type 0) (xs : List A) → Zipping R xs [] xs
+zip_start R xs = (λ tail e. e, λ ys e. (ys, refl, e))
+
+pub zip_step : {A B : Type 0} (R : A → B → Type 0) (all : List A) (made : List B) (x : A) (rest : List A) (y : B)
+    → Zipping R all made (x ∷ rest) → R x y → ((z : B) → R x z → y ≡ z) → Zipping R all (made ++ [ y ]) rest
+zip_step {A} {B} R all made x rest y old ok only_y =
+    (λ tail e. subst (λ l. Each R all l) (sym (append_assoc made [ y ] tail)) (old.0 (y ∷ tail) (ok, e)),
+     λ ys e.
+       let suffix = old.1 ys e in
+       let parts = uncons {R = R} {x = x} {xs = rest} suffix.0 suffix.2 in
+       (parts.1, suffix.1 ∙ ap (λ l. made ++ l) (parts.2 ∙ ap (λ z. z ∷ parts.1) (sym (only_y parts.0 parts.3)))
+          ∙ sym (append_assoc made [ y ] parts.1), parts.4))
+
+pub zip_sound : {A B : Type 0} (R : A → B → Type 0) (all : List A) (made : List B) → Zipping R all made [] → Each R all made
+zip_sound R all made z = subst (λ l. Each R all l) (append-nil made) (z.0 [] tt)
+
+pub zip_complete : {A B : Type 0} (R : A → B → Type 0) (all : List A) (made ys : List B)
+    → Zipping R all made [] → Each R all ys → made ≡ ys
+zip_complete R all made ys z e =
+    let s = z.1 ys e in
+    sym (s.1 ∙ ap (λ l. made ++ l) (at_end {R = R} s.0 s.2) ∙ append-nil made)
+
+-- If no y fits the next item, then no list fits them all.
+pub zip_stuck : {A B : Type 0} (R : A → B → Type 0) (all : List A) (made ys : List B) (x : A) (rest : List A)
+    → Zipping R all made (x ∷ rest) → ((y : B) → R x y → ⊥) → Each R all ys → ⊥
+zip_stuck R all made ys x rest z none e =
+    let s = z.1 ys e in let parts = uncons {R = R} {x = x} {xs = rest} s.0 s.2 in none parts.0 parts.3
+
+-- ---- The index of instance IDs
+
+pub look_append : (xs : List (ℕ × ℕ)) (i k id : ℕ)
+    → look (xs ++ [ (i, k) ]) id ≡ or_find (look xs id) (cond (eqb i id) (Some k) None)
+look_append [] i k id = grind
+look_append (x ∷ xs) i k id = grind (look_append xs i k id)
+
+-- ---- Beginnings
+
+pub beginning_unique : {bs : List ℕ} {i j : ℕ} → Beginning bs i → Beginning bs j → i ≡ j
+beginning_unique (inl a) (inl b) = omega
+beginning_unique (inr a) (inr b) = omega
+beginning_unique (inl a) (inr b) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+beginning_unique (inr b) (inl a) = absurd (elim a.1 [
+    | inl x ↦ clash x b.1
+    | inr y ↦ elim y [ inl x ↦ clash x b.2 | inr x ↦ clash x b.3 ]
+  ])
+
+-- ---- Numbers
+
+pub number_digits : {before : List ℕ} {n : ℕ} {text : List ℕ} → Number before n text → (fuel : ℕ) → n ≤ fuel
+    → text ≡ before ++ digits (suc fuel) n
+number_digits (one d small) fuel _ = grind small
+number_digits (more p d text pos small prev) zero h = absurd omega
+number_digits {before} (more p d text pos small prev) (suc fuel) h =
+    let q : (p * 10 + d) / 10 ≡ p = omega in
+    let r : (p * 10 + d) % 10 ≡ d = omega in
+    let big : ltb (p * 10 + d) 10 ≡ false = grind (pos) in
+    let ih = number_digits prev fuel omega in
+    grind (q, r, big, ih, append_assoc before (digits (suc fuel) p) [ 48 + d ])
+
+pub bucket_more : (table : List (List (ℕ × ℕ))) (j : ℕ) → bucket (table ++ [ [] ]) j ≡ bucket table j
+bucket_more [] zero = refl
+bucket_more [] (suc j) = refl
+bucket_more (x ∷ xs) zero = refl
+bucket_more (x ∷ xs) (suc j) = bucket_more xs j
+
+pub index_step : (table : List (List (ℕ × ℕ))) (size i k id : ℕ) (xs : List (ℕ × ℕ))
+    → 0 < size → length table ≡ size → get_elem? table (i % size) ≡ Some xs
+    → look (bucket (set table (i % size) (xs ++ [ (i, k) ])) (id % size)) id
+      ≡ or_find (look (bucket table (id % size)) id) (cond (eqb i id) (Some k) None)
+index_step table size i k id xs pos len spot =
+    let cases : (id % size ≡ i % size) ⊎ (id % size ≢ i % size) = grind in
+    elim cases [
+      | inl same ↦
+          let e = at_set_same table (i % size) (xs ++ [ (i, k) ]) (at_bound table (i % size) spot) in
+          grind (same, e, spot, look_append xs i k id)
+      | inr other ↦
+          let e = at_set_other table (i % size) (id % size) (xs ++ [ (i, k) ]) other in
+          let differ : i ≢ id = λ h. other (ap (λ x. x % size) (sym h)) in
+          grind (e, differ)
+    ]
+
+pub index_next : (table : List (List (ℕ × ℕ))) (size k : ℕ) (n : Node) (rest : List Node) (xs : List (ℕ × ℕ)) (id : ℕ)
+    → 0 < size → length table ≡ size → get_elem? table (n.0 % size) ≡ Some xs
+    → or_find (look (bucket (set table (n.0 % size) (xs ++ [ (n.0, k) ])) (id % size)) id) (find (k + 1) rest id)
+      ≡ or_find (look (bucket table (id % size)) id) (find k (n ∷ rest) id)
+index_next table size k n rest xs id pos len spot =
+    grind (index_step table size n.0 k id xs pos len spot)
+
+-- ---- Classes
+
+parent_at : (ps : List ℕ) (a p : ℕ) → HasAt ps a p → parent ps a ≡ p
+parent_at ps a p h = grind h
+
+path_reach : {ps : List ℕ} {a b n : ℕ} → Path ps a b n → (limit : ℕ) → n ≤ limit → reach limit ps a b ≡ true
+path_reach (here a) zero _ = grind
+path_reach (here a) (suc limit) _ = grind
+path_reach (follow a p b n pos bound at rest) zero h = absurd omega
+path_reach {ps} (follow a p b n pos bound at rest) (suc limit) h =
+    grind (parent_at ps a p at, path_reach rest limit omega, pos, bound)
+
+reach_path : (ps : List ℕ) (limit a b : ℕ) → reach limit ps a b ≡ true → Reach ps a b limit
+reach_path ps zero a b h = let e : a ≡ b = grind h in (0, omega, subst (λ x. Path ps a x 0) e (here a))
+reach_path ps (suc limit) a b h =
+    let cases : (a ≡ b) ⊎ ((0 < a) × (a < length ps) × (reach limit ps (parent ps a) b ≡ true)) = grind h in
+    elim cases [
+      | inl e ↦ (0, omega, subst (λ x. Path ps a x 0) e (here a))
+      | inr s ↦
+          let up = reach_path ps limit (parent ps a) b s.2 in
+          let cell = has_some ps a s.1 in
+          (up.0 + 1, omega (up.1), follow a (parent ps a) b up.0 s.0 s.1 (grind (cell.1)) up.2)
+    ]
+
+valid_to : (ps cs : List ℕ) → Valid ps cs → valid_classes ps cs ≡ true
+valid_to ps [] _ = refl
+valid_to ps (c ∷ cs) v = grind (v.0, v.1, valid_to ps cs v.2)
+
+valid_from : (ps cs : List ℕ) → valid_classes ps cs ≡ true → Valid ps cs
+valid_from ps [] _ = tt
+valid_from ps (c ∷ cs) h = (grind h, grind h, valid_from ps cs (grind h))
+
+hit_to : (ps : List ℕ) (a : ℕ) (cs : List ℕ) → Hit ps a cs → any_reach ps a cs ≡ true
+hit_to ps a [] bad = absurd bad
+hit_to ps a (c ∷ cs) (inl r) = grind (path_reach r.2 128 r.1)
+hit_to ps a (c ∷ cs) (inr h) = grind (hit_to ps a cs h)
+
+hit_from : (ps : List ℕ) (a : ℕ) (cs : List ℕ) → any_reach ps a cs ≡ true → Hit ps a cs
+hit_from ps a [] h = absurd (grind h)
+hit_from ps a (c ∷ cs) h = elim (split_bool (reach 128 ps a c)) [
+    | inl spot ↦ inl (reach_path ps 128 a c spot)
+    | inr later ↦ inr (hit_from ps a cs (grind (h, later)))
+  ]
+
+-- `among` decides the relation that conformance::accepts is proved against.
+pub accepts_among : (ps : List ℕ) (a : ℕ) (cs : List ℕ) → Accepts ps a cs → among ps a cs ≡ true
+accepts_among ps a cs x =
+    grind (x.0, x.1, x.2, valid_to ps cs x.3, path_reach x.4.2 128 x.4.1, hit_to ps a cs x.5)
+
+pub among_accepts : (ps : List ℕ) (a : ℕ) (cs : List ℕ) → among ps a cs ≡ true → Accepts ps a cs
+among_accepts ps a cs h =
+    let r : rooted ps ≡ true = grind only h in
+    let v : valid_classes ps cs ≡ true = grind only h in
+    let up : reach 128 ps a 0 ≡ true = grind only h in
+    let hit : any_reach ps a cs ≡ true = grind only h in
+    (root_long ps r, root_zero ps r, grind only h, valid_from ps cs v, reach_path ps 128 a 0 up, hit_from ps a cs hit)
+  where
+    root_long : (ps : List ℕ) → rooted ps ≡ true → 0 < length ps
+    root_long [] h = absurd (grind h)
+    root_long (_ ∷ _) _ = omega
+    root_zero : (ps : List ℕ) → rooted ps ≡ true → HasAt ps 0 0
+    root_zero [] h = absurd (grind h)
+    root_zero (p ∷ _) h = grind h
+
+-- ---- Edges read from both ends
+
+pub same_column : (xs ys : Column) → length xs ≡ length ys
+    → ((k : ℕ) (x y : Count) → get_elem? xs k ≡ Some x → get_elem? ys k ≡ Some y → x ≡ y) → xs ≡ ys
+same_column [] [] _ _ = refl
+same_column [] (_ ∷ _) h _ = absurd (grind h)
+same_column (_ ∷ _) [] h _ = absurd (grind h)
+same_column (x ∷ xs) (y ∷ ys) h same =
+    grind (same 0 x y refl refl, same_column xs ys (grind h) (λ k a b. same (suc k) a b))
+
+pub inflow_length : (ps : List ℕ) (col : Column) (rel slot : ℕ) (all : List Thing) (k : ℕ) (rest : List Thing)
+    → length (inflow ps col rel slot all k rest) ≡ length rest
+inflow_length ps col rel slot all k [] = refl
+inflow_length ps col rel slot all k (_ ∷ rest) = grind (inflow_length ps col rel slot all (k + 1) rest)
+
+pub inflow_at : (ps : List ℕ) (col : Column) (rel slot : ℕ) (all : List Thing) (k : ℕ) (rest : List Thing) (i : ℕ) (x : Count)
+    → get_elem? (inflow ps col rel slot all k rest) i ≡ Some x → x ≡ incoming ps col rel slot (k + i) 0 all (0, 0)
+inflow_at ps col rel slot all k [] i x h = absurd (grind h)
+inflow_at ps col rel slot all k (_ ∷ rest) zero x h = grind h
+inflow_at ps col rel slot all k (_ ∷ rest) (suc i) x h =
+    let ih = inflow_at ps col rel slot all (k + 1) rest i x h in
+    let e : k + 1 + i ≡ k + suc i = omega in
+    grind (ih, e)
+
+-- ---- Items read one after another
+
+pub agree : {A : Type 0} {x y : A} {j k : ℕ} {o : Option (A × ℕ)} → o ≡ Some (x, j) → o ≡ Some (y, k) → (x ≡ y) × (j ≡ k)
+agree a b = grind (a, b)
+
+pub run_uncons : {A : Type 0} {R : ℕ → A → ℕ → Type 0} {n i j : ℕ} (xs : List A)
+    → Run R (suc n) i xs j → (x : A) × (tail : List A) × (k : ℕ) × (xs ≡ x ∷ tail) × R i x k × Run R n k tail j
+run_uncons [] bad = absurd bad
+run_uncons (x ∷ xs) r = (x, xs, r.0, refl, r.1, r.2)
+
+run_empty : {A : Type 0} {R : ℕ → A → ℕ → Type 0} {i j : ℕ} (xs : List A) → Run R 0 i xs j → (xs ≡ []) × (j ≡ i)
+run_empty [] e = (refl, e)
+run_empty (_ ∷ _) bad = absurd bad
+
+pub run_start : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (n i : ℕ) → Running R n i [] n i
+run_start R n i = (λ ys j r. r, λ ys j r. (ys, refl, r))
+
+pub run_step : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (n i left k next : ℕ) (made : List A) (x : A)
+    → Running R n i made (suc left) k → R k x next → ((y : A) (j : ℕ) → R k y j → (x ≡ y) × (next ≡ j))
+    → Running R n i (made ++ [ x ]) left next
+run_step {A} R n i left k next made x old ok only =
+    (λ tail j r. subst (λ l. Run R n i l j) (sym (append_assoc made [ x ] tail)) (old.0 (x ∷ tail) j (next, ok, r)),
+     λ ys j r.
+       let s = old.1 ys j r in
+       let u = run_uncons {R = R} {n = left} {i = k} {j = j} s.0 s.2 in
+       let same = only u.0 u.2 u.4 in
+       (u.1, s.1 ∙ ap (λ l. made ++ l) (u.3 ∙ ap (λ z. z ∷ u.1) (sym same.0)) ∙ sym (append_assoc made [ x ] u.1),
+        subst (λ m. Run R left m u.1 j) (sym same.1) u.5))
+
+pub run_sound : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (n i k : ℕ) (made : List A) → Running R n i made 0 k → Run R n i made k
+run_sound R n i k made s = subst (λ l. Run R n i l k) (append-nil made) (s.0 [] k refl)
+
+pub run_complete : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (n i k j : ℕ) (made ys : List A)
+    → Running R n i made 0 k → Run R n i ys j → (made ≡ ys) × (k ≡ j)
+run_complete R n i k j made ys s r =
+    let t = s.1 ys j r in let e = run_empty {R = R} {i = k} {j = j} t.0 t.2 in
+    (sym (t.1 ∙ ap (λ l. made ++ l) e.0 ∙ append-nil made), sym e.1)
+
+pub run_stuck : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (n i left k j : ℕ) (made ys : List A)
+    → Running R n i made (suc left) k → ((y : A) (m : ℕ) → R k y m → ⊥) → Run R n i ys j → ⊥
+run_stuck R n i left k j made ys s none r =
+    let t = s.1 ys j r in let u = run_uncons {R = R} {n = left} {i = k} {j = j} t.0 t.2 in none u.0 u.2 u.4
+
+-- ---- Where the readings end
+
+word_end : (bs : List ℕ) (i n j : ℕ) → Word bs i n j → j ≤ length bs
+word_end bs i n j w = grind (at_bound bs (i + 3) w.7, w.9)
+
+run_end : {A : Type 0} (R : ℕ → A → ℕ → Type 0) (size : ℕ) → ((i : ℕ) (x : A) (j : ℕ) → i ≤ size → R i x j → j ≤ size)
+    → (n i : ℕ) (xs : List A) (j : ℕ) → i ≤ size → Run R n i xs j → j ≤ size
+run_end R size each zero i [] j h r = grind (h, r)
+run_end R size each zero i (_ ∷ _) j h bad = absurd bad
+run_end R size each (suc n) i [] j h bad = absurd bad
+run_end R size each (suc n) i (x ∷ xs) j h r = run_end R size each n r.0 xs j (each i x r.0 h r.1) r.2
+
+pub bundle_end : (bs : List ℕ) (b : Bundle) (j : ℕ) → BundleAt bs b j → j ≤ length bs
+bundle_end bs b j m =
+    let last = m.6.2 in
+    run_end (ConceptAt bs) (length bs)
+      (λ i c k h r. run_end (Word bs) (length bs) (λ i n k h w. word_end bs i n k w) 7 i [ c.0, c.1, c.2, c.3, c.4, c.5, c.6 ] k h r)
+      last.0 last.1 b.8 j (word_end bs m.6.0 last.0 last.1 last.2) last.3

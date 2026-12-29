@@ -58,13 +58,13 @@ export IFC_SCHEMAS=$IFC_LITE/packages/codegen/schemas
 | Lines, crates, clauses, lemmas; no axiom and no opt-out | Table 1, Sect. 1 | `python3 paper/scripts/collect_metrics.py --check` | recomputed from the commit |
 | Every obligation is proved | Sect. 3 | `./paper/artifact/reproduce.sh --proofs` | full proof check |
 | The binaries belong to the commit | Sect. 5 | `./scripts/verify-release.sh` in a clean checkout | checksums |
-| 226 negative controls are rejected | Table 2 | `./paper/artifact/reproduce.sh --controls` | about 226 proof trials |
+| 295 negative controls are rejected | Table 2 | `./paper/artifact/reproduce.sh --controls` | about 295 proof trials |
 | 8 historical exploits are rejected, with the kind of evidence | Sect. 4.1, Table 3 | `python3 paper/artifact/review_mutants.py` | 10 proof trials |
 | Throughput and memory | Table 4 | see [Benchmark](#benchmark) | recorded data |
 | 170 of 170 findings agree on the model; the same 251 rule violations on 129 files | Sect. 5.2, 5.3 | `python3 paper/scripts/compare_oracle.py "$IFC_LITE" --models DIR`, where `DIR` holds the `tests/models` fixtures (`pnpm fixtures` in IFC-Lite) | recomputed against cached IfcOpenShell findings |
 | 39,799 rule applications, 157 violations; 126 rational placements and 1 irrational one | Sect. 5.2 | `AC20=... ./paper/artifact/reproduce.sh` | recomputed |
 | 821 hand-computed verdicts; agreement with the Python evaluator | Sect. 4.6, 5.3 | `python3 -B tests/wherevm.py --wherecli dist/ifc-where --ifc-lite "$IFC_LITE" --ac20 "$AC20" --dist dist` | recomputed |
-| Larger differential comparison | Sect. 5.4 | `python3 paper/scripts/render_scoreboard_table.py --require` | pending until the scoreboard data exists |
+| Larger differential comparison | Sect. 5.4 | `python3 paper/scripts/render_scoreboard_table.py --check` | rendered from recorded data, see `scoreboard/README.md` to measure again |
 | Rule coverage per schema | Table 5 | `python3 paper/scripts/collect_metrics.py --schemas "$IFC_SCHEMAS" --check` | recomputed |
 | The transformer rule | Sect. 5.6 | `./paper/artifact/reproduce.sh`; with IfcOpenShell: `python -m ifcopenshell.validate --rules standards/witness/ifctransformer-typed.ifc` | recomputed |
 

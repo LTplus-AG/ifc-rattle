@@ -1,0 +1,73 @@
+[
+ {
+  "suite": "certify.py",
+  "commit": "384553412e1d9ee84631c5f35bd72a9520616099",
+  "command": "python3 tests/certify.py --part proofs --bazel-bin <bazel-bin with certify.dev>",
+  "date": "2026-12-28",
+  "recorded": 8,
+  "rejected": 15,
+  "run": 15,
+  "controls": [
+   {
+    "name": "C1 exploit: skip all ledger rows in scan_ledger_row",
+    "function": "scan_ledger_row"
+   },
+   {
+    "name": "C2 exploit: skip all ledger cells in scan_ledger_cells",
+    "function": "scan_ledger_cells"
+   },
+   {
+    "name": "spurious refusal in parse_space_uint",
+    "function": "parse_space_uint"
+   },
+   {
+    "name": "H1 exploit: forge placement error on rational placement",
+    "function": "scan_placements"
+   },
+   {
+    "name": "M1 exploit: forge WERR on valid wr11_buf",
+    "function": "certify_pinned"
+   },
+   {
+    "name": "drop profile::matches check in certify_pinned",
+    "function": "certify_pinned"
+   },
+   {
+    "name": "swap summary fields in write_header_summary",
+    "function": "write_header_summary"
+   },
+   {
+    "name": "ignore project_status in has_violations",
+    "function": "has_violations"
+   },
+   {
+    "name": "C8 exploit: skip stepstr::decode",
+    "function": "strict_string"
+   },
+   {
+    "name": "C8 exploit: accept lower-case hex digits",
+    "function": "strict_string"
+   },
+   {
+    "name": "C8 exploit: pass over the strings of a record",
+    "function": "scan_strings"
+   },
+   {
+    "name": "C8 exploit: treat a string literal as other text",
+    "function": "token"
+   },
+   {
+    "name": "C8 exploit: ignore bad strings in verdict",
+    "function": "verdict"
+   },
+   {
+    "name": "C8 exploit: drop string findings from the pinned verdict",
+    "function": "certify_pinned"
+   },
+   {
+    "name": "C8 exploit: drop string findings from the dynamic verdict",
+    "function": "certify_dynamic"
+   }
+  ]
+ }
+]

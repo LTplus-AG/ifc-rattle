@@ -1,0 +1,16 @@
+//! Command line of the verified Model View Definition checker.
+//! Standard input holds one `.mvdbin` profile and then the untouched IFC bytes.
+//! `mvdvm::run` decides both the report and the exit status.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+
+use std::io::{self, Read, Write};
+
+fn main() -> u8 {
+    let mut input = Vec::new();
+    if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    let (report, status) = mvdvm::run(&input);
+    let mut out = io::stdout().lock();
+    if out.write_all(&report).is_err() || out.flush().is_err() { return 4; }
+    status
+}

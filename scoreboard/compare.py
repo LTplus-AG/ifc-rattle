@@ -1,4 +1,5 @@
 """Turn the cached raw results of both tools into comparable sets of findings. Starts only ifc-check."""
+from decimal import Decimal
 from functools import lru_cache
 import json
 import os
@@ -40,6 +41,52 @@ def rule_names(fam):
     return {r.get("id", i): r["name"] for i, r in enumerate(meta["rules"])}
 
 
+@lru_cache(None)
+def express(fam):
+    """(numeric types with a range rule: NAME -> (rule, [(relation, bound)]), declared type of each attribute: ENTITY.ATTR -> NAME)."""
+    text = (SCHEMAS / f"{EXP.get(fam, fam)}.exp").read_text(encoding="latin-1")
+    ranges = {}
+    for m in re.finditer(r"\bTYPE\s+(\w+)\s*=\s*\w+\s*;\s*WHERE\s+(\w+)\s*:([^;]*);\s*END_TYPE", text):
+        b = re.fullmatch(r"\s*(?:\{\s*([\d.]+)\s*(<=?)\s*SELF\s*(<=?)\s*([\d.]+)\s*\}|SELF\s*(>=?)\s*([\d.]+))\s*", m[3])
+        if b:
+            ranges[m[1].upper()] = (f"{m[1]}.{m[2]}", [(b[5], Decimal(b[6]))] if b[5] else [(b[2].replace("<", ">"), Decimal(b[1])), (b[3], Decimal(b[4]))])
+    attrs = {}
+    for m in re.finditer(r"\bENTITY\s+(\w+)(.*?)END_ENTITY", text, re.S):
+        head = re.split(r"\b(?:DERIVE|INVERSE|UNIQUE|WHERE)\b", m[2])[0]
+        for a in re.finditer(r"(\w+)\s*:\s*([^;]*);", head):
+            attrs[f"{m[1]}.{a[1]}".upper()] = a[2].split()[-1].upper()
+    return ranges, attrs
+
+
+HOLDS = {">": Decimal.__gt__, ">=": Decimal.__ge__, "<": Decimal.__lt__, "<=": Decimal.__le__}
+WRAPPED = re.compile(r"([A-Z]\w*)\s*\(\s*([+-]?\d[\d.]*(?:E[+-]?\d+)?)\s*\)", re.I)
+NUMBER = re.compile(r"[+-]?\d[\d.]*(?:E[+-]?\d+)?", re.I)
+
+
+def range_rules(fam, declared, cell):
+    """Range rules of defined types that a rejected cell violates. None of them: the cell has the wrong type."""
+    ranges = express(fam)[0]
+    values = WRAPPED.findall(cell) or [(declared, x) for x in NUMBER.findall(cell)] if "'" not in cell and "#" not in cell else []
+    return {ranges[t.upper()][0] for t, x in values if t.upper() in ranges and not all(HOLDS[o](Decimal(x), b) for o, b in ranges[t.upper()][1])}
+
+
+def typed_findings(fam, bad, raw, keyword):
+    """Findings of ifc-type and ifc-exptype that ifc-certify does not have already.
+
+    A cell with a ledger code is an `L` line of ifc-certify, so it is left out here.
+    """
+    n, out = names(fam), []
+    for ident, slot, a, b, ledger in bad:
+        e = keyword(ident)
+        attr = n.slot(e, slot)[0]
+        if ledger or not attr:
+            continue
+        owner = next((c for c in n.chain(e) if f"{c}.{attr}".upper() in express(fam)[1]), e)
+        rules = range_rules(fam, express(fam)[1].get(f"{owner}.{attr}".upper(), ""), raw[a:b].decode("latin-1"))
+        out += [("type-where", q, ident) for q in sorted(rules)] or [("type", f"{e}.{attr}", ident)]
+    return out
+
+
 def keywords(raw, wanted):
     """Entity name of the instances that a finding names."""
     out = {}
@@ -70,7 +117,9 @@ def rattle_findings(m, raw):
     wanted = {int(x) for l in lines for x in l.split()[1:3] if x.isdigit()} | {i for _, i in false} | {b[0] for b in bad}
     kw = keywords(raw, wanted)
     n = names(fam)
-    out = rattle.findings(fam, lines, false, rule_names(fam), bad, lambda i: n.by_upper.get(kw.get(i, ""), next(iter(n.ent))))
+    keyword = lambda i: n.by_upper.get(kw.get(i, ""), next(iter(n.ent)))
+    out = rattle.findings(fam, lines, false, rule_names(fam), [], keyword) + typed_findings(fam, bad, raw, keyword)
+    out += [("string-escape", "", int(x.split()[1])) for x in lines if x.startswith("X ")]
     ok = where["exit"] == 0 and typed["exit"] == 0
     return "ok" if ok else "partial", {f for f in map(canon, out)}, [(rule_names(fam)[r], i) for r, i in unknown]
 
@@ -120,6 +169,13 @@ def compare(m, raw):
     both += len(star)
     left -= star
     right -= {("type", "", f[2]) for f in star}
+    # A broken string escape: one finding per instance in rattle-ifc. ifcopenshell names each digit, or stops with a syntax error.
+    for f in sorted(f for f in left if f[0] == "string-escape"):
+        same = {g for g in right if g[0] == "other" and "HEXADECIMAL" in g[1] and g[2] == f[2]} or {g for g in right if g[0] == "syntax"}
+        if same:
+            both += 1
+            left.discard(f)
+            right -= same
     # An undeclared type name in a SELECT: a type error in rattle-ifc, an unknown entity in IfcOpenShell.
     ids = {s["id"] or int(q[1]) for s in (m["tools"]["ifcopenshell"]["result"] or {}).get("statements", []) if "not found in schema" in s["message"]
            and (q := re.search(r"#(\d+)\s*=", s["message"]) or s["id"])}

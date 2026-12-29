@@ -1,0 +1,506 @@
+{
+ "date": "2026-12-28",
+ "note": "Speed of the rattle-ifc programs before ifc-where and ifc-expwhere were changed to linear time. report.py compares it with the current run.",
+ "programs": {
+  "ifc-certify": "141e15c075bcefbfd3410136305d0a23a55197489e512aeddf176d0929ab51a1",
+  "ifc-where": "1dc6d25b7e716f1cb13d0b8b69a56df290dd597c143506270834a9d20c503781",
+  "ifc-type": "6192e6228cbad5d4301a2e0b2f632d3181a8967da1ff78852f1a828199a260d7",
+  "ifc-exptype": "0221fd590f81c5859c54dc3e17df0f3582fb0c27b63162e48df506cce67b280f",
+  "ifc-expwhere": "7d3182bc40d71f1f505dc797c6635c4106d13804fb352eed08d9cd8625ebeca2"
+ },
+ "bySize": {
+  "all": {
+   "files": 614,
+   "rattleCpuSeconds": 1405.03,
+   "ifcopenshellCpuSeconds": 3493.59,
+   "totalCpuRatio": 2.49,
+   "medianCpuRatio": 216.99,
+   "minCpuRatio": 0.17,
+   "maxCpuRatio": 476.3,
+   "rattleSlowerOn": 14,
+   "medianPeakMiB": {
+    "rattle": 0.8,
+    "ifcopenshell": 205.1
+   }
+  },
+  "below 10 kB": {
+   "files": 512,
+   "rattleCpuSeconds": 16.49,
+   "ifcopenshellCpuSeconds": 2637.16,
+   "totalCpuRatio": 159.9,
+   "medianCpuRatio": 223.88,
+   "minCpuRatio": 10.55,
+   "maxCpuRatio": 476.3,
+   "rattleSlowerOn": 0,
+   "medianPeakMiB": {
+    "rattle": 0.8,
+    "ifcopenshell": 205.05
+   }
+  },
+  "10 kB to 100 kB": {
+   "files": 54,
+   "rattleCpuSeconds": 2.77,
+   "ifcopenshellCpuSeconds": 265.55,
+   "totalCpuRatio": 95.85,
+   "medianCpuRatio": 171.64,
+   "minCpuRatio": 24.1,
+   "maxCpuRatio": 254.74,
+   "rattleSlowerOn": 0,
+   "medianPeakMiB": {
+    "rattle": 0.8,
+    "ifcopenshell": 205.4
+   }
+  },
+  "100 kB to 1 MB": {
+   "files": 23,
+   "rattleCpuSeconds": 7.54,
+   "ifcopenshellCpuSeconds": 141.16,
+   "totalCpuRatio": 18.72,
+   "medianCpuRatio": 46.65,
+   "minCpuRatio": 2.55,
+   "maxCpuRatio": 137.57,
+   "rattleSlowerOn": 0,
+   "medianPeakMiB": {
+    "rattle": 2.5,
+    "ifcopenshell": 205.1
+   }
+  },
+  "1 MB to 10 MB": {
+   "files": 19,
+   "rattleCpuSeconds": 296.66,
+   "ifcopenshellCpuSeconds": 212.83,
+   "totalCpuRatio": 0.72,
+   "medianCpuRatio": 1.38,
+   "minCpuRatio": 0.19,
+   "maxCpuRatio": 49.3,
+   "rattleSlowerOn": 8,
+   "medianPeakMiB": {
+    "rattle": 23.3,
+    "ifcopenshell": 206.9
+   }
+  },
+  "10 MB and more": {
+   "files": 6,
+   "rattleCpuSeconds": 1081.56,
+   "ifcopenshellCpuSeconds": 236.89,
+   "totalCpuRatio": 0.22,
+   "medianCpuRatio": 0.22,
+   "minCpuRatio": 0.17,
+   "maxCpuRatio": 0.29,
+   "rattleSlowerOn": 6,
+   "medianPeakMiB": {
+    "rattle": 93.9,
+    "ifcopenshell": 242.8
+   }
+  }
+ },
+ "repeatedTiming": {
+  "host": {
+   "cpu": "13th Gen Intel(R) Core(TM) i9-13950HX",
+   "logicalCpus": 32,
+   "kernel": "7.2.15-76070215-generic",
+   "python": "3.12.3"
+  },
+  "runs": 5,
+  "concurrency": 2,
+  "timeoutSeconds": 300.0,
+  "loadBefore": [
+   10.2431640625,
+   14.267578125,
+   19.92578125
+  ],
+  "loadAfter": [
+   8.5263671875,
+   12.44482421875,
+   18.5791015625
+  ],
+  "models": {
+   "tests/models/ara3d/AC20-FZK-Haus.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 4.5311,
+     "medianCpuSeconds": 5.9976,
+     "maxRssKiB": 224132,
+     "timeout": false,
+     "wallSamples": [
+      4.4964,
+      4.7027,
+      4.6748,
+      4.5311,
+      4.307
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.2333,
+     "medianCpuSeconds": 0.224,
+     "maxRssKiB": 24096,
+     "timeout": false,
+     "wallSamples": [
+      0.2867,
+      0.2333,
+      0.2177,
+      0.2463,
+      0.2107
+     ]
+    },
+    "ifc-where": {
+     "medianWallSeconds": 2.4121,
+     "medianCpuSeconds": 2.3527,
+     "maxRssKiB": 14712,
+     "timeout": false,
+     "wallSamples": [
+      2.4379,
+      2.4121,
+      2.4253,
+      2.1713,
+      2.1156
+     ]
+    },
+    "ifc-type": {
+     "medianWallSeconds": 0.1273,
+     "medianCpuSeconds": 0.1269,
+     "maxRssKiB": 23228,
+     "timeout": false,
+     "wallSamples": [
+      0.1211,
+      0.1324,
+      0.1239,
+      0.1273,
+      0.1315
+     ]
+    }
+   },
+   "tests/models/ara3d/duplex.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 3.161,
+     "medianCpuSeconds": 4.8956,
+     "maxRssKiB": 145244,
+     "timeout": false,
+     "wallSamples": [
+      2.997,
+      3.056,
+      3.3021,
+      3.8349,
+      3.161
+     ]
+    },
+    "ifc-exptype": {
+     "medianWallSeconds": 0.0726,
+     "medianCpuSeconds": 0.0662,
+     "maxRssKiB": 24632,
+     "timeout": false,
+     "wallSamples": [
+      0.0726,
+      0.0665,
+      0.0903,
+      0.1321,
+      0.0553
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.1189,
+     "medianCpuSeconds": 0.1186,
+     "maxRssKiB": 17996,
+     "timeout": false,
+     "wallSamples": [
+      0.1188,
+      0.1306,
+      0.1455,
+      0.1176,
+      0.1189
+     ]
+    },
+    "ifc-expwhere": {
+     "medianWallSeconds": 2.0533,
+     "medianCpuSeconds": 1.9722,
+     "maxRssKiB": 16644,
+     "timeout": false,
+     "wallSamples": [
+      2.0533,
+      1.9215,
+      2.1151,
+      2.1845,
+      1.702
+     ]
+    }
+   },
+   "tests/models/buildingsmart/Building-Landscaping.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 2.5074,
+     "medianCpuSeconds": 4.0354,
+     "maxRssKiB": 214004,
+     "timeout": false,
+     "wallSamples": [
+      2.9726,
+      2.5846,
+      2.4805,
+      2.5074,
+      2.4418
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.0565,
+     "medianCpuSeconds": 0.0564,
+     "maxRssKiB": 2344,
+     "timeout": false,
+     "wallSamples": [
+      0.0788,
+      0.0565,
+      0.0499,
+      0.0598,
+      0.049
+     ]
+    },
+    "ifc-where": {
+     "medianWallSeconds": 0.0166,
+     "medianCpuSeconds": 0.0163,
+     "maxRssKiB": 2304,
+     "timeout": false,
+     "wallSamples": [
+      0.0172,
+      0.0166,
+      0.0166,
+      0.0122,
+      0.0114
+     ]
+    },
+    "ifc-type": {
+     "medianWallSeconds": 0.035,
+     "medianCpuSeconds": 0.0346,
+     "maxRssKiB": 2304,
+     "timeout": false,
+     "wallSamples": [
+      0.0297,
+      0.0397,
+      0.035,
+      0.0405,
+      0.0311
+     ]
+    }
+   },
+   "tests/models/buildingsmart/Infra-Landscaping.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 3.048,
+     "medianCpuSeconds": 4.6195,
+     "maxRssKiB": 216004,
+     "timeout": false,
+     "wallSamples": [
+      3.9,
+      3.146,
+      3.048,
+      2.9692,
+      2.8983
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.1179,
+     "medianCpuSeconds": 0.1175,
+     "maxRssKiB": 4648,
+     "timeout": false,
+     "wallSamples": [
+      0.1202,
+      0.1041,
+      0.13,
+      0.1119,
+      0.1179
+     ]
+    },
+    "ifc-where": {
+     "medianWallSeconds": 0.0631,
+     "medianCpuSeconds": 0.0628,
+     "maxRssKiB": 4352,
+     "timeout": false,
+     "wallSamples": [
+      0.063,
+      0.0633,
+      0.0649,
+      0.0543,
+      0.0631
+     ]
+    },
+    "ifc-type": {
+     "medianWallSeconds": 0.0796,
+     "medianCpuSeconds": 0.0793,
+     "maxRssKiB": 4608,
+     "timeout": false,
+     "wallSamples": [
+      0.0958,
+      0.0817,
+      0.0796,
+      0.0643,
+      0.0671
+     ]
+    }
+   },
+   "tests/models/ara3d/Office_A_20110811.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 4.7367,
+     "medianCpuSeconds": 6.5292,
+     "maxRssKiB": 161844,
+     "timeout": false,
+     "wallSamples": [
+      5.2699,
+      4.7367,
+      4.888,
+      4.3998,
+      4.3732
+     ]
+    },
+    "ifc-exptype": {
+     "medianWallSeconds": 0.088,
+     "medianCpuSeconds": 0.0871,
+     "maxRssKiB": 36872,
+     "timeout": false,
+     "wallSamples": [
+      0.1161,
+      0.088,
+      0.0896,
+      0.0835,
+      0.087
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.1172,
+     "medianCpuSeconds": 0.1168,
+     "maxRssKiB": 26208,
+     "timeout": false,
+     "wallSamples": [
+      0.1388,
+      0.1117,
+      0.1172,
+      0.1087,
+      0.1191
+     ]
+    },
+    "ifc-expwhere": {
+     "medianWallSeconds": 7.4006,
+     "medianCpuSeconds": 7.3202,
+     "maxRssKiB": 24488,
+     "timeout": false,
+     "wallSamples": [
+      8.2521,
+      7.4006,
+      7.4077,
+      7.0124,
+      6.9666
+     ]
+    }
+   },
+   "tests/models/various/rvt01.ifc": {
+    "ifcopenshell": {
+     "medianWallSeconds": 5.9884,
+     "medianCpuSeconds": 7.7855,
+     "maxRssKiB": 228780,
+     "timeout": false,
+     "wallSamples": [
+      8.9757,
+      6.4363,
+      5.9884,
+      5.5416,
+      5.5858
+     ]
+    },
+    "ifc-certify": {
+     "medianWallSeconds": 0.463,
+     "medianCpuSeconds": 0.4624,
+     "maxRssKiB": 31688,
+     "timeout": false,
+     "wallSamples": [
+      0.5788,
+      0.4848,
+      0.463,
+      0.4252,
+      0.4141
+     ]
+    },
+    "ifc-where": {
+     "medianWallSeconds": 8.8213,
+     "medianCpuSeconds": 8.7553,
+     "maxRssKiB": 16868,
+     "timeout": false,
+     "wallSamples": [
+      9.4562,
+      8.9718,
+      8.8213,
+      8.2354,
+      7.9591
+     ]
+    },
+    "ifc-type": {
+     "medianWallSeconds": 0.1425,
+     "medianCpuSeconds": 0.1417,
+     "maxRssKiB": 27364,
+     "timeout": false,
+     "wallSamples": [
+      0.1603,
+      0.149,
+      0.1425,
+      0.1386,
+      0.1419
+     ]
+    }
+   }
+  }
+ },
+ "timeLimitHit": {
+  "tests/models/ara3d/ISSUE_053_20181220Holter_Tower_10.ifc": [
+   "ifc-certify",
+   "ifc-where"
+  ],
+  "tests/models/ara3d/ISSUE_068_ARK_NUS_skolebygg.ifc": [
+   "ifc-certify",
+   "ifc-expwhere"
+  ],
+  "tests/models/ara3d/ISSUE_098_R8_F1_MAB_AR_M3_XX_XXX_MO_7000.IFC": [
+   "ifc-certify",
+   "ifc-expwhere"
+  ],
+  "tests/models/ara3d/ISSUE_102_M3D-CON-CD.ifc": [
+   "ifc-expwhere"
+  ],
+  "tests/models/ara3d/S_Office_Integrated Design Archi.ifc": [
+   "ifc-expwhere"
+  ],
+  "tests/models/ara3d/advanced_model.ifc": [
+   "ifc-certify",
+   "ifc-expwhere"
+  ],
+  "tests/models/ara3d/schependomlaan.ifc": [
+   "ifc-expwhere"
+  ],
+  "tests/models/buildingsmart/Viadotto_Acerno.ifc": [
+   "ifc-where"
+  ],
+  "tests/models/various/O-S1-BWK-BIM architectural - BIM bouwkundig.ifc": [
+   "ifc-expwhere"
+  ]
+ },
+ "discrepancies": {
+  "A1": 1,
+  "A2": 1,
+  "B1": 42,
+  "B2": 2,
+  "B3": 3,
+  "B4": 55,
+  "B5": 203,
+  "B6": 1,
+  "B7": 4,
+  "B8": 20,
+  "B9": 5,
+  "C1": 2,
+  "C2": 1592,
+  "C3": 555,
+  "C4": 93,
+  "C5": 961,
+  "C6": 227,
+  "C7": 20,
+  "C8": 3,
+  "C9": 5,
+  "D1": 3
+ },
+ "loadCheck": {
+  "program": "ifc-exptype",
+  "cpuSecondsBefore": 85.1,
+  "cpuSecondsNow": 47.0,
+  "factor": 1.81
+ }
+}

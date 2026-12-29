@@ -112,6 +112,7 @@ if ((controls)); then
     python3 -B tests/step_extensions.py --bazel-bin "$b" --fixture "$model"
     python3 -B tests/wherevm.py --wherecli "$b/wherecli/wherecli" --wherevm-dev "$b/wherevm/wherevm.dev" --ifc-lite "$lite" --ac20 "$model" --dist dist
     python3 -B tests/exptype.py --part proofs --bazel-bin "$b" --ifclite "$lite"
+    python3 -B tests/reftypes.py --part proofs --bazel-bin "$b" --ifclite "$lite"
     python3 -B tests/expwhere.py --bazel-bin "$b" --ifc-lite "$lite"
     python3 -B tests/certify.py --bazel-bin "$b" --ifc-lite "$lite"
     python3 -B tests/stepstr.py --strcli "$b/strcli/strcli" --stepstr-dev "$b/stepstr/stepstr.dev" --ac20 "$model"

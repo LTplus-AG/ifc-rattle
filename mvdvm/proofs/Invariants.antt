@@ -1,0 +1,217 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    ℕ, List, [], ◌++◌, drop, Option, Some, None, length, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌%◌, ◌≡◌
+from native.List use get_elem?
+use Rattle.mvdvm.specs as S
+from Rattle.mvdvm.crate.given use
+    same_text-given, listed-given, find_statement-given, items-given, marker_at-given, skip_spaces-given,
+    until_close-given, claim-given, first_claim-given, view_names-given, any_listed-given, look-given,
+    build_index-given, targets-given, widen-given, facts-given, lift-given, follow_attr-given, values-given,
+    scatter-given, follow_inverse-given, execute-given, root_checks-given, root_count-given,
+    check_concepts-given, violations-given, tally-given, valid_classes-given, valid_parents-given,
+    valid_program-given, valid_concepts-given, valid_rows-given, read_numbers-given, read_texts-given, read_entries-given, read_program-given, read_concepts-given, put_text-given, put_violations-given,
+    put_checks-given
+
+abbrev pub same_text {𝓁} : same_text-given {𝓁, _}
+same_text = record {
+  loop-i = λ p. (p.i ≤ length p.a.now) × (length p.a.now ≡ length p.b.now)
+      × (S.same_text p.a.now p.b.now ≡ S.same_text (drop p.i p.a.now) (drop p.i p.b.now));
+  loop-i-measure = λ p. length p.a - p.i;
+}
+
+abbrev pub listed {𝓁} : listed-given {𝓁, _}
+listed = record { loop-name = λ p. S.listed p.names.now p.text.now ≡ S.listed p.name-iterator p.text.now; }
+
+abbrev pub find_statement {𝓁} : find_statement-given {𝓁, _}
+find_statement = record {
+  scan = λ p. (p.pos ≤ length p.bytes.now) × ((i j : ℕ) →
+      (S.Statements p.bytes.now p.tag.now i j p.start → S.Statements p.bytes.now p.tag.now i j p.pos)
+      × (S.Statements p.bytes.now p.tag.now i j p.pos → S.Statements p.bytes.now p.tag.now i j p.start));
+  scan-measure = λ p. length p.bytes - p.pos;
+}
+
+abbrev pub items {𝓁} : items-given {𝓁, _}
+items = record { loop-span = λ p. S.Zipping (S.ItemOf p.bytes.now) p.spans p.out p.span-iterator; }
+
+abbrev pub marker_at {𝓁} : marker_at-given {𝓁, _}
+marker_at = record {
+  loop-i = λ p. (p.i ≤ 14) × (p.pos + p.i ≤ length p.cps.now) × (p.marker.now ≡ S.view_marker)
+      × (S.begins S.view_marker (drop p.pos p.cps.now) ≡ S.begins (drop p.i S.view_marker) (drop (p.pos + p.i) p.cps.now));
+  loop-i-measure = λ p. 14 - p.i;
+}
+
+abbrev pub skip_spaces {𝓁} : skip_spaces-given {𝓁, _}
+skip_spaces = record {
+  loop-i = λ p. (p.pos ≤ p.i) × (p.i ≤ length p.cps.now)
+      × (S.skip_spaces (drop p.pos p.cps.now) ≡ S.skip_spaces (drop p.i p.cps.now));
+  loop-i-measure = λ p. length p.cps - p.i;
+}
+
+abbrev pub until_close {𝓁} : until_close-given {𝓁, _}
+until_close = record {
+  loop-i = λ p. (p.i ≤ length p.cps.now)
+      × (S.until_close (drop p.pos p.cps.now) [] ≡ S.until_close (drop p.i p.cps.now) p.out);
+  loop-i-measure = λ p. length p.cps - p.i;
+}
+
+abbrev pub claim {𝓁} : claim-given {𝓁, _}
+claim = record {
+  loop-i = λ p. (p.i ≤ length p.cps.now) × (S.claim p.cps.now ≡ S.claim (drop p.i p.cps.now));
+  loop-i-measure = λ p. length p.cps - p.i;
+}
+
+abbrev pub first_claim {𝓁} : first_claim-given {𝓁, _}
+first_claim = record { loop-text = λ p. S.first_claim p.texts.now ≡ S.first_claim p.text-iterator; }
+
+abbrev pub view_names {𝓁} : view_names-given {𝓁, _}
+view_names = record { loop-c = λ p. S.view_names p.cps.now [] ≡ p.out ++ S.view_names p.c-iterator p.name; }
+
+abbrev pub any_listed {𝓁} : any_listed-given {𝓁, _}
+any_listed = record { loop-name = λ p. S.any_listed p.claims.now p.names.now ≡ S.any_listed p.claims.now p.name-iterator; }
+
+abbrev pub look {𝓁} : look-given {𝓁, _}
+look = record { loop-i = λ p. S.look p.bucket.now p.id ≡ S.look p.i-iterator p.id; }
+
+abbrev pub build_index {𝓁} : build_index-given {𝓁, _}
+build_index = record {
+  loop-b = λ p. (p.b ≤ p.size) × (length p.buckets ≡ p.b) × ((j : ℕ) → S.bucket p.buckets j ≡ []);
+  loop-b-measure = λ p. p.size - p.b;
+  rows = λ p. (0 < p.size) × (length p.buckets ≡ p.size) × (p.k + length p.rows-iterator ≡ length p.nodes.now)
+      × ((id : ℕ) → S.or_find (S.look (S.bucket p.buckets (id % p.size)) id) (S.find p.k p.rows-iterator id) ≡ S.find 0 p.nodes.now id);
+}
+
+abbrev pub targets {𝓁} : targets-given {𝓁, _}
+targets = record {
+  loop-id = λ p. (ns : List S.Node) → S.Indexed ns p.buckets.now →
+      S.Zipping (λ id k. S.find 0 ns id ≡ Some k) p.ids.now p.out p.id-iterator;
+}
+
+abbrev pub widen {𝓁} : widen-given {𝓁, _}
+widen = record { loop-b = λ p. p.raw.now ≡ p.out ++ p.b-iterator; }
+
+abbrev pub facts {𝓁} : facts-given {𝓁, _}
+facts = record {
+  loop-cell = λ p. (ns : List S.Node) → S.Indexed ns p.buckets.now →
+      S.Zipping (S.FactOf p.bytes.now ns) p.cells.now p.out p.cell-iterator;
+}
+
+abbrev pub lift {𝓁} : lift-given {𝓁, _}
+lift = record {
+  loop-node = λ p. S.Indexed p.nodes.now p.buckets
+      × S.Zipping (S.ThingOf p.bytes.now p.nodes.now) p.nodes.now p.out p.node-iterator;
+}
+
+abbrev pub follow_attr {𝓁} : follow_attr-given {𝓁, _}
+follow_attr = record {
+  loop-k = λ p. S.sum_at p.column.now (S.refs_at p.t.now p.args.slot) (0, 0) ≡ S.sum_at p.column.now p.k-iterator p.total;
+}
+
+abbrev pub values {𝓁} : values-given {𝓁, _}
+values = record {
+  loop-t = λ p. S.values p.things.now p.parents.now p.columns.now p.ins.now 0 p.things.now
+      ≡ p.out ++ S.values p.things.now p.parents.now p.columns.now p.ins.now (length p.out) p.t-iterator;
+}
+
+abbrev pub scatter {𝓁} : scatter-given {𝓁, _}
+scatter = record {
+  loop-k = λ p. (length p.out ≡ length p.args.out) × ((k : ℕ) (y : S.Count) → get_elem? p.out k ≡ Some y →
+      (x : S.Count) × (get_elem? p.args.out k ≡ Some x) × (S.hits p.k-iterator k p.m y ≡ S.hits p.ks.now k p.m x));
+}
+
+abbrev pub follow_inverse {𝓁} : follow_inverse-given {𝓁, _}
+follow_inverse = record {
+  zero = λ p. (length p.out + length p.zero-iterator ≡ length p.things.now)
+      × ((k : ℕ) (y : S.Count) → get_elem? p.out k ≡ Some y → y ≡ (0, 0));
+  rows = λ p. (length p.out ≡ length p.things.now) × (p.r + length p.rows-iterator ≡ length p.things.now)
+      × ((k : ℕ) (y : S.Count) → get_elem? p.out k ≡ Some y →
+          S.incoming p.parents.now p.column.now p.class p.slot k p.r p.rows-iterator y
+          ≡ S.incoming p.parents.now p.column.now p.class p.slot k 0 p.things.now (0, 0));
+}
+
+abbrev pub execute {𝓁} : execute-given {𝓁, _}
+execute = record {
+  loop-ins = λ p. S.execute p.things.now p.parents.now [] p.program.now
+      ≡ S.execute p.things.now p.parents.now p.columns p.ins-iterator;
+}
+
+abbrev pub root_checks {𝓁} : root_checks-given {𝓁, _}
+root_checks = record {
+  rows = λ p. (p.i + length p.rows-iterator ≡ length p.things.now)
+      × (S.root_checks p.parents.now p.columns.now p.c 0 p.things.now
+          ≡ p.out ++ S.root_checks p.parents.now p.columns.now p.c p.i p.rows-iterator);
+}
+
+abbrev pub root_count {𝓁} : root_count-given {𝓁, _}
+root_count = record {
+  rows = λ p. (p.i + length p.rows-iterator ≡ length p.things.now)
+      × (S.root_count p.parents.now p.columns.now p.c 0 (0, 0) p.things.now
+          ≡ S.root_count p.parents.now p.columns.now p.c p.i p.total p.rows-iterator);
+}
+
+abbrev pub check_concepts {𝓁} : check_concepts-given {𝓁, _}
+check_concepts = record {
+  loop-c = λ p. S.check_concepts p.things.now p.parents.now p.columns.now p.concepts.now
+      ≡ p.out ++ S.check_concepts p.things.now p.parents.now p.columns.now p.c-iterator;
+}
+
+abbrev pub violations {𝓁} : violations-given {𝓁, _}
+violations = record {
+  loop-t = λ p. S.violations p.parents.now p.allowed.now p.excluded.now p.things.now
+      ≡ p.out ++ S.violations p.parents.now p.allowed.now p.excluded.now p.t-iterator;
+}
+
+abbrev pub tally {𝓁} : tally-given {𝓁, _}
+tally = record {
+  loop-c = λ p. (p.n + length p.c-iterator ≤ length p.checks.now)
+      × (S.tally p.checks.now p.verdict ≡ p.n + S.tally p.c-iterator p.verdict);
+}
+
+abbrev pub valid_classes {𝓁} : valid_classes-given {𝓁, _}
+valid_classes = record { loop-class = λ p. S.valid_classes p.parents.now p.classes.now ≡ S.valid_classes p.parents.now p.class-iterator; }
+
+abbrev pub valid_parents {𝓁} : valid_parents-given {𝓁, _}
+valid_parents = record {
+  classes = λ p. (p.class + length p.classes-iterator ≡ length p.parents.now)
+      × (length p.parents.now ≡ p.args.size + 1) × (p.args.size < 4294967295)
+      × (S.all_end p.parents.now 0 p.parents.now ≡ S.all_end p.parents.now p.class p.classes-iterator);
+}
+
+abbrev pub valid_program {𝓁} : valid_program-given {𝓁, _}
+valid_program = record {
+  code = λ p. (p.i + length p.code-iterator ≡ length p.program.now)
+      × (S.valid_program p.table.now p.parents.now 0 p.program.now ≡ S.valid_program p.table.now p.parents.now p.i p.code-iterator);
+}
+
+abbrev pub valid_concepts {𝓁} : valid_concepts-given {𝓁, _}
+valid_concepts = record {
+  loop-c = λ p. S.valid_concepts p.parents.now p.size p.concepts.now ≡ S.valid_concepts p.parents.now p.size p.c-iterator;
+}
+
+abbrev pub valid_rows {𝓁} : valid_rows-given {𝓁, _}
+valid_rows = record { loop-n = λ p. S.valid_rows p.nodes.now ≡ S.valid_rows p.n-iterator; }
+
+abbrev pub put_text {𝓁} : put_text-given {𝓁, _}
+put_text = record { loop-c = λ p. p.args.out ++ S.escape p.cps.now ≡ p.out ++ S.escape p.c-iterator; }
+
+abbrev pub put_violations {𝓁} : put_violations-given {𝓁, _}
+put_violations = record { loop-id = λ p. p.args.out ++ S.violation_lines p.xs.now ≡ p.out ++ S.violation_lines p.id-iterator; }
+
+abbrev pub put_checks {𝓁} : put_checks-given {𝓁, _}
+put_checks = record { loop-concept = λ p. p.args.out ++ S.check_lines p.cs.now ≡ p.out ++ S.check_lines p.concept-iterator; }
+
+abbrev pub read_numbers {𝓁} : read_numbers-given {𝓁, _}
+read_numbers = record { items = λ p. S.Running (S.Word p.bytes.now) p.n p.i p.out p.left p.here; items-measure = λ p. p.left; }
+
+abbrev pub read_texts {𝓁} : read_texts-given {𝓁, _}
+read_texts = record { items = λ p. S.Running (S.Words p.bytes.now) p.n p.first p.out p.left p.here; items-measure = λ p. p.left; }
+
+abbrev pub read_entries {𝓁} : read_entries-given {𝓁, _}
+read_entries = record { items = λ p. S.Running (S.EntryAt p.bytes.now) p.n p.first p.out p.left p.here; items-measure = λ p. p.left; }
+
+abbrev pub read_program {𝓁} : read_program-given {𝓁, _}
+read_program = record { items = λ p. S.Running (S.InstrAt p.bytes.now) p.n p.first p.out p.left p.here; items-measure = λ p. p.left; }
+
+abbrev pub read_concepts {𝓁} : read_concepts-given {𝓁, _}
+read_concepts = record { items = λ p. S.Running (S.ConceptAt p.bytes.now) p.n p.first p.out p.left p.here; items-measure = λ p. p.left; }
