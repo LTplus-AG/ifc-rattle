@@ -26,16 +26,7 @@ The total functions terminate without panicking under their contracts. The scann
 
 ## Quickstart
 
-With the IFC-Lite CLI, run a verified check on `model.ifc`. On macOS or Windows, use the second command with Docker running.
-
-```sh
-npx @ifc-lite/cli validate model.ifc --verified
-npx @ifc-lite/cli validate model.ifc --verified --rattle-docker
-```
-
-### Standalone Linux x86-64
-
-On a machine with AVX2, put an IFC4 model named `model.ifc` in your working directory. Download the [v0.2.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) and check its contents before running the tools.
+The programs need Linux on an x86-64 processor with AVX2. Put an IFC4 model named `model.ifc` in your working directory. Download the [v0.2.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) and check its contents before running the tools.
 
 ```sh
 curl -fLO https://github.com/LTplus-AG/ifc-rattle/releases/download/v0.2.0/rattle-ifc-linux-x86_64.tar.gz
