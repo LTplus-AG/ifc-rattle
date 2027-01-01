@@ -39,7 +39,7 @@ AC20=/path/to/AC20-FZK-Haus.ifc ./paper/artifact/reproduce.sh
 To check a file of your own, choose `C4` for IFC4 or `C3` for IFC4X3:
 
 ```sh
-{ printf 'C4\n'; cat model.ifc; } | dist/ifc-certify; echo "status $?"
+{ printf 'C4\n'; cat model.ifc; } | dist/ifc-schema-check; echo "status $?"
 ```
 
 Status 0 means no finding, 1 at least one finding, 2 that the file was refused, 3 a bad request and 4 an I/O error.
@@ -99,7 +99,7 @@ Absolute numbers depend on the machine. The recorded run used a virtualised and 
 ### Two reports that are easy to misread
 
 `dist/ifc-parity.json` and `dist/ac20-audit.json` come from `tools/audit_ifc.py`, a Python program that calls some verified binaries and evaluates rules
-itself. They are not evidence about `ifc-where` or `ifc-certify`. The paper uses `compare_oracle.py`, which reads only the output of those two.
+itself. They are not evidence about `ifc-where` or `ifc-schema-check`. The paper uses `compare_oracle.py`, which reads only the output of those two.
 
 ## Before submission
 

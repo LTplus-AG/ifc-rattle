@@ -2,7 +2,7 @@
 """Compare the release binaries directly with cached IfcOpenShell findings.
 
 The recorded reports in dist/ compare a Python program that uses some of the verified
-binaries. This script takes only the output of dist/ifc-where and dist/ifc-certify.
+binaries. This script takes only the output of dist/ifc-where and dist/ifc-schema-check.
 The oracle is packages/validate/parity/oracle-cache.json of IFC-Lite, which holds the
 findings of ifcopenshell.validate for each file, keyed by the SHA-256 of the file.
 
@@ -55,7 +55,7 @@ def compare(name, data, findings, bundles):
                only_oracle=show(oracle - failed), oracle_undecided=len(undecided), unknown=len(unknown),
                undecided_but_failed=show(failed & undecided))
     if name == AC20:
-        code, lines = run("ifc-certify", mode + data)
+        code, lines = run("ifc-schema-check", mode + data)
         ledger = Counter((int(x[1]), x[-1]) for x in lines if x[0] == "L")
         wanted = Counter()
         for f in findings:
@@ -103,7 +103,7 @@ def main():
     corpus = [f for n, f in files.items() if "/parity/corpus/" in n]
     total.update(corpus_files=len(corpus), corpus_compared=sum(f["outcome"] == "compared" for f in corpus),
                  corpus_agree=sum(f.get("agree", 0) for f in corpus), corpus_applications=sum(f.get("applications", 0) for f in corpus))
-    binaries = {n: hashlib.sha256((DIST / n).read_bytes()).hexdigest() for n in ("ifc-where", "ifc-certify", "ifc4.wherebin", "ifc4x3.wherebin")}
+    binaries = {n: hashlib.sha256((DIST / n).read_bytes()).hexdigest() for n in ("ifc-where", "ifc-schema-check", "ifc4.wherebin", "ifc4x3.wherebin")}
     out = dict(oracle="IfcOpenShell " + cache["version"], binaries=binaries, total=total, ac20=files.get(AC20, {}).get("ac20"), absent=absent, files=files)
     (PAPER / "data/oracle.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(total), json.dumps(out["ac20"]))

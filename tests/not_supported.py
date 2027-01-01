@@ -127,7 +127,7 @@ def modes(directory, schemas):
              Wrong("no length", b"E\n\n", 3), Wrong("length too long", b"E\n99999999\nSCHEMA", 3), Wrong("pattern as length", b"E\n/*/\n", 3)]
     for letter in "CF":
         for digit, file in (("4", four), ("3", three)):
-            yield Mode("certify", letter + digit, (letter + digit + "\n").encode(), file, wrong)
+            yield Mode("schema-check", letter + digit, (letter + digit + "\n").encode(), file, wrong)
     for name, file in (("ifc4", four), ("ifc4x3", three)):
         rules = (directory / f"{name}.wherebin").read_bytes()
         changed = rules.replace(b"\nIFCZONE ", b"\nI/*/\\S\\'\0*\x80/ ", 1)
@@ -165,7 +165,7 @@ def modes(directory, schemas):
             schema = (schemas / name).read_bytes()
             # A remark in the schema holds all four, and its last sign would be half of one.
             marked = schema + b"\n(* /*/ \\S\\' *\n/ \0 *)\n--*"
-            for program, letter, status in (("exp", b"L", 2), ("exptype", b"C", 2), ("expwhere", b"E", 2), ("certify", b"E", 3)):
+            for program, letter, status in (("exp", b"L", 2), ("exptype", b"C", 2), ("expwhere", b"E", 2), ("schema-check", b"E", 3)):
                 wrong = [Wrong("no length", letter + b"\n\n", status), Wrong("length too long", letter + b"\n99999999\nSCHEMA", status),
                          Wrong("other letter", b"Q" + framed(letter, schema)[1:], status), Wrong("pattern as length", letter + b"\n/*/\n", status)]
                 yield Mode(program, f"{letter.decode()} {label}", framed(letter, schema), file, wrong)
@@ -199,7 +199,7 @@ def main():
     if not args.schemas:
         skipped = missing & {"exp", "exptype", "expwhere"}
         missing -= skipped
-        print(f"NOT TESTED without --schemas: certify E, {', '.join(sorted(skipped))}. A release needs them.", file=sys.stderr)
+        print(f"NOT TESTED without --schemas: schema-check E, {', '.join(sorted(skipped))}. A release needs them.", file=sys.stderr)
     if missing:
         failures["(list)"].append(f"no mode is tested for {sorted(missing)}")
 
@@ -216,7 +216,10 @@ def main():
         elif status is not None and got[0] != status:
             bad = f"expected exit code {status}, got {got[0]}"
         elif args.reference:
-            before = run(args.reference / f"ifc-{mode.program}", data)
+            ref = args.reference / f"ifc-{mode.program}"
+            if not ref.exists() and mode.program == "schema-check":
+                ref = args.reference / "ifc-certify"
+            before = run(ref, data)
             if got != before:
                 bad = f"differs from the reference: {before[0]}, {before[1][:40]!r} and now {got[0]}, {got[1][:40]!r}"
         return mode.program, "pattern" if refused else group, bad and f"{mode.program} [{mode.name}] {name}: {bad}"
@@ -229,7 +232,7 @@ def main():
 
             def case(group, name, file, before=mode.before, mode=mode):
                 return expect, group, mode, name, before + file, file
-            normal = 1 if mode.program in ("certify", "mvd") else 2 if mode.program == "objects" else 0
+            normal = 1 if mode.program in ("schema-check", "mvd") else 2 if mode.program == "objects" else 0
             yield expect, "harmless", mode, "harmless file", mode.before + mode.file, mode.file, normal
             yield case("harmless", "empty file", b"")
             for kind, signs in patterns():

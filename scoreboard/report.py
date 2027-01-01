@@ -177,7 +177,8 @@ def cost(d):
     done = sum(not r["cost"]["rattle"]["timeout"] for r in hit)
     slow = Counter(n for r in hit for n, x in r["cost"]["rattle"]["programs"].items() if x["timeout"])
     out = ["\n\n## Limits closed since the previous run\n\n", "".join(f"- **{k}**: {t}\n" for k, t in d["closed"].items()),
-           "\n\n## Cost\n\nCPU seconds, one run per file, for the files that both tools checked to the end. "
+           "\n\n## Cost\n\nSince v0.3.0 the program `ifc-certify` in these tables is called `ifc-schema-check`. "
+           "CPU seconds, one run per file, for the files that both tools checked to the end. "
            "The ifcopenshell times are those of the previous run, and only rattle-ifc ran again.\n\n",
            table(["File size", "Files", "rattle-ifc before", "rattle-ifc now", "ifcopenshell", "Ratio before", "Ratio now", "Median ratio before", "Median ratio now", "rattle-ifc slower"],
                  [[k, v["files"], old["bySize"][k]["rattleCpuSeconds"], v["rattleCpuSeconds"], v["ifcopenshellCpuSeconds"], old["bySize"][k]["totalCpuRatio"], v["totalCpuRatio"],

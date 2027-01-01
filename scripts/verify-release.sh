@@ -42,7 +42,7 @@ relcli rel
 typecli type
 wherecli where
 placecli place
-certifycli certify
+certifycli schema-check
 strcli str
 exptypecli exptype
 expwherecli expwhere

@@ -1,4 +1,4 @@
-//! Unified verified IFC certification CLI (`ifc-certify`).
+//! Unified verified IFC certification CLI (`ifc-schema-check`).
 //!
 //! Stdin framing:
 //!   - `C4\n<ifc_bytes>` / `C3\n<ifc_bytes>`:

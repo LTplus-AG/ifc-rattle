@@ -2,7 +2,7 @@
   "call": {
     "audit": "check",
     "bindingcli": "bind",
-    "certifycli": "certify",
+    "certifycli": "schema-check",
     "cli": "scan",
     "columns": "columns",
     "exactcli": "exact",

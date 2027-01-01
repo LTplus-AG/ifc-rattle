@@ -96,7 +96,7 @@ class Validator:
         n = names(family)
         if any(k not in n.by_upper for k in rows.values()):
             return [("unknown-entity", None, None)]
-        rc, cert = self.call("ifc-certify", b"C4\n" if family == "IFC4" else b"C3\n", raw)
+        rc, cert = self.call("ifc-schema-check", b"C4\n" if family == "IFC4" else b"C3\n", raw)
         if rc not in (0, 1):
             return [("refused", None, None)]
         rc_w, where = self.call("ifc-where", (self.dist / f"{key}.wherebin").read_bytes(), raw)

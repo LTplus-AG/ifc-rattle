@@ -77,5 +77,5 @@ show that we read the standard correctly, so please send files where we are wron
 - [ ] The paper is public. Add the link to the Lobsters text.
 - [ ] A receipt verifies on a second machine with the published key.
 - [ ] The statement about the rule translation is still correct (`paper/tables/expwhere_note.tex`).
-- [ ] The WHERE and type checks run on the site. `ifc-certify` alone does not include them.
+- [ ] The WHERE and type checks run on the site. `ifc-schema-check` alone does not include them.
 - [ ] Somebody is available to answer on the day of the post.

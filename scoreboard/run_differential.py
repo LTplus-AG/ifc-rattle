@@ -97,11 +97,11 @@ def commands(fam, py):
     out["ifc-exptype"] = ([str(DIST / "ifc-exptype")], framed(b"C"))
     if fam in ("IFC4", "IFC4X3"):
         k = fam.lower()
-        out["ifc-certify"] = ([str(DIST / "ifc-certify")], b"C4\n" if fam == "IFC4" else b"C3\n")
+        out["ifc-certify"] = ([str(DIST / "ifc-schema-check")], b"C4\n" if fam == "IFC4" else b"C3\n")
         out["ifc-where"] = ([str(DIST / "ifc-where")], (DIST / f"{k}.wherebin").read_bytes())
         out["ifc-type"] = ([str(DIST / "ifc-type")], (DIST / f"{k}.typebin").read_bytes())
     else:
-        out["ifc-certify"] = ([str(DIST / "ifc-certify")], framed(b"E"))
+        out["ifc-certify"] = ([str(DIST / "ifc-schema-check")], framed(b"E"))
         out["ifc-expwhere"] = ([str(DIST / "ifc-expwhere")], framed(b"E"))
     return out
 

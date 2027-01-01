@@ -88,7 +88,7 @@ that were checked and those that were not. We also discuss a misspelt name in th
 | F3 | Causes of disagreement | classified differences | need |
 | F4 | Placement drift by chain depth | experiment | need |
 | T1 | Which tool checks which rule family | documentation of the tools | need |
-| T2 | AC20 findings by rule | `dist/ifc-where`, `dist/ifc-certify` | have |
+| T2 | AC20 findings by rule | `dist/ifc-where`, `dist/ifc-schema-check` | have |
 | T3 | Fields of a receipt and the question that each answers | receipt definition | have |
 
 ## Order of work

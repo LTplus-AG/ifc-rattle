@@ -35,10 +35,10 @@ tar -xzf rattle-ifc-linux-x86_64.tar.gz -C dist
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-The programs read the same model. `ifc-certify` takes a revision selector; the others read a compiled schema or MVD profile bundle immediately before the IFC bytes.
+The programs read the same model. `ifc-schema-check` takes a revision selector; the others read a compiled schema or MVD profile bundle immediately before the IFC bytes.
 
 ```sh
-{ printf 'C4\n'; cat model.ifc; } | dist/ifc-certify
+{ printf 'C4\n'; cat model.ifc; } | dist/ifc-schema-check
 cat dist/ifc4.wherebin model.ifc | dist/ifc-where > where.txt
 cat dist/ifc4.typebin model.ifc | dist/ifc-type > types.txt
 cat dist/mvd/IFC4_RV_1_2.mvdbin model.ifc | dist/ifc-mvd > mvd.txt
@@ -46,7 +46,7 @@ cat dist/mvd/IFC4_RV_1_2.mvdbin model.ifc | dist/ifc-mvd > mvd.txt
 
 | Output | How to read it |
 | --- | --- |
-| [`ifc-certify`](certifycli/src/main.rt) | `CERTIFY 1` starts the report. Exit 0 means clean for these checks, 1 means findings, 2 means refusal, 3 means bad framing, 4 means an I/O error and 65 means not supported. |
+| [`ifc-schema-check`](certifycli/src/main.rt) | `CERTIFY 1` starts the report. Exit 0 means clean for these checks, 1 means findings, 2 means refusal, 3 means bad framing, 4 means an I/O error and 65 means not supported. |
 | [`ifc-where`](wherecli/src/main.rt) | Each `V rule_id instance_id verdict` ends in `0` for false, `1` for true or `2` for unknown. |
 | [`ifc-type`](typecli/src/main.rt) | Each `R` row gives an instance, class and status, followed by field spans, layouts and acceptance bits. |
 | [`ifc-mvd`](mvdcli/src/main.rt) | Reports header `ViewDefinition` claim (`H`), profile match (`M`), excluded classes (`X`), concept verdicts (`C`), and totals (`S`) across 14 compiled MVD profiles (including HVAC/MEP, Structural, SAV, Arch, Space Boundary, QTO, COBie/FM, and IFC4X3 Infra). |
@@ -84,10 +84,10 @@ See the [rule compiler](expwherecli/src/main.rt) and [type compiler](exptypecli/
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo/architecture-pipeline-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/logo/architecture-pipeline-light.svg">
-  <img src="assets/logo/architecture-pipeline-light.svg" width="100%" alt="ifc-exptype and ifc-expwhere compile EXPRESS bundles. ifc-type, ifc-where and ifc-certify check the IFC bytes. The web service signs the receipt.">
+  <img src="assets/logo/architecture-pipeline-light.svg" width="100%" alt="ifc-exptype and ifc-expwhere compile EXPRESS bundles. ifc-type, ifc-where and the structure checks read the IFC bytes. The web service signs the receipt.">
 </picture>
 
-Compile the schema once and reuse its bundles across models. `ifc-certify` checks the file structure, relationships and placements. `ifc-where` evaluates entity rules, and `ifc-type` checks attribute domains. The [certifier](https://certify.ifclite.dev/trust) signs the resulting `ifc-certify-receipt/v1` outside the verified libraries.
+Compile the schema once and reuse its bundles across models. `ifc-schema-check` checks the file structure, relationships and placements. `ifc-where` evaluates entity rules, and `ifc-type` checks attribute domains. The [certifier](https://certify.ifclite.dev/trust) signs the resulting `ifc-certify-receipt/v1` outside the verified libraries.
 
 ## Rule coverage
 

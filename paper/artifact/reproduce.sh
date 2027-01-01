@@ -56,12 +56,12 @@ grep -q '^E' "$tmp/out" || die 'ifc-parse accepted a truncated file'
 expect 1 "$dist/ifc-check" < <(head -c 700 "$witness/ifctransformer-typed.ifc")
 ok 'ifc-parse and ifc-check reject a truncated file'
 for case in 4:typed 4:wrong-type 3:typed-4x3; do
-    expect 0 "$dist/ifc-certify" < <(printf 'C%s\n' "${case%%:*}"; cat "$witness/ifctransformer-${case#*:}.ifc")
-    [[ $(sed -n 1p "$tmp/out") == 'CERTIFY 1' ]] || die 'ifc-certify: no report'
+    expect 0 "$dist/ifc-schema-check" < <(printf 'C%s\n' "${case%%:*}"; cat "$witness/ifctransformer-${case#*:}.ifc")
+    [[ $(sed -n 1p "$tmp/out") == 'CERTIFY 1' ]] || die 'ifc-schema-check: no report'
 done
-ok 'ifc-certify reports no structural finding on the three witnesses'
-expect 2 "$dist/ifc-certify" < <(printf 'C3\n'; cat "$witness/ifctransformer-typed.ifc")
-ok 'ifc-certify refuses an IFC4 file in IFC4X3 mode'
+ok 'ifc-schema-check reports no structural finding on the three witnesses'
+expect 2 "$dist/ifc-schema-check" < <(printf 'C3\n'; cat "$witness/ifctransformer-typed.ifc")
+ok 'ifc-schema-check refuses an IFC4 file in IFC4X3 mode'
 
 # The published IFC4 rule cannot be compiled, so it gets no verdict. Under IFC4X3 it is decided.
 number=$(python3 -c 'import json,sys; print(next(r["id"] for r in json.load(open(sys.argv[1]))["rules"] if r["name"] == "IFCTRANSFORMER.CorrectTypeAssigned"))' "$dist/ifc4x3.where.json")
@@ -72,8 +72,8 @@ ok 'IfcTransformer.CorrectTypeAssigned: true in IFC4X3, absent from the IFC4 bun
 
 if [[ -n ${AC20:-} ]]; then
     echo "ea6f04eaf92fac4d7ad0038bc3d2dfea4c094dd3f516ecc33c50bf1835ca108d  $AC20" | sha256sum --check --quiet || die 'AC20 is a different file'
-    expect 1 "$dist/ifc-certify" < <(printf 'C4\n'; cat "$AC20")
-    [[ $(grep '^S ' "$tmp/out") == 'S 44249 22 0 0 119769 0 1306 0 253 140 0 126 1 0' ]] || die 'ifc-certify: other totals on AC20'
+    expect 1 "$dist/ifc-schema-check" < <(printf 'C4\n'; cat "$AC20")
+    [[ $(grep '^S ' "$tmp/out") == 'S 44249 22 0 0 119769 0 1306 0 253 140 0 126 1 0' ]] || die 'ifc-schema-check: other totals on AC20'
     expect 0 "$dist/ifc-where" < <(cat "$dist/ifc4.wherebin" "$AC20")
     [[ $(grep -c '^V .* 1$' "$tmp/out") == 39642 && $(grep -c '^V .* 0$' "$tmp/out") == 157 ]] || die 'ifc-where: other totals on AC20'
     ok 'AC20-FZK-Haus: 39,799 WHERE applications, 157 violations, 126 rational placements and 1 irrational one'

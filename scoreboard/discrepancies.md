@@ -322,7 +322,7 @@ Examples: `scoreboard/cases/ambiguous/raw-utf8.ifc` #1, `scoreboard/cases/ambigu
 
 ## Cost
 
-CPU seconds, one run per file, for the files that both tools checked to the end. The ifcopenshell times are those of the previous run, and only rattle-ifc ran again.
+Since v0.3.0 the program `ifc-certify` in these tables is called `ifc-schema-check`. CPU seconds, one run per file, for the files that both tools checked to the end. The ifcopenshell times are those of the previous run, and only rattle-ifc ran again.
 
 | File size | Files | rattle-ifc before | rattle-ifc now | ifcopenshell | Ratio before | Ratio now | Median ratio before | Median ratio now | rattle-ifc slower |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

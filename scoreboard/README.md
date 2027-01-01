@@ -51,7 +51,7 @@ Each run also makes 32 deliberate errors in the schemas and checks that the audi
 
 ## How the comparison works
 
-`ifc-certify` does not check general WHERE rules, so the rattle-ifc side is three programs: `ifc-certify`, `ifc-where` and `ifc-type`. For IFC2X3, IFC4X1 and IFC4X2 it is `ifc-certify`, `ifc-expwhere` and `ifc-exptype`, which read the EXPRESS file.
+`ifc-certify` does not check general WHERE rules, so the rattle-ifc side is three programs: `ifc-certify`, `ifc-where` and `ifc-type`. For IFC2X3, IFC4X1 and IFC4X2 it is `ifc-certify`, `ifc-expwhere` and `ifc-exptype`, which read the EXPRESS file. Since v0.3.0 the program `ifc-certify` named here is called `ifc-schema-check`.
 
 A finding is a check, a rule and an instance. Both tools' findings are brought into this form by `conformance-vectors/adapters`, and `compare.py` pairs them. It treats a few pairs with different names as one finding, for example an undeclared type name. The comments in `compare.py` list them.
 
