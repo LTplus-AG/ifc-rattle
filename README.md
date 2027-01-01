@@ -11,7 +11,6 @@
   <a href="#rule-coverage"><img alt="WHERE 1,403 / 1,404" src="https://img.shields.io/badge/WHERE-1%2C403%20%2F%201%2C404-12695d?labelColor=112d40"></a>
   <a href="mvdvm/README.md"><img alt="MVD 14 profiles" src="https://img.shields.io/badge/MVD-14%20profiles-12695d?labelColor=112d40"></a>
   <a href="#quickstart"><img alt="31 Linux x86-64 binaries" src="https://img.shields.io/badge/binaries-31%20Linux%20x86--64-12695d?labelColor=112d40"></a>
-  <a href="https://certify.ifclite.dev"><img alt="Live certifier at certify.ifclite.dev" src="https://img.shields.io/badge/live-certify.ifclite.dev-12695d?labelColor=112d40"></a>
 </p>
 
 # ifc-rattle
@@ -20,7 +19,7 @@
 
 A rounding error can change a building model’s verdict. In [this one-record IFC file](conformance-vectors/cases/where-ifc4/exact-comparison-true.ifc), a rule asks whether `0.1 + 0.2 < 0.30000000000000001`. Exact decimals give **true**. Binary64 arithmetic gives **false**. You can [replay the disagreement](scoreboard/discrepancies.md#b2-binary-floating-point-changes-a-verdict) with either validator.
 
-The total functions terminate without panicking under their contracts. The scanner cannot silently skip a record, and the EXPRESS compiler names every entity `WHERE` clause it skips. The IFC4 and IFC4X3 rule pipeline runs without Python. Use the binaries on their own, through [IFC-Lite](https://github.com/LTplus-AG/ifc-lite), or via [certify.ifclite.dev](https://certify.ifclite.dev) for a signed receipt.
+The total functions terminate without panicking under their contracts. The scanner cannot silently skip a record, and the EXPRESS compiler names every entity `WHERE` clause it skips. The IFC4 and IFC4X3 rule pipeline runs without Python. Use the binaries on their own or through [IFC-Lite](https://github.com/LTplus-AG/ifc-lite).
 
 [Quickstart](#quickstart) · [Coverage](#rule-coverage) · [Performance](#performance) · [Disagreements](#where-validators-disagree) · [Proof boundary](#proof-boundary) · [Paper](paper/README.md)
 
@@ -84,10 +83,10 @@ See the [rule compiler](expwherecli/src/main.rt) and [type compiler](exptypecli/
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/logo/architecture-pipeline-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/logo/architecture-pipeline-light.svg">
-  <img src="assets/logo/architecture-pipeline-light.svg" width="100%" alt="ifc-exptype and ifc-expwhere compile EXPRESS bundles. ifc-type, ifc-where and the structure checks read the IFC bytes. The web service signs the receipt.">
+  <img src="assets/logo/architecture-pipeline-light.svg" width="100%" alt="ifc-exptype and ifc-expwhere compile EXPRESS bundles. ifc-type, ifc-where and the structure checks read the IFC bytes.">
 </picture>
 
-Compile the schema once and reuse its bundles across models. `ifc-schema-check` checks the file structure, relationships and placements. `ifc-where` evaluates entity rules, and `ifc-type` checks attribute domains. The [certifier](https://certify.ifclite.dev/trust) signs the resulting `ifc-certify-receipt/v1` outside the verified libraries.
+Compile the schema once and reuse its bundles across models. `ifc-schema-check` checks the file structure, relationships and placements. `ifc-where` evaluates entity rules, and `ifc-type` checks attribute domains.
 
 ## Rule coverage
 
@@ -156,7 +155,7 @@ The codebase contains **95 crates** with **63 `#![total]` libraries** and **31 s
 
 - **Proved.** The [parser](docs/verification.md) matches its grammar, including the accepted prefix and error offset on refusal. The [VM](wherevm/README.md) implements its three-valued bytecode semantics. The [rule compiler](expwhere/README.md) accounts for each entity clause and proves lowering from its expression trees to bytecode.
 - **Tested assumptions.** People must check the specifications against the standards. Complex EXPRESS patterns and schema functions rely on tested recognizers. A checksum identifies supported function bodies. It cannot establish their meaning.
-- **Trusted components.** The Rattle compiler, AnTT kernel, Linux and x86-64 hardware, available memory, CLI I/O and receipt service sit outside these library guarantees.
+- **Trusted components.** The Rattle compiler, AnTT kernel, Linux and x86-64 hardware, available memory and CLI I/O sit outside these library guarantees.
 - **Limits.** The [file grammar](docs/grammar.md) covers one DATA section and simple instances. Header checks bind the schema without validating every metadata field. General global `RULE` checking beyond `IfcSingleProjectInstance` and arbitrary type-level `WHERE` rules remain out of scope. [Type bounds](exptype/README.md) cover specific numeric forms. The dynamic schema path omits the pinned inverse and uniqueness tables.
 
 ## Repository map
