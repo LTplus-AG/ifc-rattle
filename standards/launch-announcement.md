@@ -6,8 +6,6 @@ Status: draft. **Do not post before the checklist at the end is complete.** On 2
 
 **An IFC validator with machine-checked proofs**
 
-certify.ifclite.dev (also certify.ifclite.com) checks an IFC file against its schema and gives you a signed record of the result.
-
 The checks are written in Rattle, a language in which a program comes with a contract and a proof that it meets the contract. The proofs run from the bytes of the
 file to the bytes of the report. They cover the STEP syntax, references, mandatory and derived attributes, declared types, inverse cardinalities,
 uniqueness, local placements in exact arithmetic, and the evaluation of 1,403 of the 1,404 entity WHERE rules of IFC4 and IFC4.3.
@@ -66,7 +64,7 @@ returning. The paper also states what stays trusted.
 ## Short version
 
 We built an IFC validator whose checks are proved against a written contract, from file bytes to report. Same 170 findings as IfcOpenShell on AC20-FZK-Haus. The proofs do not
-show that we read the standard correctly, so please send files where we are wrong. certify.ifclite.dev
+show that we read the standard correctly, so please send files where we are wrong.
 
 ## Checklist
 
