@@ -83,7 +83,7 @@ def problems(root):
         elif package in reasons and (depends or asks or refuses):
             found.append(f"{package}: has a reason for no call, but uses support")
     release = (root / "scripts/verify-release.sh").read_text("utf-8")
-    shipped = set(re.findall(r"^(\w+) (\w+)$", release.split("<<'BINARIES'\n")[1].split("\nBINARIES")[0], re.M))
+    shipped = set(re.findall(r"^(\w+) ([\w-]+)$", release.split("<<'BINARIES'\n")[1].split("\nBINARIES")[0], re.M))
     names = set(call.items()) | {(p, e[0]) for p, e in reasons.items()}
     for package, name in sorted(shipped ^ names):
         found.append(f"{package} {name}: differs between {LIST} and scripts/verify-release.sh")
