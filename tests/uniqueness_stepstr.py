@@ -127,9 +127,10 @@ def compile_unproved(build: Path, output: Path) -> None:
     for name in LIBRARY:
         roots.append(",".join([f"{name}={library}/{name}/{name}.rti", *below]))
         below.append(name)
-    for crate, needs in crates.items():
-        path = {"relcli": ROOT / "relcli/src/main.rt", "uniqueness": ROOT / "uniqueness/src/lib.rt",
-                "stepstr": ROOT / "stepstr/src/lib.rt"}.get(crate, build / crate / f"{crate}.rti")
+    own = {"relcli": ROOT / "relcli/src/main.rt", "uniqueness": ROOT / "uniqueness/src/lib.rt",
+           "stepstr": ROOT / "stepstr/src/lib.rt"}
+    for crate, needs in sorted(crates.items(), key=lambda item: item[0] in own):  # Interfaces come before sources.
+        path = own.get(crate, build / crate / f"{crate}.rti")
         roots.append(",".join([f"{crate}={path}", "core", *needs, "std"]))
     tool = build / "uniqueness/uniqueness.dev.runfiles/rattle+/rattle"
     subprocess.run([str(tool), "build", "--unproved", "--threads", "4", "--crate-name", "relcli",

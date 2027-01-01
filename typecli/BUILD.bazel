@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "typecli",
-    deps = ["//binding", "//profile", "//reftypes", "@rattle//library/std"],
+    deps = ["//binding", "//profile", "//reftypes", "//support", "@rattle//library/std"],
 )

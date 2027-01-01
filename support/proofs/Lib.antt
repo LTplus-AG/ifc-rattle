@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, ℕ, Some, length, true, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.support.crate.needs use supported-returns-clause-sound-goal
+from Rattle.support.specs use At, Ends
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- A pattern ends at a byte of the file.
+pub ends_bound : (bs : List ℕ) (i : ℕ) → Ends bs i → i < length bs
+ends_bound bs i (inl zero) = at_bound _ _ zero
+ends_bound bs i (inr (inl text)) = at_bound _ _ text.0
+ends_bound bs i (inr (inr (inl comment))) = at_bound _ _ comment.0
+ends_bound bs i (inr (inr (inr slashes))) = at_bound _ _ slashes.0
+
+pub supported-returns-clause-sound {𝓁} : supported-returns-clause-sound-goal {𝓁}
+supported-returns-clause-sound known _ (i, here) =
+    let inside : i < length known.args.bytes.now = ends_bound _ i here in
+    known.loop-i.invariant.1 i (omega) here

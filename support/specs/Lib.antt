@@ -1,0 +1,47 @@
+from native.List use get_elem?
+from RattleGenerated.Prelude use List, ℕ, Some, ⊤, ◌≡◌, ◌<◌, ◌≤◌, ◌+◌, ◌⊎◌
+
+abbrev pub At : List ℕ → ℕ → ℕ → Type 0
+At bs i b = get_elem? bs i ≡ Some b
+
+-- The bytes that ISO 10303-21 prints, 0x20 to 0x7E. All others are "something in between".
+abbrev pub Plain : ℕ → Type 0
+Plain b = (32 ≤ b) × (b ≤ 126)
+
+-- No plain byte stands at from, .., to - 1.
+abbrev pub Gap : List ℕ → ℕ → ℕ → Type 0
+Gap bs from to = (k b : ℕ) → from ≤ k → k < to → At bs k b → ¬ Plain b
+
+-- The last plain byte before i is a backslash.
+abbrev pub Slash : List ℕ → ℕ → Type 0
+Slash bs i = (p : ℕ) × (p < i) × At bs p 92 × Gap bs (p + 1) i
+
+-- The last two plain bytes before i are \S.
+abbrev pub Letter : List ℕ → ℕ → Type 0
+Letter bs i = (p : ℕ) × (p < i) × At bs p 83 × Gap bs (p + 1) i × Slash bs p
+
+-- The last three plain bytes before i are \S\.
+abbrev pub Page : List ℕ → ℕ → Type 0
+Page bs i = (p : ℕ) × (p < i) × At bs p 92 × Gap bs (p + 1) i × Letter bs p
+
+abbrev pub Star : List ℕ → ℕ → Type 0
+Star bs i = (p : ℕ) × (p < i) × At bs p 42 × Gap bs (p + 1) i
+
+-- 1. \S\' with or without other bytes in between.
+abbrev pub TextAt : List ℕ → ℕ → Type 0
+TextAt bs i = At bs i 39 × Page bs i
+
+-- 2. * and / with at least one other byte in between, and nothing plain.
+abbrev pub CommentAt : List ℕ → ℕ → Type 0
+CommentAt bs i = At bs i 47 × ((p : ℕ) × (p + 1 < i) × At bs p 42 × Gap bs (p + 1) i)
+
+-- 3. /*/ in a row.
+abbrev pub SlashesAt : List ℕ → ℕ → Type 0
+SlashesAt bs i = At bs i 47 × ((p : ℕ) × (i ≡ p + 2) × At bs p 47 × At bs (p + 1) 42)
+
+-- One of the four patterns ends at i. The fourth is a zero byte.
+abbrev pub Ends : List ℕ → ℕ → Type 0
+Ends bs i = At bs i 0 ⊎ TextAt bs i ⊎ CommentAt bs i ⊎ SlashesAt bs i
+
+abbrev pub Refused : List ℕ → Type 0
+Refused bs = (i : ℕ) × Ends bs i

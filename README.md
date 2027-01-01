@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License MPL-2.0" src="https://img.shields.io/badge/license-MPL--2.0-12695d?labelColor=112d40"></a>
-  <a href="https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0"><img alt="Release v0.2.0" src="https://img.shields.io/badge/release-v0.2.0-12695d?labelColor=112d40"></a>
+  <a href="https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.3.0"><img alt="Release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-12695d?labelColor=112d40"></a>
   <a href="docs/verification.md"><img alt="Proved · 0 axioms" height="20" src="assets/logo/ifc-rattle-badge.svg"></a>
   <a href="#rule-coverage"><img alt="WHERE 1,403 / 1,404" src="https://img.shields.io/badge/WHERE-1%2C403%20%2F%201%2C404-12695d?labelColor=112d40"></a>
   <a href="mvdvm/README.md"><img alt="MVD 14 profiles" src="https://img.shields.io/badge/MVD-14%20profiles-12695d?labelColor=112d40"></a>
@@ -26,10 +26,10 @@ The total functions terminate without panicking under their contracts. The scann
 
 ## Quickstart
 
-The programs need Linux on an x86-64 processor with AVX2. Put an IFC4 model named `model.ifc` in your working directory. Download the [v0.2.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) and check its contents before running the tools.
+The programs need Linux on an x86-64 processor with AVX2. Put an IFC4 model named `model.ifc` in your working directory. Download the [v0.3.0 binary package](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.3.0) and check its contents before running the tools.
 
 ```sh
-curl -fLO https://github.com/LTplus-AG/ifc-rattle/releases/download/v0.2.0/rattle-ifc-linux-x86_64.tar.gz
+curl -fLO https://github.com/LTplus-AG/ifc-rattle/releases/download/v0.3.0/rattle-ifc-linux-x86_64.tar.gz
 mkdir -p dist
 tar -xzf rattle-ifc-linux-x86_64.tar.gz -C dist
 (cd dist && sha256sum -c SHA256SUMS)
@@ -46,12 +46,14 @@ cat dist/mvd/IFC4_RV_1_2.mvdbin model.ifc | dist/ifc-mvd > mvd.txt
 
 | Output | How to read it |
 | --- | --- |
-| [`ifc-certify`](certifycli/src/main.rt) | `CERTIFY 1` starts the report. Exit 0 means clean for these checks, 1 means findings, 2 means refusal, 3 means bad framing and 4 means an I/O error. |
+| [`ifc-certify`](certifycli/src/main.rt) | `CERTIFY 1` starts the report. Exit 0 means clean for these checks, 1 means findings, 2 means refusal, 3 means bad framing, 4 means an I/O error and 65 means not supported. |
 | [`ifc-where`](wherecli/src/main.rt) | Each `V rule_id instance_id verdict` ends in `0` for false, `1` for true or `2` for unknown. |
 | [`ifc-type`](typecli/src/main.rt) | Each `R` row gives an instance, class and status, followed by field spans, layouts and acceptance bits. |
 | [`ifc-mvd`](mvdcli/src/main.rt) | Reports header `ViewDefinition` claim (`H`), profile match (`M`), excluded classes (`X`), concept verdicts (`C`), and totals (`S`) across 14 compiled MVD profiles (including HVAC/MEP, Structural, SAV, Arch, Space Boundary, QTO, COBie/FM, and IFC4X3 Infra). |
 
 For the pinned IFC4X3 profile, use `C3` and the two `ifc4x3` bundles. Check all three exit codes. A successful VM run can still report failed or unknown rules.
+
+Every program that reads an IFC file can also end with exit code 65 and the single line `NOT SUPPORTED`. The file then contains something that the programs [do not support](support/README.md), and they give no verdict on it. Such a file can be correct.
 
 <details>
 <summary>Compile your own bundles from an official EXPRESS schema</summary>
@@ -139,7 +141,7 @@ Holter Tower required **3,330,760** rule evaluations. The timing covers the rule
 
 [The scoreboard](scoreboard/discrepancies.md) compares the validators on 634 open files that both could check. Many are small test fixtures. With `ifcopenshell.validate 0.9.0.post1` and EXPRESS rules enabled, the two tools agreed on **97.8%** of file verdicts when STEP header checks were excluded, and **74.8%** with them included. Across **2,670,415** `WHERE` verdicts, agreement is **99.96%**. With the O(N) `wherevm` engine, **0 of 614 dual-completed models** are slower than `ifcopenshell.validate` (**23.4×** aggregate CPU ratio on 1–10 MB, **16.9×** on > 10 MB; note ~1.8× host-load delta vs cached baseline), and 7 of 9 previously timed-out mega-models now finish (including 343 MB `O-S1` in 58.6 s, while `ifcopenshell` finishes 0 of 9). C8 string escapes and C9 numeric bounds are closed.
 
-The [conformance suite](conformance-vectors/README.md) uses hand-written expectations. **78 of 78 supported cases passed.** The adapter skipped two Part-21 cases outside the `certify` profile, complex instances and multiple DATA sections.
+The [conformance suite](conformance-vectors/README.md) uses hand-written expectations. **77 of 77 supported cases passed.** The adapter skipped two Part-21 cases outside the `certify` profile, complex instances and multiple DATA sections. One more case is a [known deviation](conformance-vectors/README.md): a file that is correct by our reading of the standard, but that the programs do not support.
 
 | Upstream report | Reproducer |
 | --- | --- |
@@ -150,7 +152,7 @@ The [conformance suite](conformance-vectors/README.md) uses hand-written expecta
 
 ## Proof boundary
 
-[The codebase](paper/data/metrics.json) contains **94 crates** with **63 `#![total]` libraries** and **31 static Linux x86-64 binaries**. The [v0.2.0 release](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.2.0) reports **0 axioms, 0 `sorry`, 0 `unsafe`** and **339 negative proof controls rejected by AnTT** (295 core/schema/where/certify + 44 MVD controls). Each control deliberately breaks a program to test whether its proof detects the change. The [paper artifact](paper/artifact/README.md) records 295 controls in the pre-MVD snapshot.
+The codebase contains **95 crates** with **63 `#![total]` libraries** and **31 static Linux x86-64 binaries**. The [v0.3.0 release](https://github.com/LTplus-AG/ifc-rattle/releases/tag/v0.3.0) has **0 axioms, 0 `sorry`, 0 `unsafe`**. Negative proof controls deliberately break a program to test whether its proof detects the change. Their results are in `verification.txt` of the release. The [paper artifact](paper/artifact/README.md) records 295 controls in the pre-MVD snapshot, and its [metrics](paper/data/metrics.json) describe that snapshot too.
 
 - **Proved.** The [parser](docs/verification.md) matches its grammar, including the accepted prefix and error offset on refusal. The [VM](wherevm/README.md) implements its three-valued bytecode semantics. The [rule compiler](expwhere/README.md) accounts for each entity clause and proves lowering from its expression trees to bytecode.
 - **Tested assumptions.** People must check the specifications against the standards. Complex EXPRESS patterns and schema functions rely on tested recognizers. A checksum identifies supported function bodies. It cannot establish their meaning.

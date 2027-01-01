@@ -43,6 +43,7 @@ DEFAULT_MODELS = [DEFAULT_IFC_LITE / "tests/models",
 
 sys.path.insert(0, str(ROOT / "mvdcli"))
 import profiles  # noqa: E402
+from unsupported import answered  # noqa: E402
 
 STDLIB = "../rattle+/library"
 DEPS = tuple(f"{d}/{d}" for d in ("binding", "conformance", "envelope", "fields", "kinds", "parser", "refs", "scanner",
@@ -209,7 +210,7 @@ def control(work: Workspace, index: int, threads: int) -> str:
 def client(base: Workspace, threads: int) -> str:
     base.export(threads)
     records = [*base.records, "--records", "mvdvm/mvdvm.contracts.records"]
-    result = base.trial("mvdcli", "mvdcli/src/main.rt", ("mvdvm/mvdvm",), records, threads)
+    result = base.trial("mvdcli", "mvdcli/src/main.rt", ("support/support", "mvdvm/mvdvm"), records, threads)
     assert result.returncode == 0 and not result.stdout.strip(), result.stdout[:4000]
     return "Client trial: mvdcli passes on top of mvdvm's contracts"
 
@@ -271,7 +272,7 @@ def build_mvdcli(bazel_bin: Path, out: Path) -> Path:
     visit("mvdcli")
     crates = [",".join([f"{n}={(std / n / f'{n}.rti').resolve()}", *ds]) for n, ds in library.items()]
     own = {"mvdvm": ROOT / "mvdvm/src/lib.rt", "mvdcli": ROOT / "mvdcli/src/main.rt"}
-    for n in order:
+    for n in sorted(order, key=own.__contains__):  # Interfaces come before sources.
         crates.append(",".join([f"{n}={own.get(n) or (bazel_bin / n / f'{n}.rti').resolve()}", *deps(n)]))
     result = subprocess.run([str(rattle), "build", "--unproved", "-O3", "--threads", "8", "--crate-name", "mvdcli",
                              "--library-crates", ",".join(library), "--output", str(out), *crates],
@@ -904,7 +905,7 @@ def test_refusals(binary: Path, bundles: dict[str, bytes], schemas: Path) -> Non
         "nothing": (b"", b""), "no profile": (b"", model), "no model": (good, b""),
         "other magic": (b"MVD2" + good[4:], model),
         **{f"profile cut at {n}": (good[:n], model) for n in (3, 4, 100, len(good) // 2, len(good) - 1)},
-        "byte between profile and model": (good + b"\0", model),
+        "byte between profile and model": (good + b"x", model),
         "length beyond the input": (good[:4] + b"\xff\xff\xff\xff" + good[8:], model),
         "no parent for the last class": (bundle(parents=parents[:-1]), model),
         "a loop of parents": (bundle(parents=loop), model),
@@ -942,6 +943,8 @@ def test_refusals(binary: Path, bundles: dict[str, bytes], schemas: Path) -> Non
     for name, (profile, source) in cases.items():
         status = judge(binary, profile, source)[0]
         assert status == 2, (name, status)
+    for source in (b"\0" + model, model.replace(b"DATA;", b"DATA;/*/ */")):
+        assert answered(subprocess.run([str(binary)], input=good + source, capture_output=True, timeout=60))
     print(f"Refusals: {len(cases)} broken profiles and models give status 2 and no report")
 
 

@@ -88,6 +88,7 @@ fn main() -> u8 {
         }
     }
     let bytes = &input[start..];
+    if !support::supported(bytes) { return support::refuse(); }
     let Some(links) = inverses::select(bytes, mode, &four, &three) else { return 1; };
     let (four_table, four_parents, _) = four;
     let (three_table, three_parents, _) = three;

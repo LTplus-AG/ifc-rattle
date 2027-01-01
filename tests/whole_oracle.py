@@ -7,6 +7,7 @@ import sys
 
 from conformance import compare
 from parser import build, DATA, OPEN
+from unsupported import unsupported
 
 
 FAULTS = (
@@ -90,13 +91,18 @@ def main():
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     rng = random.Random(args.seed)
-    for index in range(args.rounds):
-        for name, (source, expected) in examples(rng, index):
+    index = rounds = 0
+    # A round with an unsupported file is checked too, but doesn't count.
+    while rounds < args.rounds:
+        files = list(examples(rng, index))
+        for name, (source, expected) in files:
             error = compare([args.executable.absolute()], source, expected)
             if error:
                 sys.exit(f"seed {args.seed}, round {index}, {name}: {error}\ninput {source!r}")
+        index += 1
+        rounds += not any(unsupported(source) for _, (source, _) in files)
     print(f"Seed {args.seed}: {3 * args.rounds} whole files matched, "
-          f"{args.rounds} each valid, invalid DATA and invalid HEADER.")
+          f"{args.rounds} each valid, invalid DATA and invalid HEADER. {index - rounds} more rounds had an unsupported file.")
 
 
 if __name__ == "__main__":

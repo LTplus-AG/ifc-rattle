@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "projectcli",
-    deps = ["//project", "@rattle//library/std"],
+    deps = ["//project", "//support", "@rattle//library/std"],
 )

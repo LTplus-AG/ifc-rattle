@@ -24,7 +24,9 @@ fn main() -> u8 {
         if i + n != input.len() { return 2; }
         exptype::compile_typebin(schema)
     } else {
-        exptype::compile_and_check(schema, &input[i+n..])
+        let file = &input[i+n..];
+        if !support::supported(file) { return support::refuse(); }
+        exptype::compile_and_check(schema, file)
     };
     let Some(bytes) = report else { return 1; };
     let mut out = io::stdout().lock();

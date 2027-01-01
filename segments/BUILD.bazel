@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "segments",
-    deps = ["//segment", "//scanner", "//model", "//wire", "//parser", "//dimensions", "@rattle//library/std"],
+    deps = ["//segment", "//scanner", "//model", "//wire", "//parser", "//dimensions", "//support", "@rattle//library/std"],
 )

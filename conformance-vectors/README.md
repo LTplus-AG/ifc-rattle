@@ -20,12 +20,13 @@ The runner needs Python 3.9 or later and nothing else. The exit status is 0 if e
 
 ## Results on 2026-12-28
 
-| Validator | Passed | Failed | Skipped |
-| --- | ---: | ---: | ---: |
-| ifc-rattle `dist/` | 78 | 0 | 2 |
-| ifcopenshell 0.9.0.post1 | 68 | 9 | 3 |
+| Validator | Passed | Failed | Known deviation | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| ifc-rattle `dist/` | 77 | 0 | 1 | 2 |
+| ifcopenshell 0.9.0.post1 | 68 | 9 | 0 | 3 |
 
 - ifc-rattle skips `step21/complex-instance` and `step21/two-data-sections`. Its command-line tools reject both files, although ISO 10303-21 allows them.
+- The known deviation is `step21/escape-s-apostrophe`, which the programs [do not support](../support/README.md). By our reading of the standard, this file is correct. But other programs can read one of its characters differently, and then our "pass" would not fit what you see there. So from v0.3.0 on, the ifc-rattle programs that read IFC files refuse such a file until we have solved this. Any other refusal of this kind counts as a failure.
 - ifcopenshell skips the same two cases, because the adapter does not claim that capability, and one case about placement cycles.
 - A failure means the findings differ from the expectation. The cause may be in either the validator or the expectation. [`discrepancies.md`](../scoreboard/discrepancies.md) goes through the differences that matter.
 

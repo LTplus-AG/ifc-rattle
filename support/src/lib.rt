@@ -1,0 +1,66 @@
+//! Files that these programs don't support. Every program that reads an IFC file asks here before it answers.
+#![dialect(Rust)]
+#![targets("x86_64-linux")]
+use std::io::{self, Write};
+
+/// Does one of the four patterns end at `i`? `page` and `star` say what the plain bytes before `i` are.
+#[total]
+fn ends(bytes: &[u8], i: usize, page: bool, star: bool) -> bool
+    requires bound { i < length bytes.now }
+    requires page_sound { page ≡ true → specs.Page bytes.now i }
+    requires page_complete { specs.Page bytes.now i → page ≡ true }
+    requires star_sound { star ≡ true → specs.Star bytes.now i }
+    requires star_complete { specs.Star bytes.now i → star ≡ true }
+    ensures sound { result ≡ true → specs.Ends bytes.now i }
+    ensures complete { specs.Ends bytes.now i → result ≡ true }
+{
+    let b = bytes[i];
+    if b == 0 { return true; }
+    if b == b'\'' { return page; }
+    if b != b'/' || !star { return false; }
+    if bytes[i - 1] != b'*' { return true; }
+    i >= 2 && bytes[i - 2] == b'/'
+}
+
+#[total]
+fn both(a: bool, b: bool) -> bool
+    ensures sound { result ≡ true → (a ≡ true) × (b ≡ true) }
+    ensures complete { a ≡ true → b ≡ true → result ≡ true }
+{
+    a && b
+}
+
+/// False if the bytes hold one of the four patterns of `specs.Refused`. One pass over the bytes, wherever they stand.
+#[total]
+pub fn supported(bytes: &[u8]) -> bool
+    ensures sound { result ≡ true → ¬ specs.Refused bytes.now }
+    ensures refused { result ≡ false → specs.Refused bytes.now }
+{
+    // The plain bytes read last are `\`, `\S` or `\S\`, or a star.
+    let mut slash = false;
+    let mut letter = false;
+    let mut page = false;
+    let mut star = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if ends(bytes, i, page, star) { return false; }
+        let b = bytes[i];
+        if b >= 32 && b <= 126 {
+            page = both(b == b'\\', letter);
+            letter = both(b == b'S', slash);
+            slash = b == b'\\';
+            star = b == b'*';
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The whole answer for such a file: this line and exit code 65, which no program uses for anything else.
+/// It says nothing about the quality of the file. The code stays 65 if the line can't be written.
+pub fn refuse() -> u8 {
+    let mut out = io::stdout().lock();
+    let _ = out.write_all(b"NOT SUPPORTED\n");
+    let _ = out.flush();
+    65
+}

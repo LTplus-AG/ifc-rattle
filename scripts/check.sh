@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scanner=${1:-bazel-bin/cli/cli}
+python3 tests/not_supported_list.py
+python3 tests/not_supported_list.py --self-test
 python3 tests/conformance.py --check-fixtures
 python3 tests/conformance.py -- "$scanner"
 python3 tests/oracle.py -- "$scanner"

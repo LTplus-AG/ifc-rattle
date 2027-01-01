@@ -275,7 +275,7 @@ def control(work: Workspace, index: int, threads: int) -> str:
 def client(base: Workspace, threads: int) -> str:
     base.export(threads)
     records = [*base.records, "--records", "expwhere/expwhere.contracts.records"]
-    result = base.trial("expwherecli", "expwherecli/src/main.rt", ("expwhere/expwhere",), records, threads)
+    result = base.trial("expwherecli", "expwherecli/src/main.rt", ("support/support", "expwhere/expwhere"), records, threads)
     assert result.returncode == 0 and not result.stdout.strip(), result.stdout[:4000]
     return "Client trial: expwherecli passes on top of expwhere's contracts"
 
@@ -337,6 +337,7 @@ def build_expwherecli(bazel_bin: Path, out_bin: Path) -> Path:
         ("std", std_lib / "std/std.rti", ["core", "os", "access", "global", "alloc", "heap"]),
     ]
     crate_dirs = [
+        ("support", "support", "support/support.rti"),
         ("scanner", "scanner", "scanner/scanner.rti"),
         ("values", "values", "values/values.rti"),
         ("envelope", "envelope", "envelope/envelope.rti"),
@@ -379,7 +380,7 @@ def build_expwherecli(bazel_bin: Path, out_bin: Path) -> Path:
         "explex", "expsign", "expdecl", "expflat", "expheader", "wherevm",
     ]
     specs.append(f"expwhere={ROOT / 'expwhere/src/lib.rt'}," + ",".join(expwhere_deps))
-    specs.append(f"expwherecli={ROOT / 'expwherecli/src/main.rt'},core,std,expwhere")
+    specs.append(f"expwherecli={ROOT / 'expwherecli/src/main.rt'},core,std,support,expwhere")
 
     cmd = [
         str(rattle),

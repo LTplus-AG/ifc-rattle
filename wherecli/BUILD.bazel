@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "wherecli",
     o3 = True,
-    deps = ["//wherevm", "//binding", "//scanner", "@rattle//library/std"],
+    deps = ["//wherevm", "//binding", "//scanner", "//support", "@rattle//library/std"],
 )

@@ -20,6 +20,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from unsupported import answered, unsupported
+
 REV_IFC4 = b"4\n"
 REV_IFC4X3 = b"3\n"
 REVISIONS = (REV_IFC4, REV_IFC4X3)
@@ -206,9 +208,9 @@ class Runner:
 
     def expect_reject(self, name: str, rev: bytes, source: bytes):
         res = self._run(rev, source)
-        if res.returncode != 1 or res.stdout != b"":
+        if not (answered(res) if unsupported(source) else res.returncode == 1 and res.stdout == b""):
             raise AssertionError(
-                f"{name} (rev={rev!r}): expected exit 1 with empty stdout, "
+                f"{name} (rev={rev!r}): expected exit 1 with empty stdout, or 65 if it isn't supported, "
                 f"got exit {res.returncode}, stdout={res.stdout!r}, stderr={res.stderr!r}\n"
                 f"source={source!r}"
             )

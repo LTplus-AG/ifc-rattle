@@ -1,13 +1,15 @@
-"""Every byte inside quotes and comments, plus a deeply nested record."""
+"""Every byte but zero inside quotes and comments, plus a deeply nested record. The programs refuse a zero byte."""
 
 import subprocess
 import sys
+
+from unsupported import answered
 
 
 def build():
     data = bytearray()
     expected = bytearray()
-    for value in range(256):
+    for value in range(1, 256):
         raw = bytes([value])
         # Spaces on either side prevent a comment terminator across a join.
         # Two apostrophes stand for one literal apostrophe.
@@ -31,4 +33,7 @@ if __name__ == "__main__":
                       min(len(run.stdout), len(wanted)))
         sys.exit(f"trace differs at output byte {offset}, expected {wanted[offset:offset+50]!r}, "
                  f"got {run.stdout[offset:offset+50]!r}")
-    print("All 256 shielded bytes and depth 100,000 passed.")
+    for body in (b"#1=A(' \0 ');", b"/* \0 */#1=A();"):
+        if not answered(subprocess.run([sys.argv[1]], input=body, capture_output=True, timeout=10)):
+            sys.exit(f"expected a refusal of {body!r}")
+    print("All 255 shielded bytes, two refused zero bytes and depth 100,000 passed.")

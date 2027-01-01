@@ -114,6 +114,7 @@ fn main() -> u8 {
         return 1;
     };
     let ifc = &input[ifc_off..];
+    if !support::supported(ifc) { return support::refuse(); }
     let report = if mode == b'4' {
         wherevm::evaluate_checked(ifc, false, &table, &parents, &rules)
     } else if mode == b'3' {

@@ -14,6 +14,7 @@ fn main() -> u8 {
     let mode = input[i];
     if mode != b'4' && mode != b'3' { return 2; }
     let bytes = &input[i+2..];
+    if !support::supported(bytes) { return support::refuse(); }
     let report = if shapes {
         wr11::select(bytes, mode, &ifc4::table(), &ifc4x3::table())
     } else {

@@ -15,6 +15,8 @@ import subprocess
 import tempfile
 import time
 
+from unsupported import answered, unsupported
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BUILD = Path(os.environ.get("RATTLE_IFC_BUILD", str(ROOT.parent / "rattle-ifc-build/bazel-bin")))
 DEFAULT_IFC_LITE = Path.home() / "build-workers/ifc-lite"
@@ -411,6 +413,10 @@ def test_string_escapes(binary: Path, ifc_lite: Path) -> None:
     assert all(map(strict, good)) and not any(map(strict, bad))
     for body in good + bad:
         raw, clean = wrap_ifc(wall.format(f"'{body}'")), body in good
+        if unsupported(raw):
+            for mode in (b"C4\n", b"F4\n"):
+                assert answered(subprocess.run([str(binary)], input=mode + raw, capture_output=True, timeout=60)), body
+            continue
         rc, found = string_findings(binary, b"C4", raw)
         assert (rc, found) == ((0, []) if clean else (1, [(1, f"'{body}'")])), (body, rc, found)
         # ifc-lite reads the full report and refuses rows that it does not know, so only the status tells.
@@ -444,7 +450,7 @@ def test_string_escapes(binary: Path, ifc_lite: Path) -> None:
     bodies: list[str] = []
     while len(bodies) < 20000:
         body = "".join(rng.choices(pieces, k=rng.randint(1, 6)))
-        if one_literal(body):
+        if one_literal(body) and not unsupported(f"'{body}'".encode("latin-1")):
             bodies.append(body)
     raw = wrap_ifc("\n".join(f"#{i}=IFCPERSON($,'{b}',$,$,$,$,$,$);" for i, b in enumerate(bodies, 1)))
     _, found = string_findings(binary, b"C4", raw)

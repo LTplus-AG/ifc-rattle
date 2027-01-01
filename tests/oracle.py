@@ -6,6 +6,7 @@ import re
 import sys
 
 import conformance
+from unsupported import unsupported
 
 
 # Match the leftmost opener. Inside a string literal, step atomically across
@@ -110,16 +111,24 @@ def main():
     if args.check_fixtures:
         return
     stream = mutations(random.Random(args.seed), seeds)
-    refused = 0
-    for index in range(args.cases):
+    refused = skipped = index = 0
+    while index < args.cases:
         body = next(stream)
+        # The programs refuse these whole, so they don't count as a case.
+        if unsupported(body):
+            error = conformance.compare(command, body, [])
+            if error:
+                raise ValueError(f"seed {args.seed}, unsupported input {body!r}: {error}")
+            skipped += 1
+            continue
         expected = oracle(body)
         if expected and expected[-1].startswith("E "):
             refused += 1
         error = conformance.compare(command, body, expected)
         if error:
             raise ValueError(f"seed {args.seed}, case {index}, input {body!r}: {error}")
-    print(f"Seed {args.seed}: {args.cases - refused} accepted and {refused} refused traces matched.")
+        index += 1
+    print(f"Seed {args.seed}: {args.cases - refused} accepted and {refused} refused traces matched, {skipped} unsupported bodies refused whole.")
 
 
 if __name__ == "__main__":

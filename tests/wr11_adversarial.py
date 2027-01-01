@@ -26,6 +26,8 @@ import re
 import subprocess
 import sys
 
+from unsupported import answered, unsupported
+
 SEL_IFC4 = b"W4\n"
 SEL_IFC4X3 = b"W3\n"
 SELECTORS = (SEL_IFC4, SEL_IFC4X3)
@@ -633,9 +635,9 @@ class Runner:
 
     def expect_refuse(self, name: str, sel: bytes, source: bytes) -> None:
         res = self._run(sel + source)
-        if res.returncode != 1 or res.stdout != b"":
+        if not (answered(res) if unsupported(source) else res.returncode == 1 and res.stdout == b""):
             raise AssertionError(
-                f"{name} (sel={sel!r}): expected exit 1 with empty stdout, "
+                f"{name} (sel={sel!r}): expected exit 1 with empty stdout, or 65 if it isn't supported, "
                 f"got exit {res.returncode}, stdout={res.stdout!r}, stderr={res.stderr!r}\n"
                 f"source={source!r}"
             )

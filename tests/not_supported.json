@@ -1,0 +1,37 @@
+{
+  "call": {
+    "audit": "check",
+    "bindingcli": "bind",
+    "certifycli": "certify",
+    "cli": "scan",
+    "columns": "columns",
+    "exactcli": "exact",
+    "expcli": "exp",
+    "exptypecli": "exptype",
+    "expwherecli": "expwhere",
+    "mvdcli": "mvd",
+    "negativecli": "negative",
+    "objects": "objects",
+    "parse": "parse",
+    "placecli": "place",
+    "positivecli": "positive",
+    "projectcli": "project",
+    "relcli": "rel",
+    "requiredcli": "required",
+    "segments": "segments",
+    "typecli": "type",
+    "wherecli": "where"
+  },
+  "no_call": {
+    "aggcli": ["aggregate", "Takes lines of numbers: bounds, a flag and class numbers. It never sees bytes of an IFC file."],
+    "bigcli": ["big", "Takes lines with an operator and two whole numbers. It never sees bytes of an IFC file."],
+    "composecli": ["compose", "Takes lines of matrix numbers. It never sees bytes of an IFC file."],
+    "conformcli": ["conform", "Takes lines of class numbers. It never sees bytes of an IFC file."],
+    "decimalcli": ["decimal", "Takes lines of six whole numbers. It never sees bytes of an IFC file."],
+    "framecli": ["frame", "Takes lines of matrix and point numbers. It never sees bytes of an IFC file."],
+    "layoutcli": ["layout", "Takes lines of the digits 0 to 2. It never sees bytes of an IFC file."],
+    "logiccli": ["logic", "Takes lines with one logical expression. It never sees bytes of an IFC file."],
+    "scalecli": ["scale", "Takes lines with an operator and decimal numbers. A number can hold none of the patterns."],
+    "strcli": ["str", "Takes single texts the caller has already cut out. The caller decides where a text ends, and inside one text the signs are not ambiguous."]
+  }
+}

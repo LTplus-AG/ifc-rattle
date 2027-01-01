@@ -8,6 +8,7 @@ fn main() -> u8 {
     if io::stdin().read_to_end(&mut bytes).is_err() {
         return 1;
     }
+    if !support::supported(&bytes) { return support::refuse(); }
     let mut pos = 0;
     'scan: loop {
         match scanner::next(&bytes, pos) {

@@ -7,6 +7,8 @@ import re
 import subprocess
 import sys
 
+from unsupported import answered, unsupported
+
 
 def check_spans(body, events):
     """Check fixture coordinates independently of the program under test."""
@@ -52,6 +54,8 @@ def compare(command, body, events):
         run = subprocess.run(command, input=body, capture_output=True, timeout=5)
     except subprocess.TimeoutExpired:
         return "timed out after 5 seconds"
+    if unsupported(body):
+        return None if answered(run) else f"expected a refusal, got exit {run.returncode}, {run.stdout[:400]!r}, stderr {run.stderr[:400]!r}"
     if run.returncode:
         return f"exit {run.returncode}, stderr {run.stderr[:400]!r}"
     if run.stdout != expected:

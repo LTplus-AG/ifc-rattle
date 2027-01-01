@@ -104,6 +104,7 @@ fn main() -> u8 {
     let Some((x3, table, parents, domains, layouts)) = schema(raw_schema) else { return 2; };
     // A broken table is the caller's fault whatever the model says, so it is reported before the header.
     if !reftypes::valid(&table, &parents, &domains, &layouts) { return 2; }
+    if !support::supported(r.bytes) { return support::refuse(); }
     if !profile::matches(r.bytes, x3) { return 1; }
     let Some(report) = reftypes::check(r.bytes, &table, &parents, &domains, &layouts) else { return 1; };
     let mut out = io::stdout().lock();

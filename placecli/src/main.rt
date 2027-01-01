@@ -101,6 +101,7 @@ fn emit_outcome(out: &mut Vec<u8>, id: u32, res: Outcome) -> u8 {
 }
 
 fn run_all(bytes: &[u8], out: &mut Vec<u8>) -> u8 {
+    if !support::supported(bytes) { return support::refuse(); }
     let Some(rows) = placement::load(bytes) else {
         emit_error(out, 0, 1);
         return 1;
@@ -142,6 +143,7 @@ fn run_single(input: &[u8], out: &mut Vec<u8>) -> u8 {
         return 1;
     };
     let bytes = input.split_at(nl + 1).1;
+    if !support::supported(bytes) { return support::refuse(); }
     let res = placement::evaluate(bytes, id);
     match res {
         Err(1) => {

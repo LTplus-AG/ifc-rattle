@@ -5,9 +5,14 @@ from pathlib import Path
 import re
 import subprocess
 
+from . import NotSupported
 from .names import names
 
 NAME = "rattle-ifc"
+# Cases that the programs answer with NOT SUPPORTED, and why. Any other case with that answer fails.
+NOT_SUPPORTED = {
+    "step21/escape-s-apostrophe": r"correct by our reading of the standard, but the programs do not support \S\' in a text",
+}
 CAPABILITIES = {"syntax", "schema", "strings", "placements"}  # no "part21-extended": see README.md
 ROW = re.compile(r"R (\d+) (\d+) (\d+) (\d+) (\d+)")
 PLACEMENT = {3: "placement-cycle", 4: "placement-depth"}  # codes 5 to 8 repeat WHERE rules and type errors
@@ -72,6 +77,8 @@ class Validator:
 
     def call(self, tool, *parts):
         p = subprocess.run([str(self.dist / tool)], input=b"".join(parts), capture_output=True, timeout=60)
+        if p.returncode == 65 and p.stdout == b"NOT SUPPORTED\n":
+            raise NotSupported
         return p.returncode, p.stdout.decode("ascii")
 
     def syntax(self, raw):

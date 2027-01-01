@@ -32,6 +32,7 @@ fn emit(out: &mut Vec<u8>, rows: &[Row], nodes: &[Node], index: usize, ans: segm
 }
 
 fn batch(bytes: &[u8], out: &mut Vec<u8>) -> u8 {
+    if !support::supported(bytes) { return support::refuse(); }
     let Some((rows, nodes)) = model::load(bytes) else { return 1; };
     let mut status = 0;
     for node in &nodes {
@@ -62,6 +63,7 @@ fn single(input: &[u8], out: &mut Vec<u8>) -> u8 {
         return 1;
     }
     let bytes = input.split_at(nl + 1).1;
+    if !support::supported(bytes) { return support::refuse(); }
     match segment::query(bytes, id, index as usize) {
         Some((rows, nodes, answer)) => {
             emit(out, &rows, &nodes, index as usize, answer);

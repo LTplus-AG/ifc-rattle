@@ -6,7 +6,9 @@
   python3 runner.py --command './my-adapter'      see "Test your own validator" in README.md
 
 A case passes if the validator reports exactly the expected findings. A case that
-needs a capability the adapter does not declare is skipped, and counted as such.
+needs a capability the adapter does not declare is skipped, and counted as such. A case
+that the adapter lists in NOT_SUPPORTED with a reason is a known deviation, if the
+validator says itself that it does not support the file. It never counts as passed.
 Exit status 0 means that every case that ran passed.
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from adapters import NotSupported
 
 
 class Command:
@@ -114,6 +117,9 @@ def main():
     def safe(c):
         try:
             return run(c, v, mod.CAPABILITIES)
+        except NotSupported:
+            reason = getattr(mod, "NOT_SUPPORTED", {}).get(c["id"])
+            return ("known", [reason]) if reason else ("fail", ["the validator unexpectedly does not support this file"])
         except Exception as e:  # an adapter failure is a failed case, never a pass
             return "fail", [f"{type(e).__name__}: {e}"]
     with ThreadPoolExecutor(args.jobs) as ex:
@@ -123,8 +129,8 @@ def main():
             print(f"{status.upper():4} {c['id']}: {c['title']}")
             for w in why:
                 print("       ", w)
-    n = {s: sum(r[0] == s for r in results) for s in ("pass", "fail", "skip")}
-    print(f"{mod.NAME}: {n['pass']} passed, {n['fail']} failed, {n['skip']} skipped of {len(cases)}")
+    n = {s: sum(r[0] == s for r in results) for s in ("pass", "fail", "known", "skip")}
+    print(f"{mod.NAME}: {n['pass']} passed, {n['fail']} failed, {n['known']} known deviations, {n['skip']} skipped of {len(cases)}")
     if args.json:
         args.json.write_text(json.dumps({"validator": mod.NAME, "counts": n, "results": [
             {"id": c["id"], "status": s, "problems": w} for c, (s, w) in zip(cases, results)]}, indent=1) + "\n")

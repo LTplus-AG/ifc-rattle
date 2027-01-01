@@ -8,6 +8,7 @@ rattle_binary(
         "//placement",
         "//precise",
         "//wire",
+        "//support",
         "@rattle//library/std",
     ],
 )

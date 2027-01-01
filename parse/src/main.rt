@@ -26,6 +26,7 @@ fn main() -> u8 {
     if io::stdin().read_to_end(&mut bytes).is_err() {
         return 1;
     }
+    if !support::supported(&bytes) { return support::refuse(); }
     let output = trace(&bytes);
     let mut out = io::stdout().lock();
     if out.write_all(&output).is_err() || out.flush().is_err() { 1 } else { 0 }

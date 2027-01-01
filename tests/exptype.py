@@ -223,7 +223,7 @@ def control(build: Path, root: Path, index: int, threads: int, checker_crate: Pa
 def client(base: Workspace, threads: int) -> str:
     base.export("exptype", DEPS, threads)
     records = [*base.records, "--records", "exptype/exptype.contracts.records"]
-    result = base.trial("exptypecli", "exptypecli/src/main.rt", ("exptype/exptype",), records, threads)
+    result = base.trial("exptypecli", "exptypecli/src/main.rt", ("support/support", "exptype/exptype"), records, threads)
     assert result.returncode == 0 and not result.stdout.strip(), result.stdout[:4000]
     return "Client trial: exptypecli passes on top of exptype's contracts"
 

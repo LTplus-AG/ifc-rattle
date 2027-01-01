@@ -8,5 +8,6 @@ fn main() -> u8 {
     if io::stdin().read_to_end(&mut bytes).is_err() {
         return 4;
     }
+    if !support::supported(&bytes) { return support::refuse(); }
     project::certify(&bytes)
 }

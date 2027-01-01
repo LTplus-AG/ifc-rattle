@@ -45,6 +45,7 @@ fn main() -> u8 {
         let Some(bundle) = expwhere::compile(exp_bytes) else { return 1; };
         Some(expwhere::encode_metadata_json(&bundle))
     } else {
+        if !support::supported(rest) { return support::refuse(); }
         expwhere::compile_and_eval(exp_bytes, rest)
     };
 

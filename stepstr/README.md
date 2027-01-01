@@ -50,6 +50,8 @@ Note: `\T\` does not exist in ISO 10303-21 and is rejected. Because `\N\` and `\
 
 ## CLI (`//strcli:strcli`, `o3 = True`)
 
+The program takes single texts that the caller has already cut out of a file, and doesn't check where they end there.
+
 - `D\n<raw_step_string>` → `<len>[ U+XXXX ...]\n` (exit 0) or exit 1 on malformed input
 - `E\n<len_a>\n<a><b>` → `1\n` or `0\n` (exit 0) or exit 1 on malformed input
 - `L\n<raw_step_string>` → `<len>\n` (exit 0) or exit 1 on malformed input

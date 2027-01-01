@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "relcli",
-    deps = ["//inverses", "//uniqueness", "//binding", "@rattle//library/std"],
+    deps = ["//inverses", "//uniqueness", "//binding", "//support", "@rattle//library/std"],
 )

@@ -9,6 +9,10 @@ use std::io::{self, Read, Write};
 fn main() -> u8 {
     let mut input = Vec::new();
     if io::stdin().read_to_end(&mut input).is_err() { return 4; }
+    // A wrong profile ends as before, whatever the file says.
+    if let Some((profile, start)) = mvdvm::read_bundle(&input) {
+        if start <= input.len() && mvdvm::valid_bundle(&profile) && !support::supported(&input[start..]) { return support::refuse(); }
+    }
     let (report, status) = mvdvm::run(&input);
     let mut out = io::stdout().lock();
     if out.write_all(&report).is_err() || out.flush().is_err() { return 4; }

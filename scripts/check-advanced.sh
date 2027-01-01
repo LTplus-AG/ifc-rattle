@@ -8,6 +8,12 @@ else
     directory=$1
     binary() { printf '%s/ifc-%s' "$directory" "$2"; }
 fi
+python3 tests/not_supported_list.py
+if (( $# )); then
+    python3 tests/not_supported.py "$directory"
+else
+    echo 'Not run: tests/not_supported.py. Pass a directory with the standalone tools.'
+fi
 model=()
 if [[ -n ${IFC_MODEL:-} ]]; then model=(--model "$IFC_MODEL"); fi
 columns=$(binary columns columns)

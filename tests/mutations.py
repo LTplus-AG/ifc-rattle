@@ -244,6 +244,17 @@ CONTROLS = {
         ("treat derived '*' as supplied", "is_absent",
          "b - a == 1 && (bytes[a] == b'$' || bytes[a] == b'*')", "b - a == 1 && bytes[a] == b'$'"),
     ],
+    "support": [
+        ("accept a zero byte", "ends", "if b == 0 { return true; }", "if b == 0 { return false; }"),
+        ("accept the text pattern", "ends", "{ return page; }", "{ return false; }"),
+        ("accept a split end of comment", "ends", "if bytes[i - 1] != b'*' { return true; }", "if bytes[i - 1] != b'*' { return false; }"),
+        ("accept slash, star, slash", "ends", "i >= 2 && bytes[i - 2] == b'/'", "false"),
+        ("refuse every end of comment", "ends", "i >= 2 && bytes[i - 2] == b'/'", "true"),
+        ("read a space as something in between", "supported", "b >= 32", "b > 32"),
+        ("read 0x7F as a plain byte", "supported", "b <= 126", "b <= 127"),
+        ("take any S for the letter", "supported", "letter = both(b == b'S', slash);", "letter = b == b'S';"),
+        ("leave out the last byte", "supported", "while i < bytes.len()", "while i + 1 < bytes.len()"),
+    ],
     "placement": [
         ("strict square root", "isqrt", "if mid * mid <= n {", "if mid * mid < n {"),
         ("reflect 2D frame", "build_basis_2d",

@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 rattle_binary(
     name = "mvdcli",
     o3 = True,
-    deps = ["//mvdvm", "@rattle//library/std"],
+    deps = ["//mvdvm", "//support", "@rattle//library/std"],
 )

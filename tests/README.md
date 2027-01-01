@@ -96,3 +96,18 @@ python3 tests/schema.py "$IFC_SCHEMAS" --model "$IFC_MODEL"
 python3 tests/batch.py bazel-bin/segments/segments "$IFC_MODEL"
 python3 tests/replay.py bazel-bin/parse/parse bazel-bin/segments/segments
 ```
+
+## Files that are not supported
+
+```sh
+python3 tests/not_supported_list.py
+python3 tests/not_supported.py dist --schemas "$IFC_SCHEMAS"
+python3 tests/not_supported.py dist --schemas "$IFC_SCHEMAS" --reference ./older-release
+```
+
+Every program that takes bytes of an IFC file ends with exit code 65 and the
+line `NOT SUPPORTED` when the file holds one of four patterns. The first
+command reads the build: a new program must call `support`, or have a written
+reason in [the list](not_supported.json). The second runs every program in
+every mode. With `--reference`, all other files must get the same bytes as
+from the older programs.

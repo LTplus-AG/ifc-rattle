@@ -2,5 +2,5 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 rattle_binary(
     name = "positivecli",
-    deps = ["//positive", "//wire", "//scanner", "@rattle//library/std"],
+    deps = ["//positive", "//wire", "//scanner", "//support", "@rattle//library/std"],
 )
