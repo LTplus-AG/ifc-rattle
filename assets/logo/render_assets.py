@@ -38,11 +38,9 @@ if __name__ == "__main__":
     for theme in ["light", "dark"]:
         save(render("ifc-rattle-banner-" + theme), "preview-banner-" + theme)
     save(render("ifc-rattle-badge", (520, 96)), "preview-badge")
-    save(render("ifc-rattle-social-preview"), "ifc-rattle-social-preview")
 
     for base, preview, width, height in [
         ("ifc-rattle-lockup", "lockups", 960, 260),
-        ("architecture-pipeline", "architecture", 1120, 340),
     ]:
         pair = canvas(width, 2 * height, 0x00000000)
         for row, theme in enumerate(["light", "dark"]):
